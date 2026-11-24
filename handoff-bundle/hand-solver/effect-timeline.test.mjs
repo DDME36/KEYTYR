@@ -1,0 +1,14 @@
+import {strict as assert} from 'node:assert';
+import {createCue,sampleEffectTimeline} from './effect-timeline.mjs';
+import {presetOptions} from './effect-presets.mjs';
+const cue=createCue(10,20,'galaxy');
+for(const args of [['',20,'galaxy'],[NaN,20,'galaxy'],[20,10,'galaxy'],[-1,20,'galaxy'],[0,20,'missing'],[15,25,'galaxy',[cue]]])assert.throws(()=>createCue(...args));
+assert.equal(createCue(20,30,'cinema',[cue]).start,20);
+const base={...presetOptions('clean'),timelineEnabled:true,timeline:[cue]};
+assert.equal(sampleEffectTimeline(base,5).nebula,false);
+assert.equal(sampleEffectTimeline(base,15).nebula,true);
+assert.equal(sampleEffectTimeline(base,10).intensity,0);
+const transition=sampleEffectTimeline(base,10.2);assert.equal(sampleEffectTimeline(transition,10.2),transition,'nested callers must not apply transition twice');
+assert.equal(sampleEffectTimeline(base,25).nebula,false);
+const middle=sampleEffectTimeline(base,15);sampleEffectTimeline(base,0);assert.deepEqual(sampleEffectTimeline(base,15),middle);
+console.log('Timeline bounds, overlap, presets, fades and deterministic seeking passed');

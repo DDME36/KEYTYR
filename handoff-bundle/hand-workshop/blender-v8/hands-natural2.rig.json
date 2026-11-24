@@ -1,0 +1,1559 @@
+{
+  "version": 1,
+  "revision": "blender-hands-v8",
+  "units": "metres",
+  "provenance": "MakeHuman hm08 CC0 anatomy; outward skin winding and dorsal nail fit.",
+  "status": "geometry and flex study; collision dimensions and bounds are initial estimates, not validated",
+  "hands": {
+    "R": {
+      "wrist": "Piano_R_Wrist",
+      "forearm": "Piano_R_Forearm",
+      "wristFlexAxisLocal": [
+        -0.9958410859107971,
+        0.08984427899122238,
+        0.015114504843950272
+      ],
+      "restWristPosition": [
+        0.10499999672174454,
+        -3.01794074175632e-08,
+        -2.7462075280482168e-08
+      ],
+      "fingers": {
+        "1": {
+          "name": "Thumb",
+          "jointNames": [
+            "Piano_R_Thumb_CMC",
+            "Piano_R_Thumb_MCP",
+            "Piano_R_Thumb_IP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9945836663246155,
+              -2.9802322387695312e-08,
+              0.10393840074539185
+            ],
+            [
+              -0.9949451088905334,
+              -5.960464477539063e-08,
+              0.10041934996843338
+            ],
+            [
+              -0.9946599006652832,
+              2.9802322387695312e-08,
+              0.10320554673671722
+            ]
+          ],
+          "segmentLengthsM": [
+            0.026392694160291146,
+            0.035924438734718525,
+            0.023253768752281277
+          ],
+          "padOffsetDistalLocal": [
+            -0.0007307818159461021,
+            0.01844247803092003,
+            -0.00784482341259718
+          ],
+          "padNormalDistalLocal": [
+            5.960464477539063e-08,
+            -1.1175870895385742e-08,
+            -1.0000001192092896
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ],
+          "cmcRoll": {
+            "dof": "f1_roll",
+            "jointName": "Piano_R_Thumb_CMC",
+            "axisLocal": [
+              0,
+              1,
+              0
+            ],
+            "limitDeg": [
+              -35,
+              35
+            ],
+            "composition": "qRest * qFlex * qAbduction * qRoll; roll is a delta about the opposed rest pose"
+          },
+          "abduction": {
+            "dof": "f1_abd",
+            "jointName": "Piano_R_Thumb_CMC",
+            "axisLocal": [
+              -0.18251772224903107,
+              -1.1920928955078125e-07,
+              0.9832026362419128
+            ],
+            "limitDeg": [
+              -15,
+              45
+            ],
+            "positiveMeaning": "palmar abduction away from palm plane"
+          }
+        },
+        "2": {
+          "name": "Index",
+          "jointNames": [
+            "Piano_R_Index_MCP",
+            "Piano_R_Index_PIP",
+            "Piano_R_Index_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9999954104423523,
+              2.9802322387695312e-08,
+              -0.0030890998896211386
+            ],
+            [
+              -0.9998782873153687,
+              -2.9802322387695312e-08,
+              -0.015618341974914074
+            ],
+            [
+              -0.9998428821563721,
+              4.470348358154297e-08,
+              -0.017736978828907013
+            ]
+          ],
+          "segmentLengthsM": [
+            0.02519985999602318,
+            0.02263665864099518,
+            0.023154909860152187
+          ],
+          "padOffsetDistalLocal": [
+            9.444041643291712e-05,
+            0.024534739553928375,
+            -0.005323181394487619
+          ],
+          "padNormalDistalLocal": [
+            0.01716971956193447,
+            0.2508806884288788,
+            -0.9678657054901123
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "3": {
+          "name": "Middle",
+          "jointNames": [
+            "Piano_R_Middle_MCP",
+            "Piano_R_Middle_PIP",
+            "Piano_R_Middle_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9999992251396179,
+              3.725290298461914e-08,
+              -0.0011863202089443803
+            ],
+            [
+              -0.999997615814209,
+              1.4901161193847656e-08,
+              0.0020570149645209312
+            ],
+            [
+              -0.9999913573265076,
+              1.4901161193847656e-08,
+              0.004159067291766405
+            ]
+          ],
+          "segmentLengthsM": [
+            0.03184349652061549,
+            0.02497447566736279,
+            0.02469606263983248
+          ],
+          "padOffsetDistalLocal": [
+            -2.2558759155799635e-05,
+            0.02557329274713993,
+            -0.005429462529718876
+          ],
+          "padNormalDistalLocal": [
+            -0.004105827305465937,
+            0.15949824452400208,
+            -0.987189769744873
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "4": {
+          "name": "Ring",
+          "jointNames": [
+            "Piano_R_Ring_MCP",
+            "Piano_R_Ring_PIP",
+            "Piano_R_Ring_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9999825954437256,
+              -4.470348358154297e-08,
+              -0.005907502956688404
+            ],
+            [
+              -0.9999025464057922,
+              1.4901161193847656e-08,
+              0.013962448574602604
+            ],
+            [
+              -0.9998473525047302,
+              2.9802322387695312e-08,
+              0.017475850880146027
+            ]
+          ],
+          "segmentLengthsM": [
+            0.02816581175920912,
+            0.023690278823460992,
+            0.02447524889699483
+          ],
+          "padOffsetDistalLocal": [
+            -9.499072621110827e-05,
+            0.025312848389148712,
+            -0.005434943363070488
+          ],
+          "padNormalDistalLocal": [
+            -0.01727202534675598,
+            0.15229424834251404,
+            -0.9881842732429504
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "5": {
+          "name": "Little",
+          "jointNames": [
+            "Piano_R_Little_MCP",
+            "Piano_R_Little_PIP",
+            "Piano_R_Little_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9998283982276917,
+              2.086162567138672e-07,
+              0.01852722093462944
+            ],
+            [
+              -0.9992290139198303,
+              5.960464477539063e-08,
+              0.039260491728782654
+            ],
+            [
+              -0.9988614916801453,
+              1.4901161193847656e-07,
+              0.04770352691411972
+            ]
+          ],
+          "segmentLengthsM": [
+            0.021519108549010436,
+            0.014203460666002293,
+            0.018275215115226253
+          ],
+          "padOffsetDistalLocal": [
+            -0.0002518070104997605,
+            0.0198171678930521,
+            -0.005273355171084404
+          ],
+          "padNormalDistalLocal": [
+            -0.04579038545489311,
+            0.2803605794906616,
+            -0.9588018655776978
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        }
+      }
+    },
+    "L": {
+      "wrist": "Piano_L_Wrist",
+      "forearm": "Piano_L_Forearm",
+      "wristFlexAxisLocal": [
+        -0.9958410859107971,
+        -0.08984427899122238,
+        -0.015114504843950272
+      ],
+      "restWristPosition": [
+        -0.10499999672174454,
+        -3.01794074175632e-08,
+        -2.7462075280482168e-08
+      ],
+      "fingers": {
+        "1": {
+          "name": "Thumb",
+          "jointNames": [
+            "Piano_L_Thumb_CMC",
+            "Piano_L_Thumb_MCP",
+            "Piano_L_Thumb_IP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9969940185546875,
+              0.0,
+              -0.07747770845890045
+            ],
+            [
+              -0.9971774816513062,
+              -2.9802322387695312e-08,
+              -0.07508030533790588
+            ],
+            [
+              -0.9969583749771118,
+              -5.960464477539063e-08,
+              -0.07793572545051575
+            ]
+          ],
+          "segmentLengthsM": [
+            0.026392694160291146,
+            0.035924438734718525,
+            0.023253768752281277
+          ],
+          "padOffsetDistalLocal": [
+            0.00047676265239715576,
+            0.01965685933828354,
+            -0.008643630892038345
+          ],
+          "padNormalDistalLocal": [
+            8.195638656616211e-08,
+            8.940696716308594e-08,
+            -1.0000001192092896
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ],
+          "cmcRoll": {
+            "dof": "f1_roll",
+            "jointName": "Piano_L_Thumb_CMC",
+            "axisLocal": [
+              0,
+              1,
+              0
+            ],
+            "limitDeg": [
+              -35,
+              35
+            ],
+            "composition": "qRest * qFlex * qAbduction * qRoll; roll is a delta about the opposed rest pose"
+          },
+          "abduction": {
+            "dof": "f1_abd",
+            "jointName": "Piano_L_Thumb_CMC",
+            "axisLocal": [
+              -0.20857489109039307,
+              1.1920928955078125e-07,
+              -0.9780064821243286
+            ],
+            "limitDeg": [
+              -15,
+              45
+            ],
+            "positiveMeaning": "palmar abduction away from palm plane"
+          }
+        },
+        "2": {
+          "name": "Index",
+          "jointNames": [
+            "Piano_L_Index_MCP",
+            "Piano_L_Index_PIP",
+            "Piano_L_Index_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9999954104423523,
+              -2.9802322387695312e-08,
+              0.0030890998896211386
+            ],
+            [
+              -0.9998782873153687,
+              2.9802322387695312e-08,
+              0.015618341974914074
+            ],
+            [
+              -0.9998428821563721,
+              -4.470348358154297e-08,
+              0.017736978828907013
+            ]
+          ],
+          "segmentLengthsM": [
+            0.02519985999602318,
+            0.02263665864099518,
+            0.023154909860152187
+          ],
+          "padOffsetDistalLocal": [
+            -9.444041643291712e-05,
+            0.024534739553928375,
+            -0.005323181394487619
+          ],
+          "padNormalDistalLocal": [
+            -0.01716971956193447,
+            0.2508806884288788,
+            -0.9678657054901123
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "3": {
+          "name": "Middle",
+          "jointNames": [
+            "Piano_L_Middle_MCP",
+            "Piano_L_Middle_PIP",
+            "Piano_L_Middle_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9999992251396179,
+              -3.725290298461914e-08,
+              0.0011863202089443803
+            ],
+            [
+              -0.999997615814209,
+              -1.4901161193847656e-08,
+              -0.0020570149645209312
+            ],
+            [
+              -0.9999913573265076,
+              -1.4901161193847656e-08,
+              -0.004159067291766405
+            ]
+          ],
+          "segmentLengthsM": [
+            0.03184349652061549,
+            0.02497447566736279,
+            0.02469606263983248
+          ],
+          "padOffsetDistalLocal": [
+            2.2558759155799635e-05,
+            0.02557329274713993,
+            -0.005429462529718876
+          ],
+          "padNormalDistalLocal": [
+            0.004105827305465937,
+            0.15949824452400208,
+            -0.987189769744873
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "4": {
+          "name": "Ring",
+          "jointNames": [
+            "Piano_L_Ring_MCP",
+            "Piano_L_Ring_PIP",
+            "Piano_L_Ring_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9999825954437256,
+              4.470348358154297e-08,
+              0.005907502956688404
+            ],
+            [
+              -0.9999025464057922,
+              -1.4901161193847656e-08,
+              -0.013962448574602604
+            ],
+            [
+              -0.9998473525047302,
+              -2.9802322387695312e-08,
+              -0.017475850880146027
+            ]
+          ],
+          "segmentLengthsM": [
+            0.02816581175920912,
+            0.023690278823460992,
+            0.02447524889699483
+          ],
+          "padOffsetDistalLocal": [
+            9.499072621110827e-05,
+            0.025312848389148712,
+            -0.005434943363070488
+          ],
+          "padNormalDistalLocal": [
+            0.01727202534675598,
+            0.15229424834251404,
+            -0.9881842732429504
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "5": {
+          "name": "Little",
+          "jointNames": [
+            "Piano_L_Little_MCP",
+            "Piano_L_Little_PIP",
+            "Piano_L_Little_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9998283982276917,
+              -2.086162567138672e-07,
+              -0.01852722093462944
+            ],
+            [
+              -0.9992290139198303,
+              -5.960464477539063e-08,
+              -0.039260491728782654
+            ],
+            [
+              -0.9988614916801453,
+              -1.4901161193847656e-07,
+              -0.04770352691411972
+            ]
+          ],
+          "segmentLengthsM": [
+            0.021519108549010436,
+            0.014203460666002293,
+            0.018275215115226253
+          ],
+          "padOffsetDistalLocal": [
+            0.0002518070104997605,
+            0.0198171678930521,
+            -0.005273355171084404
+          ],
+          "padNormalDistalLocal": [
+            0.04579038545489311,
+            0.2803605794906616,
+            -0.9588018655776978
+          ],
+          "collisionRadiiM": [
+            0.009,
+            0.0075,
+            0.006
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "surfaceCorrectives": {
+    "version": 1,
+    "order": "relative morph POSITION before linear blend skinning",
+    "angleExtraction": "qDelta=inverse(qRest)*qLocal; normalize; negate if w<0; angleDeg=2*atan2(dot(xyz,axisLocal),w)*180/pi",
+    "weightFormula": "t=clamp((angleDeg-minDeg)/(maxDeg-minDeg),0,1); weight=t*t*(3-2*t)",
+    "positionFormula": "pMorphed=POSITION+sum(weight[i]*targets[i].POSITION); pWorld=sum(skinWeight[j]*jointWorld[j]*inverseBind[j]*vec4(pMorphed,1))",
+    "normalFormula": "normalize(NORMAL+sum(weight[i]*targets[i].NORMAL)), then skin and normalize",
+    "hands": {
+      "R": {
+        "meshName": "Blender_R_Hand",
+        "targets": [
+          {
+            "name": "Thumb_MCP_FlexCorrective",
+            "jointName": "Piano_R_Thumb_MCP",
+            "axisLocal": [
+              -0.9949451088905334,
+              -5.960464477539063e-08,
+              0.10041934996843338
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.004515031550112746
+          },
+          {
+            "name": "Thumb_IP_FlexCorrective",
+            "jointName": "Piano_R_Thumb_IP",
+            "axisLocal": [
+              -0.9946599006652832,
+              2.9802322387695312e-08,
+              0.10320554673671722
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0013060511416833891
+          },
+          {
+            "name": "Index_MCP_FlexCorrective",
+            "jointName": "Piano_R_Index_MCP",
+            "axisLocal": [
+              -0.999995231628418,
+              2.9802322387695312e-08,
+              -0.0030890482012182474
+            ],
+            "angleRangeDeg": [
+              8,
+              65
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.002216813901946598
+          },
+          {
+            "name": "Index_PIP_FlexCorrective",
+            "jointName": "Piano_R_Index_PIP",
+            "axisLocal": [
+              -0.9998780488967896,
+              -1.4901161193847656e-08,
+              -0.01561830472201109
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0028061228623037786
+          },
+          {
+            "name": "Index_DIP_FlexCorrective",
+            "jointName": "Piano_R_Index_DIP",
+            "axisLocal": [
+              -0.9998427629470825,
+              4.470348358154297e-08,
+              -0.01773693785071373
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0013415605976117141
+          },
+          {
+            "name": "Middle_MCP_FlexCorrective",
+            "jointName": "Piano_R_Middle_MCP",
+            "axisLocal": [
+              -0.9999992251396179,
+              2.9802322387695312e-08,
+              -0.0011863388353958726
+            ],
+            "angleRangeDeg": [
+              8,
+              65
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0031295036098829532
+          },
+          {
+            "name": "Middle_PIP_FlexCorrective",
+            "jointName": "Piano_R_Middle_PIP",
+            "axisLocal": [
+              -0.9999976754188538,
+              1.30385160446167e-08,
+              0.002057010307908058
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0030683406770640824
+          },
+          {
+            "name": "Middle_DIP_FlexCorrective",
+            "jointName": "Piano_R_Middle_DIP",
+            "axisLocal": [
+              -0.9999912977218628,
+              7.450580596923828e-09,
+              0.004159053787589073
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0014469949635733796
+          },
+          {
+            "name": "Ring_MCP_FlexCorrective",
+            "jointName": "Piano_R_Ring_MCP",
+            "axisLocal": [
+              -0.9999825358390808,
+              -7.450580596923828e-08,
+              -0.005907569080591202
+            ],
+            "angleRangeDeg": [
+              8,
+              65
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0027124406431117123
+          },
+          {
+            "name": "Ring_PIP_FlexCorrective",
+            "jointName": "Piano_R_Ring_PIP",
+            "axisLocal": [
+              -0.999902606010437,
+              -1.4901161193847656e-08,
+              0.013962386175990105
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0027406326917841814
+          },
+          {
+            "name": "Ring_DIP_FlexCorrective",
+            "jointName": "Piano_R_Ring_DIP",
+            "axisLocal": [
+              -0.9998472929000854,
+              0.0,
+              0.017475783824920654
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0012885565042629595
+          },
+          {
+            "name": "Little_MCP_FlexCorrective",
+            "jointName": "Piano_R_Little_MCP",
+            "axisLocal": [
+              -0.9998283386230469,
+              1.7881393432617188e-07,
+              0.01852714642882347
+            ],
+            "angleRangeDeg": [
+              8,
+              65
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0020666643392674966
+          },
+          {
+            "name": "Little_PIP_FlexCorrective",
+            "jointName": "Piano_R_Little_PIP",
+            "axisLocal": [
+              -0.9992290735244751,
+              5.960464477539063e-08,
+              0.03926042094826698
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0023591661170783377
+          },
+          {
+            "name": "Little_DIP_FlexCorrective",
+            "jointName": "Piano_R_Little_DIP",
+            "axisLocal": [
+              -0.9988614916801453,
+              1.4901161193847656e-07,
+              0.047703441232442856
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0011838647453392465
+          }
+        ],
+        "vertexCount": 28362,
+        "restMaxDisplacementM": 0.00010000000993288303,
+        "restBoundsBeforeM": [
+          [
+            0.03316269814968109,
+            -0.16882357001304626,
+            -0.08075078576803207
+          ],
+          [
+            0.15787369012832642,
+            0.17612199485301971,
+            0.020915357396006584
+          ]
+        ],
+        "restBoundsAfterM": [
+          [
+            0.03306292804924646,
+            -0.16882357001304626,
+            -0.08075078576803207
+          ],
+          [
+            0.15787369012832642,
+            0.17612199485301971,
+            0.020915357396006584
+          ]
+        ],
+        "wrinkle": {
+          "neutralNormal": "skin-r-normal.png",
+          "flexedNormal": "natural2-r-flex.png",
+          "maskTextures": [
+            "skin-r-joint-mask-0.png",
+            "skin-r-joint-mask-1.png",
+            "skin-r-joint-mask-2.png",
+            "skin-r-joint-mask-3.png",
+            "skin-r-joint-mask-4.png"
+          ],
+          "maskOrder": [
+            "Thumb_MCP_FlexCorrective",
+            "Thumb_IP_FlexCorrective",
+            "Index_MCP_FlexCorrective",
+            "Index_PIP_FlexCorrective",
+            "Index_DIP_FlexCorrective",
+            "Middle_MCP_FlexCorrective",
+            "Middle_PIP_FlexCorrective",
+            "Middle_DIP_FlexCorrective",
+            "Ring_MCP_FlexCorrective",
+            "Ring_PIP_FlexCorrective",
+            "Ring_DIP_FlexCorrective",
+            "Little_MCP_FlexCorrective",
+            "Little_PIP_FlexCorrective",
+            "Little_DIP_FlexCorrective"
+          ],
+          "blend": "clamp(sum(maskRGB dot targetWeights),0,1)",
+          "space": "tangent, OpenGL +Y",
+          "collisionEffect": "none; shading detail",
+          "restCreasesAlwaysVisible": true
+        }
+      },
+      "L": {
+        "meshName": "Blender_L_Hand",
+        "targets": [
+          {
+            "name": "Thumb_MCP_FlexCorrective",
+            "jointName": "Piano_L_Thumb_MCP",
+            "axisLocal": [
+              -0.9971774816513062,
+              -2.9802322387695312e-08,
+              -0.07508030533790588
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.004515030968633208
+          },
+          {
+            "name": "Thumb_IP_FlexCorrective",
+            "jointName": "Piano_L_Thumb_IP",
+            "axisLocal": [
+              -0.9969583749771118,
+              -5.960464477539063e-08,
+              -0.07793572545051575
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0013060505783976351
+          },
+          {
+            "name": "Index_MCP_FlexCorrective",
+            "jointName": "Piano_L_Index_MCP",
+            "axisLocal": [
+              -0.999995231628418,
+              -2.9802322387695312e-08,
+              0.0030890482012182474
+            ],
+            "angleRangeDeg": [
+              8,
+              65
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0022168137466919502
+          },
+          {
+            "name": "Index_PIP_FlexCorrective",
+            "jointName": "Piano_L_Index_PIP",
+            "axisLocal": [
+              -0.9998780488967896,
+              1.4901161193847656e-08,
+              0.01561830472201109
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.002806121728445813
+          },
+          {
+            "name": "Index_DIP_FlexCorrective",
+            "jointName": "Piano_L_Index_DIP",
+            "axisLocal": [
+              -0.9998427629470825,
+              -4.470348358154297e-08,
+              0.01773693785071373
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0013415606781715347
+          },
+          {
+            "name": "Middle_MCP_FlexCorrective",
+            "jointName": "Piano_L_Middle_MCP",
+            "axisLocal": [
+              -0.9999992251396179,
+              -2.9802322387695312e-08,
+              0.0011863388353958726
+            ],
+            "angleRangeDeg": [
+              8,
+              65
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0031295032645425216
+          },
+          {
+            "name": "Middle_PIP_FlexCorrective",
+            "jointName": "Piano_L_Middle_PIP",
+            "axisLocal": [
+              -0.9999976754188538,
+              -1.30385160446167e-08,
+              -0.002057010307908058
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0030683394586584253
+          },
+          {
+            "name": "Middle_DIP_FlexCorrective",
+            "jointName": "Piano_L_Middle_DIP",
+            "axisLocal": [
+              -0.9999912977218628,
+              -7.450580596923828e-09,
+              -0.004159053787589073
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0014469946739007597
+          },
+          {
+            "name": "Ring_MCP_FlexCorrective",
+            "jointName": "Piano_L_Ring_MCP",
+            "axisLocal": [
+              -0.9999825358390808,
+              7.450580596923828e-08,
+              0.005907569080591202
+            ],
+            "angleRangeDeg": [
+              8,
+              65
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.002712440378188782
+          },
+          {
+            "name": "Ring_PIP_FlexCorrective",
+            "jointName": "Piano_L_Ring_PIP",
+            "axisLocal": [
+              -0.999902606010437,
+              1.4901161193847656e-08,
+              -0.013962386175990105
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0027406327200561686
+          },
+          {
+            "name": "Ring_DIP_FlexCorrective",
+            "jointName": "Piano_L_Ring_DIP",
+            "axisLocal": [
+              -0.9998472929000854,
+              0.0,
+              -0.017475783824920654
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.001288556651497019
+          },
+          {
+            "name": "Little_MCP_FlexCorrective",
+            "jointName": "Piano_L_Little_MCP",
+            "axisLocal": [
+              -0.9998283386230469,
+              -1.7881393432617188e-07,
+              -0.01852714642882347
+            ],
+            "angleRangeDeg": [
+              8,
+              65
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0020666644027766733
+          },
+          {
+            "name": "Little_PIP_FlexCorrective",
+            "jointName": "Piano_L_Little_PIP",
+            "axisLocal": [
+              -0.9992290735244751,
+              -5.960464477539063e-08,
+              -0.03926042094826698
+            ],
+            "angleRangeDeg": [
+              8,
+              80
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.002359165931487281
+          },
+          {
+            "name": "Little_DIP_FlexCorrective",
+            "jointName": "Piano_L_Little_DIP",
+            "axisLocal": [
+              -0.9988614916801453,
+              -1.4901161193847656e-07,
+              -0.047703441232442856
+            ],
+            "angleRangeDeg": [
+              8,
+              60
+            ],
+            "weightFunction": "smoothstep",
+            "maxBindDeltaM": 0.0011838648162441662
+          }
+        ],
+        "vertexCount": 28362,
+        "restMaxDisplacementM": 0.00010000000962722292,
+        "restBoundsBeforeM": [
+          [
+            -0.15787367522716522,
+            -0.16882355511188507,
+            -0.08075078576803207
+          ],
+          [
+            -0.03316270187497139,
+            0.17612197995185852,
+            0.020915357396006584
+          ]
+        ],
+        "restBoundsAfterM": [
+          [
+            -0.15787392059008312,
+            -0.16882355511188507,
+            -0.08075078576803207
+          ],
+          [
+            -0.03306286519169807,
+            0.17612197995185852,
+            0.020915357396006584
+          ]
+        ],
+        "wrinkle": {
+          "neutralNormal": "skin-l-normal.png",
+          "flexedNormal": "natural2-l-flex.png",
+          "maskTextures": [
+            "skin-l-joint-mask-0.png",
+            "skin-l-joint-mask-1.png",
+            "skin-l-joint-mask-2.png",
+            "skin-l-joint-mask-3.png",
+            "skin-l-joint-mask-4.png"
+          ],
+          "maskOrder": [
+            "Thumb_MCP_FlexCorrective",
+            "Thumb_IP_FlexCorrective",
+            "Index_MCP_FlexCorrective",
+            "Index_PIP_FlexCorrective",
+            "Index_DIP_FlexCorrective",
+            "Middle_MCP_FlexCorrective",
+            "Middle_PIP_FlexCorrective",
+            "Middle_DIP_FlexCorrective",
+            "Ring_MCP_FlexCorrective",
+            "Ring_PIP_FlexCorrective",
+            "Ring_DIP_FlexCorrective",
+            "Little_MCP_FlexCorrective",
+            "Little_PIP_FlexCorrective",
+            "Little_DIP_FlexCorrective"
+          ],
+          "blend": "clamp(sum(maskRGB dot targetWeights),0,1)",
+          "space": "tangent, OpenGL +Y",
+          "collisionEffect": "none; shading detail",
+          "restCreasesAlwaysVisible": true
+        }
+      }
+    },
+    "limits": "Single-joint volume compensation with additive dorsal details. Combined poses need collision recalibration."
+  },
+  "surfaceChange": {
+    "boneLengthsChanged": false,
+    "boneRestTransformsChanged": false,
+    "skinThicknessChanged": true,
+    "skinWeightsNormalizedToFourInfluences": true,
+    "recalibrationRequired": true,
+    "invalidateMotionCache": true,
+    "details": "Broader first web, raised dorsal extensor contours and MCP heads. Bone lengths and axes match v7."
+  },
+  "sourceHashes": {
+    "hands-v7.glb": "754b5c56902987169f4cc2254d6c7013c8696247d1a7928c8d1bf03aa12e8ad9",
+    "hands-v8.glb": "45258312e57c5eddec6cbb576a6cc5d8bbac9077fce6a5054bd455e1d151bb3e"
+  },
+  "skinTextureSource": {
+    "name": "MakeHuman young_caucasian_female / young_lightskinned_female_diffuse.png",
+    "license": "CC0",
+    "sha256": "b2a6ac8cd4f9febdb447368e29c76cd68410bb66e46d9dcfa2d5f75126eea8fc",
+    "source": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+    "transfer": "Original MakeHuman UVs projected onto authored hand UVs; no Concert Creator texture pixels.",
+    "unmappedUvFractionFilledFromAuthoredSkin": {
+      "R": 0.08501145051312074,
+      "L": 0.08499148971204931
+    }
+  },
+  "nails": {
+    "representation": "integrated skin surface with a slight crown and roughness mask; no overlay plates",
+    "hands": {
+      "R": {
+        "1": {
+          "jointName": "Piano_R_Thumb_IP",
+          "centerBindM": [
+            0.034851461187128195,
+            0.09285151983095595,
+            -0.038778885983484834
+          ],
+          "normalBind": [
+            -0.8937343146520301,
+            -0.4411195550871741,
+            0.08156293847796117
+          ],
+          "vertexCount": 187,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            -0.0007307869382202625,
+            0.018442479893565178,
+            0.0031551779247820377
+          ],
+          "normalDistalLocal": [
+            -5.960464477539063e-08,
+            1.1175870895385742e-08,
+            1.0000001192092896
+          ]
+        },
+        "2": {
+          "jointName": "Piano_R_Index_DIP",
+          "centerBindM": [
+            0.06736297975294292,
+            0.1599557075339059,
+            0.0009634505797653977
+          ],
+          "normalBind": [
+            -0.12063003338636262,
+            0.23549658133035223,
+            0.9643597644172646
+          ],
+          "vertexCount": 220,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            0.001824699342250824,
+            0.017419707030057907,
+            0.0040650637820363045
+          ],
+          "normalDistalLocal": [
+            -0.10451317578554153,
+            2.421438694000244e-08,
+            0.9945234060287476
+          ]
+        },
+        "3": {
+          "jointName": "Piano_R_Middle_DIP",
+          "centerBindM": [
+            0.10372804985804991,
+            0.16656011159156825,
+            0.006770765309088996
+          ],
+          "normalBind": [
+            -0.04541937102542168,
+            0.16183650298723878,
+            0.9857717925749937
+          ],
+          "vertexCount": 242,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            -0.0007184077985584736,
+            0.013443902134895325,
+            0.005043629556894302
+          ],
+          "normalDistalLocal": [
+            -0.049585383385419846,
+            -1.1734664440155029e-07,
+            0.9987699389457703
+          ]
+        },
+        "4": {
+          "jointName": "Piano_R_Ring_DIP",
+          "centerBindM": [
+            0.1336133584452136,
+            0.15877082677567061,
+            0.007666415185667574
+          ],
+          "normalBind": [
+            -0.0017899121813559856,
+            0.15661751907195032,
+            0.9876577083859216
+          ],
+          "vertexCount": 287,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            -0.0010007297387346625,
+            0.017853373661637306,
+            0.00402972474694252
+          ],
+          "normalDistalLocal": [
+            -0.019552230834960938,
+            -7.418566383421421e-08,
+            0.9998088479042053
+          ]
+        },
+        "5": {
+          "jointName": "Piano_R_Little_DIP",
+          "centerBindM": [
+            0.1548264318290241,
+            0.12737807428294962,
+            0.0008451354193618407
+          ],
+          "normalBind": [
+            0.4018026051519224,
+            0.14147309154104976,
+            0.9047320215748673
+          ],
+          "vertexCount": 503,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            0.0020781501661986113,
+            0.012258962728083134,
+            0.003423398593440652
+          ],
+          "normalDistalLocal": [
+            0.3786962628364563,
+            -1.043081283569336e-07,
+            0.9255208969116211
+          ]
+        }
+      },
+      "L": {
+        "1": {
+          "jointName": "Piano_L_Thumb_IP",
+          "centerBindM": [
+            -0.034993129079801996,
+            0.09431031836490882,
+            -0.038991520834857955
+          ],
+          "normalBind": [
+            0.8957994562393642,
+            -0.4318546308346919,
+            0.10509477640630502
+          ],
+          "vertexCount": 152,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            0.0004767624195665121,
+            0.019656863063573837,
+            0.0023563667200505733
+          ],
+          "normalDistalLocal": [
+            -8.195638656616211e-08,
+            -8.940696716308594e-08,
+            1.0000001192092896
+          ]
+        },
+        "2": {
+          "jointName": "Piano_L_Index_DIP",
+          "centerBindM": [
+            -0.06668364051934127,
+            0.15984355715604928,
+            0.0008742126684500273
+          ],
+          "normalBind": [
+            0.14813155649684392,
+            0.23093594453230992,
+            0.9616265551100346
+          ],
+          "vertexCount": 204,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            -0.0011380902724340558,
+            0.017425647005438805,
+            0.0039622243493795395
+          ],
+          "normalDistalLocal": [
+            0.13232681155204773,
+            3.3527612686157227e-08,
+            0.9912060499191284
+          ]
+        },
+        "3": {
+          "jointName": "Piano_L_Middle_DIP",
+          "centerBindM": [
+            -0.10398825280594104,
+            0.16665433091346663,
+            0.006798518243048227
+          ],
+          "normalBind": [
+            0.04623210670380423,
+            0.16187160123758954,
+            0.9857282470450499
+          ],
+          "vertexCount": 186,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            0.00046324182767421007,
+            0.013545655645430088,
+            0.0050871227867901325
+          ],
+          "normalDistalLocal": [
+            0.05039902403950691,
+            -1.3550743460655212e-07,
+            0.9987292289733887
+          ]
+        },
+        "4": {
+          "jointName": "Piano_L_Ring_DIP",
+          "centerBindM": [
+            -0.13321107152466463,
+            0.15738354790433545,
+            0.007634588481531839
+          ],
+          "normalBind": [
+            -0.04237180933478446,
+            0.14650959283959125,
+            0.9883013553464722
+          ],
+          "vertexCount": 211,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            0.0010845620417967439,
+            0.016432803124189377,
+            0.0037800513673573732
+          ],
+          "normalDistalLocal": [
+            -0.025755852460861206,
+            -5.21540641784668e-08,
+            0.9996681809425354
+          ]
+        },
+        "5": {
+          "jointName": "Piano_L_Little_DIP",
+          "centerBindM": [
+            -0.15468929991470817,
+            0.1276670129524405,
+            0.00040459243240861245
+          ],
+          "normalBind": [
+            -0.4578199073447365,
+            0.11509250108463079,
+            0.8815637518823816
+          ],
+          "vertexCount": 464,
+          "crownAddedM": 0.0001,
+          "centerDistalLocalM": [
+            -0.0018377831438556314,
+            0.012602068483829498,
+            0.003075731685385108
+          ],
+          "normalDistalLocal": [
+            -0.4390222430229187,
+            -1.2665987014770508e-07,
+            0.8984760046005249
+          ]
+        }
+      }
+    }
+  },
+  "thumbRevision": {
+    "restBasis": "local Z aligned to the anatomical lateral nail normal",
+    "geometryNote": "The source thumb skin and painted nail already face laterally. Rest bone bases are aligned to that skin, without twisting it a second time.",
+    "flexion": "towards the little-finger side in the palm plane",
+    "abduction": "positive CMC rotation moves away from the palm plane in the palmar direction",
+    "hands": {
+      "R": {
+        "boneRollDeltaDeg": {
+          "Piano_R_Thumb_CMC": -86.57628822073923,
+          "Piano_R_Thumb_MCP": -89.3773624597398,
+          "Piano_R_Thumb_IP": -90.35122449197856
+        },
+        "nailNormalBind": [
+          -0.893734335899353,
+          -0.44111955165863037,
+          0.08156293630599976
+        ],
+        "nailAngleFromPalmNormalDeg": 85.32159097835283
+      },
+      "L": {
+        "boneRollDeltaDeg": {
+          "Piano_L_Thumb_CMC": 85.05387320568924,
+          "Piano_L_Thumb_MCP": 87.91988205312913,
+          "Piano_L_Thumb_IP": 88.89735725543882
+        },
+        "nailNormalBind": [
+          0.895799458026886,
+          -0.43185463547706604,
+          0.105094775557518
+        ],
+        "nailAngleFromPalmNormalDeg": 83.96737298893161
+      }
+    }
+  }
+}

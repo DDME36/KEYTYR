@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"
+     role="img" aria-labelledby="name description">
+  <title id="name">KEYTYR</title>
+  <desc id="description">Three upright piano keys form the stem of a capital K. The middle key is amber.</desc>
+  <rect width="512" height="512" fill="#080808"/>
+  <g fill="#f7f2e8">
+    <path d="M96 120H121V245Q121 249 125 249H129V381Q129 386 124 386H96Q91 386 91 381V125Q91 120 96 120Z"/>
+    <path fill="#e9b55f" d="M145 128H157V252Q157 256 161 256H167V388Q167 393 162 393H139Q134 393 134 388V256H141Q145 256 145 252Z"/>
+    <path d="M181 120H208V235C219 233 227 226 238 214L316 130Q325 120 340 120H405
+             L278 251L418 386H349Q335 386 325 376L239 290C228 279 219 273 208 271
+             V381Q208 386 203 386H177Q172 386 172 381V249H177Q181 249 181 245Z"/>
+  </g>
+</svg>

@@ -1,0 +1,57 @@
+path_id,class_id,class,name,size_bytes
+1,150,,,613
+2,21,Material,PianoBodyCoverNeo,1392
+3,21,Material,BaseStrings,960
+4,21,Material,BlackKeys1,904
+5,21,Material,BlueBrushedChrome.001,840
+6,21,Material,BlueBrushedChrome,836
+7,21,Material,BodyRedWood,840
+8,21,Material,Chrome 2,900
+9,21,Material,Chrome 3,900
+10,21,Material,Chrome 4,900
+11,21,Material,Chrome.001,904
+12,21,Material,Chrome.002,904
+13,21,Material,Chrome.003,904
+14,21,Material,Chrome.004,904
+15,21,Material,Chrome,900
+16,21,Material,Cushin,900
+17,21,Material,FrostedGlass,900
+18,21,Material,Job 1_Studio.001_Pass 1,1096
+19,21,Material,LightBake_Plane_Pass 1,724
+20,21,Material,MainStrings,960
+21,21,Material,Material.001,496
+22,21,Material,No Name,900
+23,21,Material,RedVelvet,904
+24,21,Material,SounboardWood 1,908
+25,21,Material,SounboardWood,908
+26,21,Material,Strings_Extreme02_Bass String,924
+27,21,Material,Strings_Extreme02_Strings,920
+28,21,Material,WhiteKeys1,904
+29,21,Material,blinn14,900
+30,21,Material,lambert2,900
+31,28,Texture2D,WoodFineDark003_COL_3K - Copy,168
+32,28,Texture2D,WoodFineDark003_NRM_3K,160
+33,28,Texture2D,LightBake_Plane_Pass 1,160
+34,28,Texture2D,LightBake_BlueChrome_Pass_PSD,168
+35,28,Texture2D,WoodFineDark003_COL_3K - Copy,168
+36,28,Texture2D,LightBake_Soundboard.001_Pass 1,168
+37,28,Texture2D,LightBake_MainBody_Pass 1,164
+38,28,Texture2D,LightBake_key (000187EA)_Pass 1,168
+39,28,Texture2D,LightBake_Studio.001_Pass 1,164
+40,28,Texture2D,LightBake_Plane_Pass 1 bw,164
+41,28,Texture2D,BaseStringsBake,152
+42,28,Texture2D,MainStringsBake,152
+43,28,Texture2D,LightBake_Chrome_Pass 1,160
+44,43,Mesh,BlueChrome,3961496
+45,43,Mesh,Studio.001,2024
+46,43,Mesh,Studio,2472
+47,43,Mesh,Chrome,209344
+48,43,Mesh,Pin-Brige02.001,100068
+49,43,Mesh,Strings_Extreme02:polySurface269.001,177164
+50,43,Mesh,Redstripes.001,151684
+51,43,Mesh,MainBody,1338008
+52,43,Mesh,Text.001,1695624
+53,43,Mesh,Strings_Extreme02:polySurface268.001,722488
+54,43,Mesh,Dampers.001,1783424
+55,43,Mesh,Pedal,5512
+56,850595691,,,48

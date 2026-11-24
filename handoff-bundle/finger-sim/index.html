@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><title>Finger test</title>
+<style>
+body{font:14px system-ui;margin:16px;background:#14161a;color:#e6e6e6}
+canvas{background:#1d2127;border-radius:8px;margin-right:8px}
+.row{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px}
+label{display:block;margin:2px 0}input[type=range]{width:150px;vertical-align:middle}
+fieldset{border:1px solid #333;border-radius:8px;padding:10px 16px 14px}
+button{padding:8px 16px;margin-right:8px}
+</style>
+<h3>ทดสอบนิ้ว (จำลอง) · Finger simulator</h3>
+<canvas id="top" width="380" height="340"></canvas><canvas id="side" width="380" height="340"></canvas>
+<div class="row">
+ <fieldset><legend>กดนิ้ว (curl 0–1)</legend><div id="press"></div></fieldset>
+ <fieldset><legend>กางนิ้ว (องศา)</legend><div id="side-s"></div></fieldset>
+ <fieldset><legend>ตัวเลือก</legend>
+  <label><input type="checkbox" id="noise"> ใส่สัญญาณสั่น (จำลองข้อมูลที่กระตุก)</label>
+  <label><input type="checkbox" id="smooth" checked> ทำให้นุ่ม (smoothing)</label>
+  <label><input type="checkbox" id="coup" checked> เอ็นดึงนิ้วข้างๆ (coupling)</label>
+  <label><input type="checkbox" id="spc" checked> กันนิ้วซ้อน (spacing)</label>
+  <label><button id="demo">เล่นสเกล 1-2-3-4-5</button> <span id="info"></span></label>
+ </fieldset>
+</div>
+<script src="solver.js"></script>
+<script>
+const names=['Thumb','Index','Middle','Ring','Pinky'], $=id=>document.getElementById(id);
+const press=[0,0,0,0,0], side=[...Fingers.REST];
+names.forEach((n,i)=>{
+  $('press').insertAdjacentHTML('beforeend',`<label>${n} <input type=range min=0 max=1 step=.01 value=0 data-p=${i}></label>`);
+  $('side-s').insertAdjacentHTML('beforeend',`<label>${n} <input type=range min=-60 max=40 step=1 value=${side[i]} data-s=${i}></label>`);
+});
+document.addEventListener('input',e=>{const d=e.target.dataset; if(d.p!==undefined)press[d.p]=+e.target.value; if(d.s!==undefined)side[d.s]=+e.target.value;});
+let demoT=-1; $('demo').onclick=()=>demoT=0;
+const sm=new Fingers.Smoother(), rad=Math.PI/180, L=[[52,36,28],[60,38,26],[66,42,28],[62,40,28],[48,30,24]]; // segment lengths in px
+let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+function draw(ctx,pose,view){
+  ctx.clearRect(0,0,380,340); ctx.lineCap='round';
+  const cx=190, base=[[-60,260],[-34,170],[-8,160],[18,168],[44,184]]; // knuckle positions (top view)
+  if(view==='top'){ctx.fillStyle='#2b313a';ctx.fillRect(cx-90,230,180,100);}
+  pose.forEach((p,i)=>{
+    const fl=[p.mcp,p.pip,p.dip]; let x=cx+(view==='top'?base[i][0]:(i-2)*60), y=view==='top'?base[i][1]:230, a=0;
+    ctx.strokeStyle=['#e8b46a','#6ab7e8','#8ae86a','#e86a9a','#b88ae8'][i]; ctx.lineWidth=14-i*0.5;
+    ctx.beginPath(); ctx.moveTo(x,y);
+    for(let j=0;j<3;j++){
+      a+=fl[j];
+      if(view==='top'){const s=(p.side)*rad, len=L[i][j]*Math.cos(Math.min(a,89)*rad); x+=Math.sin(s)*len; y-=Math.cos(s)*len;}
+      else {const len=L[i][j]; x+=Math.sin(a*rad)*len; y-=Math.cos(a*rad)*len;}
+      ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  });
+}
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000); last=now;
+  let pr=[...press];
+  if(demoT>=0){demoT+=dt; pr=pr.map((_,i)=>{const t=demoT-i*0.5; return t>0&&t<0.4?Math.sin(Math.PI*t/0.4):0}); if(demoT>3.2)demoT=-1;}
+  if($('noise').checked) pr=pr.map(v=>Math.max(0,Math.min(1,v+(rnd()-.5)*.35)));
+  const o={coupling:$('coup').checked,spacing:$('spc').checked};
+  let pose=Fingers.solve(pr,side,o);
+  if($('smooth').checked) pose=sm.step(pose,dt,o.spacing);
+  draw($('top').getContext('2d'),pose,'top'); draw($('side').getContext('2d'),pose,'side');
+  $('info').textContent=`ring pip ${pose[3].pip.toFixed(0)}° · middle ${pose[2].pip.toFixed(0)}° · pinky ${pose[4].pip.toFixed(0)}°`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</html>

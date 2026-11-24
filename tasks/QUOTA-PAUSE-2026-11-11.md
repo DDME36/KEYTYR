@@ -1,0 +1,13 @@
+# Piano goal quota checkpoint
+
+The five-hour account quota reached **25% remaining**. The user explicitly authorized saving work and pausing the goal at this threshold to reserve approximately 20%. This is not task completion. Another chat shares the same quota.
+
+Main preview: http://127.0.0.1:8000/handoff-bundle/hand-workshop/ . Select “เพลงสั้นพร้อมท่ามือ”. Five selected cached phrases animate both hands and exact key hinges with local audio, seek/speed and video export. Other MIDI files still play audio/keys only. Full slow-motion aesthetic approval, arbitrary-song motion, broader fingering/arm constraints and falling-note integration remain unfinished.
+
+Verification passed: shared sampler unit checks; all five workshop poses and key angles match saved motions; seek is deterministic; replacing a song restores manual poses; stale GLB/rig/keyboard hashes are rejected; local audio/MIDI/pedal/speed/WAV regression passes; a real 720p cached-hand video export passes. Logs and screenshots are in `handoff-bundle/hand-solver/review-2026-11-11/workshop-cached/`.
+
+Numerical results: original production out/ untouched. Fresh QP corpus terminated with 13 reports, 11 physical passes and chord-shapes solver error. Locked-finger passes in a separate travel/press scheduling trial that preserves MIDI and locked finger. Selected preview provenance is per-file in PREVIEW-MANIFEST.json. Mixed-chord small-step refinement improves its preceding polish but remains rougher than baseline; the preview keeps the older smoother pilot. Read the complete EXPERIMENTS-2026-11-11.md before repeating trials.
+
+One native CPU job was still live at the pause checkpoint: **exec session 61278**, `resume-qp.py`, log `C:/Users/satay/AppData/Local/Temp/piano-qp-resumed-budget120.log`. It recovers chord-shapes from saved DOFs/adaptive times/history, reuses the completed left hand and refines the right hand with 120-second QP/repair budgets. This native script does not call an AI service and can continue while the goal is paused. Its output folder is `handoff-bundle/hand-solver/out-trajectory-qp-resumed/`; read LIVE-JOB.json, current RUN-MANIFEST.json, durable checkpoints and progress-budget120.log. The runner can update its files after this snapshot.
+
+On resume: first read the account quota. Verify the existing process/session before any restart. If finished, inspect its actual exit status and dense/mesh/temporal report; do not infer success from a checkpoint or file timestamp. If failed, preserve that attempt and choose a distinct justified next step. Do not repeat the failed 20/30-second inner-budget recovery already archived in attempt-1/. Keep production motions unchanged until full scope and visual quality are demonstrated.

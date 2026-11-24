@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hand Solver Fixtures</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#13181a;--panel:#1b2224;--line:#334044;--text:#ece9e2;--muted:#abb6b6;--accent:#d6b784;--ok:#8fc79a;--bad:#e08a7a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;height:100dvh}#view{position:relative;min-width:0;overflow:hidden}canvas{display:block;touch-action:none}
+aside{padding:20px;background:var(--panel);border-left:1px solid var(--line);overflow:auto}
+h1{font-size:20px;margin:0 0 6px;font-weight:600}.muted{color:var(--muted);font-size:12px;line-height:1.7}
+label{display:block;margin:14px 0 6px;color:var(--muted);font-size:12px}select,button{font:inherit;background:#293336;border:1px solid #48575a;border-radius:7px;color:var(--text);padding:8px 10px}
+select{width:100%}option{background:#293336;color:var(--text)}button{cursor:pointer}button:hover{background:#354448}.row{display:flex;gap:6px;margin-top:8px}.row>*{flex:1}
+input[type=range]{width:100%;accent-color:var(--accent)}#status{position:absolute;left:16px;top:14px;font:12px ui-monospace,monospace;color:#c5ccca;background:#182022cc;padding:8px 10px;border-radius:6px;pointer-events:none;white-space:pre}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}td{padding:3px 0;border-bottom:1px solid #2a3437}td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+@media(max-width:760px){main{grid-template-columns:1fr;height:auto}#view{height:60dvh}aside{border-left:0;border-top:1px solid var(--line)}}
+.embedded main{display:block;height:100dvh}.embedded #view{height:100%}.embedded aside{display:none}.embedded #status{display:none}
+.effect-settings{display:grid;gap:9px;margin-top:8px}
+.effect-group{display:grid;gap:6px;border:1px solid var(--line);border-radius:8px;padding:9px}
+.effect-group h2{font-size:12px;margin:0;color:var(--text)}
+.effect-group label{margin:0}.effect-group select{margin-top:4px}
+.effect-toggles{display:grid;gap:5px}
+.effect-slider span{display:flex;justify-content:space-between}
+.hand-colors{display:flex;align-items:center;gap:12px}
+.hand-colors label{display:flex;align-items:center;gap:4px}
+details{margin:12px 0}summary{cursor:pointer;color:var(--accent)}
+#pedal-glow{position:absolute;inset:0;opacity:0;pointer-events:none;mix-blend-mode:plus-lighter;background:radial-gradient(ellipse at 50% 57%,transparent 62%,#7db9ff17 88%,#9cdcff30);transition:opacity .32s ease-out}
+#pedal-glow.active{opacity:1;transition-duration:.12s}
+.preset-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.preset-grid button{padding:10px 6px;font-size:12px;letter-spacing:.04em;background:#202b31;border-color:#40515c}
+.preset-grid button[aria-pressed=true]{border-color:#86cddd;background:#244450;color:#e2fcff}
+.effect-presets{grid-column:1/-1}.effect-presets small{font-size:11px;color:#9aaeb6;line-height:1.6}
+.effect-group input[type=checkbox]{accent-color:#81c9dc;width:15px;height:15px;vertical-align:middle}
+.effect-toggles label{padding:3px 0}.effect-group h2{letter-spacing:.035em}
+#cue-list{display:grid;gap:6px;font-size:12px}#cue-list button{padding:3px 7px;font-size:11px}#cue-error{color:#ff9c8d;font-size:12px}
+.effect-group input[type=number]{width:100%;padding:6px;background:#182329;border:1px solid #40515c;color:#e2e9ed;border-radius:5px}.effect-group small{font-size:11px;color:#9aaeb6}
+</style>
+<main>
+  <div id="view"><div id="pedal-glow" aria-hidden="true"></div><div id="status" role="status">loading…</div></div>
+  <aside>
+    <h1>Hand solver fixtures</h1>
+    <p class="muted"><span id="hand-version">Blender v7 hands</span> · workshop keyboard v2 · baked motion from <code id="motion-source">hand-solver/out</code>. The page only samples baked frames.</p>
+    <p id="motion-quality" role="status"></p>
+    <p><a id="latest-motion" style="color:var(--accent)" href="?qp=corpus">เปิดผลที่ปรับล่าสุดของกรณีนี้</a></p>
+    <p><a id="studio-link" style="color:var(--accent)" href="studio.html">เปิด Piano-Roll ตรวจจุดสีแดง &amp; ตัดโน้ต (Studio)</a></p>
+    <p id="compare-link" hidden><a style="color:var(--accent)" href="compare.html">เปรียบเทียบท่ามือสองชุด</a></p>
+    <label for="fixture">Fixture</label><select id="fixture"></select>
+    <label for="time">Time</label><input id="time" type="range" min="0" max="1" step="0.0001" value="0">
+    <div class="row"><button id="play">Play</button><select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25" selected>0.25×</option><option value="0.1">0.1× (no sound)</option></select></div>
+    <label for="room">เสียงกังวาน <output id="room-level" for="room">35%</output></label>
+    <input id="room" type="range" min="0" max="1" step="0.01" value="0.35">
+    <div class="row"><button id="top">Top</button><button id="side">Side</button><button id="close">Close</button><button id="concert">Concert</button></div>
+    <label><input id="bars" type="checkbox" checked> Falling notes</label>
+    <details open><summary>ตกแต่งโน้ตและแสง</summary><div id="note-effects" class="effect-settings"></div></details>
+    <label><input id="skeleton" type="checkbox"> Show bones</label>
+    <table id="report"></table>
+  </aside>
+</main>
+<script type="importmap">{"imports":{"three":"../character-viewer/vendor/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {createCinematicBloom} from './cinematic-bloom.mjs';
+import {PRESETS,EFFECT_KEYS,presetOptions} from './effect-presets.mjs';
+import {sampleEffectTimeline} from './effect-timeline.mjs';
+import { sampleMotion } from './motion-player.mjs?v=2';
+import { createFallingNotes, NOTE_COLORS } from './falling-notes.mjs?v=cinema-1';
+import { createNoteEffectControls } from './note-effect-controls.mjs?v=cinema-1';
+import { GLTFLoader } from '../character-viewer/vendor/loaders/GLTFLoader.js';
+import { setupCorrectives } from '../hand-workshop/correctives.mjs';
+import { createKeyFinishes } from './key-finishes.mjs';
+import { createKeyModels } from './key-models.mjs';
+import { createHandAppearance } from './hand-appearance.mjs';
+import { loadSettings } from './keytyr-settings.mjs';
+import { SampleBank, PianoTransport, normalizeNoteVelocities } from '../piano-audio/engine.mjs?v=v1';
+import { createPianoRoom } from '../piano-audio/room.mjs';
+const $ = id => document.getElementById(id), view = $('view');
+const params = new URLSearchParams(location.search);
+const embedded = params.has('embed');
+document.body.classList.toggle('embedded', embedded);
+const fail = e => {
+  $('status').textContent = 'error: ' + (e?.message || e);
+  if (embedded) window.frameElement?.dispatchEvent(new Event('viewer-error'));
+};
+addEventListener('error', e => fail(e.error || e.message)); addEventListener('unhandledrejection', e => fail(e.reason));
+if (location.protocol === 'file:') fail('open through the local server: http://127.0.0.1:8000/handoff-bundle/hand-solver/viewer.html');
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, embedded ? 1 : 2)); renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true;
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#131b1e');
+scene.add(new THREE.HemisphereLight(0xdce8ff, 0x4b382d, 0.92));
+const sun = new THREE.DirectionalLight(0xffe6cc, 2.35); sun.position.set(-.42, .62, .22); sun.castShadow = true;
+Object.assign(sun.shadow.camera, {left:-.7, right:.7, top:.5, bottom:-.5}); sun.shadow.mapSize.set(2048, 2048); scene.add(sun);
+// without a bias the hands shadowed themselves in fine stripes ("shadow acne", user report 2026-11-23); values as in stage-engine
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.004;
+const rim = new THREE.DirectionalLight(0xa8c8ff, 0.55); rim.position.set(.30, .32, -.45); scene.add(rim);
+const camera = new THREE.PerspectiveCamera(36, 1, .005, 10);
+const bloom=createCinematicBloom(renderer,scene,camera);
+let target = new THREE.Vector3(0, .015, -.03), distance = .8, yaw = 0, pitch = 1.3;
+let needsDraw = true;
+window.addEventListener('piano-vfx-video-ready',()=>{needsDraw=true;});
+const updateCamera = () => { camera.position.set(target.x + distance*Math.sin(yaw)*Math.cos(pitch), target.y + distance*Math.sin(pitch), target.z + distance*Math.cos(yaw)*Math.cos(pitch)); camera.lookAt(target); };
+const resize = () => { renderer.setSize(view.clientWidth, view.clientHeight); camera.aspect = view.clientWidth / view.clientHeight; camera.updateProjectionMatrix(); needsDraw = true; };
+addEventListener('resize', resize); resize();
+let drag; const cv = renderer.domElement;
+cv.onpointerdown = e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); };
+cv.onpointerup = cv.onpointercancel = () => drag = null;
+cv.onpointermove = e => { if (!drag) return; yaw -= (e.clientX - drag[0]) * .006; pitch = THREE.MathUtils.clamp(pitch + (e.clientY - drag[1]) * .006, -1.5, 1.52); drag = [e.clientX, e.clientY]; needsDraw = true; };
+cv.addEventListener('wheel', e => { e.preventDefault(); distance = THREE.MathUtils.clamp(distance * Math.exp(e.deltaY * .001), .12, 3.8); needsDraw = true; }, {passive:false});
+
+// ?trial loads the solver-only trial keyboard and its outputs (trial_keyboard.py)
+const TRIAL = params.has('trial'), QP = !TRIAL && params.has('qp');
+const SAFE = !TRIAL && !QP && params.has('safe');
+const REPLAY = !TRIAL && (params.has('replay') || SAFE || QP);
+// ?qp=corpus reviews completed outputs of the fresh-baseline run; ?qp keeps the verified pilot set.
+// ?out=runs-generator/out-gen-v15 reviews any generator result folder (runs-generator/ or out*)
+const OUT_PARAM = /^(runs-generator\/)?out[-\w]*$/.test(params.get('out') || '') ? params.get('out') : null;
+const OUT = OUT_PARAM ? OUT_PARAM : TRIAL ? 'out-trial' : QP ? (params.get('qp') === 'corpus' ? 'out-trajectory-qp-v6-all' : 'out-trajectory-qp-preview') : SAFE ? 'out-replay-safe' : REPLAY ? 'out-replay' : 'runs-generator/out-hthesia';
+$('motion-source').textContent = 'hand-solver/' + OUT;
+$('compare-link').hidden = OUT !== 'runs-generator/out-hthesia';
+// the dev-only "latest run" link is hidden when embedded in the note editor, so skip the (often missing) manifest there
+const latestIndex = embedded ? {} : await fetch('out-trajectory-qp-preview/PREVIEW-MANIFEST.json').then(r => r.ok ? r.json() : {}).catch(() => ({}));
+const layout = await (await fetch(TRIAL ? 'trial-keyboard-layout.json' : '../hand-workshop/keyboard-layout-v2.json')).json();
+const white = new THREE.MeshStandardMaterial({color:0xe8e4db, roughness:.3}), black = new THREE.MeshStandardMaterial({color:0x15191c, roughness:.23});
+const pressed = new THREE.MeshStandardMaterial({color:0xd6b784, roughness:.3});
+const keyMesh = {};
+const glow = NOTE_COLORS.map(c => new THREE.MeshStandardMaterial({color:c, emissive:c, emissiveIntensity:1.25, roughness:.35}));
+const keyFinishes = createKeyFinishes(layout,renderer);
+for (const mat of [white,black]) keyFinishes.shade(mat);
+for (const mat of [pressed,...glow]) keyFinishes.shade(mat,true);
+keyFinishes.set(loadSettings().layers.keyFinish);
+const effects = createNoteEffectControls($('note-effects'), () => apply(time));
+let activeEffects;
+let barY = .013;
+const viewerCase=new THREE.Group(); viewerCase.name='viewer-piano-case'; scene.add(viewerCase);
+for (const b of layout.bodyColliders) { barY = Math.max(barY, b.positionM[1] + b.sizeM[1] / 2 + .004); const m = new THREE.Mesh(new THREE.BoxGeometry(...b.sizeM), new THREE.MeshStandardMaterial({color:0x171f22})); m.position.set(...b.positionM); m.receiveShadow = true; viewerCase.add(m); }
+for (const k of layout.keys) {
+  // pivot group: hinge about key-local +X through motion.pivotLocalM (same as keyboard.py frame())
+  const pivot = new THREE.Group(); pivot.position.set(...k.restPositionM).add(new THREE.Vector3(...k.motion.pivotLocalM));
+  let geo;
+  if (k.geometry.verticesLocalM) {   // v2 notched/tapered keys: quads -> triangles (same as hand-workshop/index.html)
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(k.geometry.verticesLocalM.flat(), 3));
+    g.setIndex(k.geometry.faces.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]));
+    geo = g.toNonIndexed(); geo.computeVertexNormals();
+  } else geo = new THREE.BoxGeometry(...k.geometry.sizeM);
+  keyFinishes.mapGeometry(geo,k);
+  const litMaterial = pressed.clone();
+  keyFinishes.shade(litMaterial,true);
+  const m = new THREE.Mesh(geo, k.white ? white : black);
+  m.position.set(...k.motion.pivotLocalM).multiplyScalar(-1); m.castShadow = m.receiveShadow = true;
+  pivot.add(m); scene.add(pivot); keyMesh[k.id] = {pivot, mesh:m, base:k.white ? white : black, x:k.restPositionM[0], white:k.white, litMaterial, w:k.white ? .019 : .011};
+}
+const KEY_LIGHT_COUNT = 8;
+const keyLights = Array.from({length: KEY_LIGHT_COUNT}, () => {
+  const l = new THREE.PointLight(0xffffff, 0, 0.28, 2);
+  l.castShadow = false;
+  scene.add(l);
+  return l;
+});
+const fallingNotes = createFallingNotes(scene, keyMesh, -.15, barY);
+const keyModels = createKeyModels(layout,scene,keyMesh);
+keyModels.set(loadSettings().layers.keyFinish);
+let model, bones, helper, updateCorrectives, appearance;
+window.addEventListener('storage', async event => {
+  if (event.key === 'keytyr.settings' || event.key === null) {
+    const layers = loadSettings().layers;
+    keyFinishes.set(layers.keyFinish);
+    keyModels.set(layers.keyFinish);
+    if (model && motion) {
+      await showRig();
+      apply(time);
+    }
+    needsDraw = true;
+    if (embedded && motion) draw();
+  }
+});
+const rigCache = new Map();
+async function buildRig(handVersion) {
+const ASSET = '../hand-workshop/blender-v8/hands-' + handVersion;
+const [gltf, rig] = await Promise.all([new GLTFLoader().loadAsync(ASSET + '.glb'), fetch(ASSET + '.rig.json').then(r => r.json())]);
+const model = gltf.scene, bones = {};
+const restQ = {};
+model.traverse(o => { if (o.isBone) { bones[o.name] = o; restQ[o.name] = o.quaternion.clone(); } if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+// corrective morphs + wrinkle normals driven by joint angles, same contract as the workshop and the solver mesh audit
+const updateCorrectives = await setupCorrectives(THREE, model, rig, bones, restQ, new URL(ASSET + '.glb', location.href));
+
+const helper = new THREE.SkeletonHelper(model); helper.visible = false; helper.material.depthTest = false; 
+
+  return {model, bones, helper, updateCorrectives, appearance: createHandAppearance(model, rig)};
+}
+async function showRig() {
+  const wanted = () => loadSettings().layers.handStyle === 'natural2' ? 'natural2' : 'v8';
+  let version, next;
+  do {
+    version = wanted();
+    if (!rigCache.has(version)) rigCache.set(version,buildRig(version).catch(error => {
+      rigCache.delete(version);
+      throw error;
+    }));
+    next = await rigCache.get(version);
+  } while (version !== wanted());
+  if (model !== next.model) {
+    if (model) scene.remove(model, helper);
+    ({model, bones, helper, updateCorrectives, appearance} = next);
+    model.visible = Boolean(motion?.hands);
+    if (motion?.rootTranslationM) model.position.set(...motion.rootTranslationM);
+    helper.visible = model.visible && $('skeleton').checked;
+    scene.add(model, helper);
+  }
+  $('hand-version').textContent = version === 'natural2' ? 'Natural 2' : 'Blender v8 hands';
+  appearance.set(version === 'natural2' ? 'natural' : loadSettings().layers.handStyle);
+}
+
+let motion = null, report = null, playing = false, time = 0, last = performance.now();
+// Stateless sample: identical result for any history (port of motion.sample_motion).
+
+function apply(t) {
+  if (!motion) return;
+  needsDraw = true;
+  const p = sampleMotion(motion, t);
+  appearance?.sample(motion, t);
+  for (const s of motion.hands ? ['L', 'R'] : []) {
+    const names = motion.hands[s].bones;
+    bones[names[0]].position.set(...p[s].t);
+    names.forEach((name, b) => bones[name].quaternion.set(p[s].q[4*b], p[s].q[4*b+1], p[s].q[4*b+2], p[s].q[4*b+3]));
+  }
+  const options = sampleEffectTimeline(effects.get(),t);
+  $('pedal-glow').classList.toggle('active', options.pedal && fallingNotes.sustainAt(t));
+  if (activeEffects !== options) {
+    activeEffects = options;
+    glow[5].emissive.set(options.left);
+    glow[6].emissive.set(options.right);
+    glow[5].color.copy(glow[5].emissive);
+    glow[6].color.copy(glow[6].emissive);
+  }
+  const lit = fallingNotes.update(t, $('bars').checked, options);
+  const activeKeyLights = [];
+  for (const [id, k] of Object.entries(keyMesh)) {
+    const ang = p.keys[id] || 0;
+    k.pivot.rotation.x = ang;
+    let isLitGlow = false, keyCol = null;
+    if (options.highlightKeys === false) {
+      k.mesh.material = k.base;
+    } else if (ang > 1e-4 && lit[id] && options.theme && options.theme !== 'custom') {
+      keyCol = fallingNotes.keyColor(id);
+      k.litMaterial.color.copy(keyCol);
+      k.litMaterial.emissive.copy(keyCol);
+      k.litMaterial.emissiveIntensity = 1.25;
+      k.mesh.material = k.litMaterial;
+      isLitGlow = true;
+    } else if (ang > 1e-4) {
+      k.mesh.material = lit[id] ? glow[lit[id] - 1] : pressed;
+      if (lit[id]) { isLitGlow = true; keyCol = glow[lit[id] - 1].emissive; }
+    } else {
+      k.mesh.material = k.base;
+    }
+    if (isLitGlow && keyCol) activeKeyLights.push({x: k.x, white: k.white, ang, color: keyCol.clone()});
+  }
+  activeKeyLights.sort((a, b) => a.x - b.x);
+  let pickedLights = activeKeyLights;
+  if (activeKeyLights.length > KEY_LIGHT_COUNT) {
+    pickedLights = [];
+    for (let i = 0; i < KEY_LIGHT_COUNT; i++) {
+      pickedLights.push(activeKeyLights[Math.floor((i * (activeKeyLights.length - 1)) / (KEY_LIGHT_COUNT - 1))]);
+    }
+  }
+  const nLit = pickedLights.length;
+  const gain = (options.intensity ?? 1) * 0.048 * (nLit > 0 ? Math.min(1, 1.35 / Math.sqrt(nLit)) : 0);
+  for (let i = 0; i < KEY_LIGHT_COUNT; i++) {
+    if (i < nLit) {
+      const ak = pickedLights[i];
+      keyLights[i].color.copy(ak.color);
+      keyLights[i].position.set(ak.x, ak.white ? 0.060 : 0.070, ak.white ? -0.056 : -0.096);
+      keyLights[i].intensity = gain * Math.min(1, ak.ang / 0.035);
+    } else {
+      keyLights[i].intensity = 0;
+    }
+  }
+  keyFinishes.sample(t);
+  keyModels.sample(t,motion);
+  updateCorrectives();
+  model.updateMatrixWorld(true);
+  const active = motion.contacts.filter(c => c.phases.press[0] <= t && t <= c.phases.release[1]).map(c => `${c.hand}${c.finger}→${c.keyId}`);
+  $('status').textContent = `${REPLAY ? 'EXPERIMENT · '+(QP ? 'constrained trajectory' : 'contact correction')+'\n' : ''}t ${t.toFixed(3)} s\n${active.join('  ') || '—'}`;
+  return p;
+}
+function showReport() {
+  if (!report) return;
+  const r = report, p = r.penetrationProxyMm, m = r.mesh || {};
+  if (r.preview || !r.contactErrorMm) {
+    $('motion-quality').className = 'muted';
+    $('motion-quality').textContent = r.previewLabel || 'พรีวิวแสงและเสียงจาก MIDI';
+    $('report').textContent = '';
+    if(r.experiment){
+      const candidate=$('fixture').value.endsWith('-trial');
+      const metrics=r.experiment[candidate?'candidate':'baseline'];
+      $('motion-quality').textContent='ทดลองจังหวะกดซ้ำ · '+(candidate?'ปรับนิ้วและคีย์':'P2 เดิม')+' · ยังไม่ผ่านการตรวจผิวมือเต็มรูปแบบ';
+      const entries=[['hold slip max (mm)',metrics.holdSlipMaxMm],['hold slip median (mm)',metrics.holdSlipMedianMm],['anchor error max (mm)',metrics.anchorErrorMaxMm],['sampled proxy (mm)',metrics.sampledProxyPenetrationMm],['finger step max (deg / 120 Hz)',metrics.maxFingerStepDeg],['trial wall (s)',r.experiment.wallSeconds]];
+      for(const [label,value] of entries){const row=document.createElement('tr');for(const text of [label,value.toFixed(3)]){const cell=document.createElement('td');cell.textContent=text;row.append(cell);}$('report').append(row);}
+    }
+    return;
+  }
+  const historicalCorrection = REPLAY && !QP;
+  $('motion-quality').className = historicalCorrection ? 'bad' : 'muted';
+  $('motion-quality').textContent = historicalCorrection
+    ? 'ผลทดลองเก่า: พบความกระชากเพิ่ม ชุดนี้ไม่ผ่านการตรวจความลื่น'
+    : 'เกณฑ์แตะคีย์และกันชนแยกจากความลื่น · ยังไม่ยืนยันความเป็นธรรมชาติ';
+  const row = (k, v, ok) => `<tr><td>${k}</td><td class="${ok === undefined ? '' : ok ? 'ok' : 'bad'}">${v}</td></tr>`;
+  $('report').innerHTML = row('expect', r.expect) +
+    row('contact max (mm)', r.contactErrorMm.max.toFixed(3), r.pass.contact) +
+    row('hold slip (mm)', r.holdSlipMm.toFixed(3), r.pass.holdSlip) +
+    row('note-on timing max (ms)', r.noteOnTimingMs.maxAbs == null ? 'never reached' : r.noteOnTimingMs.maxAbs.toFixed(2), r.pass.timing) +
+    row('notes not reaching key bottom', r.noteOnTimingMs.neverReached.join(', ') || 'none', r.pass.timing) +
+    row('proxy penetration (mm)', Math.max(p.proxy.depthMm, p.tip.depthMm).toFixed(3), r.pass.proxyCollision) +
+    row('hand–hand proxy (mm)', p.hands.depthMm.toFixed(3)) +
+    row('mesh collision (mm)', m.collision ? m.collision.depthMm.toFixed(3) : 'not run', r.pass.meshCollision) +
+    row('mesh pad compression (mm)', m.contactCompression ? m.contactCompression.depthMm.toFixed(3) : 'not run', r.pass.meshCompression) +
+    row('joint-limit violations', Object.values(r.jointLimits).reduce((a, h) => a + h.violations, 0), r.pass.limits) +
+    row('unreachable notes', r.infeasibleNotes.join(', ') || 'none') +
+    row('angular acceleration max (deg/s²)', Math.max(...Object.values(r.smoothness).map(h => h.angAccDegS2.max)).toFixed(0)) +
+    row('angular jerk p95 (deg/s³)', Math.max(...Object.values(r.smoothness).map(h => h.angJerkDegS3.p95)).toFixed(0)) +
+    row('original IK wall (s)', r.solveWallS.toFixed(2)) +
+    (r.replayWallS == null ? '' : row('trajectory refinement wall (s)', r.replayWallS.toFixed(2)));
+}
+async function load(name) {
+  playing = false; stopAudio(); $('play').textContent = 'Play';
+  [motion, report] = await Promise.all([`${OUT}/${name}.motion.json`, `${OUT}/${name}.report.json`].map(u => fetch(u).then(r => { if (!r.ok) throw Error(u + ' ' + r.status); return r.json(); })));
+  await showRig();
+  model.visible = Boolean(motion.hands);
+  if (motion.hands) {
+    model.position.set(...motion.rootTranslationM);   // rig roots at the scene offset, applied once
+    for (const s of ['L', 'R']) if (motion.hands[s].bones.some(b => !bones[b])) throw Error('bone missing in GLB');
+  }
+  $('skeleton').disabled = $('close').disabled = !model.visible;
+  helper.visible = model.visible && $('skeleton').checked;
+  $('fixture').value = name;
+  $('studio-link').href = 'studio.html?fixture=' + encodeURIComponent(name);
+  const latestMotion = $('latest-motion');
+  if (names.includes(report.relatedFixture)) {
+    const query = new URLSearchParams(params);
+    query.set('fixture', report.relatedFixture);
+    latestMotion.href = '?' + query;
+    latestMotion.textContent = 'เปิดท่ามือ p2 เต็มเพลง';
+  } else {
+    latestMotion.href = (latestIndex.fixtures?.[name] ? '?qp' : '?qp=corpus') + '&fixture=' + encodeURIComponent(name);
+    latestMotion.textContent = 'เปิดผลที่ปรับล่าสุดของกรณีนี้';
+  }
+  time = motion.t0; $('time').min = motion.t0; $('time').max = motion.t0 + motion.step * (motion.frameCount - 1); $('time').value = time;
+  fallingNotes.load(motion); apply(time); showReport();
+}
+// List whatever motions exist (the server's directory listing), so a run in progress still shows finished fixtures.
+const listing = await fetch(OUT + '/').then(r => r.text());
+const names = [...new Set([...listing.matchAll(/href="([^"]+)\.motion\.json"/g)].map(m => decodeURIComponent(m[1])))];
+if (!names.length) throw Error('no out/*.motion.json yet — run run.py first');
+for (const name of names) $('fixture').insertAdjacentHTML('beforeend', `<option value="${name}">${name}</option>`);
+if (names.includes(params.get('fixture'))) $('fixture').value = params.get('fixture');
+$('fixture').onchange = () => load($('fixture').value).catch(e => $('status').textContent = e.message);
+$('time').oninput = () => { time = +$('time').value; apply(time); if (transport?.running) transport.seek(Math.max(0, time)); };
+// Sound: motions that carry their notes (motion.notes, velocity 0..1) play through the local Salamander sample player.
+let audioCtx = null, transport = null, audioFor = null, bankPromise = null, room = null;
+$('room').oninput = () => {
+  const mix = +$('room').value;
+  $('room-level').value = Math.round(mix * 100) + '%';
+  room?.setMix(mix);
+};
+async function startAudio() {
+  if (!motion?.notes?.length || +$('speed').value < .25) return false;
+  bankPromise ??= SampleBank.open();
+  audioCtx ??= new AudioContext(); await audioCtx.resume();
+  room ??= createPianoRoom(audioCtx);
+  room.setMix(+$('room').value);
+  transport ??= new PianoTransport(audioCtx, await bankPromise, {destination:room.input, releaseSeconds:.42});
+  if (audioFor !== motion) {
+    $('status').textContent = 'loading piano sounds…';
+    const rawNotes = motion.notes.map(n => ({ id: n.id, t: n.on, dur: Math.max(.02, n.off - n.on), pitch: n.pitch, channel: n.channel ?? 0, vel: Math.min(1, Math.max(.02, n.velocity ?? .7)) }));
+    await transport.load({ notes: normalizeNoteVelocities(rawNotes),
+                           pedals: (motion.pedals || []).map(p => ({ t: p.t, channel: p.channel ?? 0, value: p.value })) });
+    audioFor = motion;
+  }
+  transport.setSpeed(+$('speed').value); transport.seek(Math.max(0, time)); transport.play();
+  return true;
+}
+function stopAudio() { if (transport?.running) transport.pause(); }
+$('play').onclick = async () => {
+  playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play';
+  if (playing && time >= +$('time').max) time = motion.t0;
+  if (playing) { try { await startAudio(); } catch (e) { $('status').textContent = 'sound: ' + e.message; } } else stopAudio();
+};
+$('speed').onchange = () => { if (playing) { stopAudio(); startAudio().catch(() => {}); } };
+function setView(x, y, z, d, yw, pt, fov = 36) {
+  if (typeof x === 'string') { $(x.toLowerCase())?.onclick?.(); return; }
+  target.set(x, y, z);
+  distance = d; yaw = yw; pitch = pt;
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  needsDraw = true;
+}
+$('top').onclick = () => setView(0, .015, -.03, .8, 0, 1.3);
+$('side').onclick = () => setView(0, .02, -.04, .55, 1.2, .22);
+$('close').onclick = () => { const w = bones['Piano_R_Wrist'].getWorldPosition(new THREE.Vector3()); setView(w.x - .02, .01, w.z - .07, .3, .5, .45); };
+$('concert').onclick = () => setView(0, 0, -.22, 2.15, 0, 1.48, 22);
+$('bars').onchange = () => apply(time);
+$('skeleton').onchange = () => { helper.visible = $('skeleton').checked; needsDraw = true; };
+if (params.get('view') === 'concert') $('concert').onclick();
+if (params.get('speed') === '1') $('speed').value = '1';
+function draw() {
+  updateCamera();
+  const options=sampleEffectTimeline(effects.get(),time);
+  if(options.smoothCamera && $('bars').checked){
+    const e=fallingNotes.cameraEnergy();
+    camera.position.lerp(target,.018*e);
+    camera.position.x+=.0025*e*Math.sin(time*.65);
+    camera.lookAt(target);
+  }
+  bloom.render({...options,bloom:$('bars').checked&&options.bloom}); needsDraw=false;
+}
+if (!embedded) renderer.setAnimationLoop(now => {
+  const dt = (now - last) / 1000; last = now;
+  if (playing && motion) { time = transport?.running && audioFor === motion ? transport.time : time + dt * +$('speed').value; if (time > +$('time').max) { time = +$('time').max; playing = false; stopAudio(); $('play').textContent = 'Play'; } $('time').value = time; apply(time); }
+  if (needsDraw) draw();
+});
+await load($('fixture').value);
+if (embedded) { addEventListener('resize', draw); draw(); }
+function seek(t) {
+  time = THREE.MathUtils.clamp(t, +$('time').min, +$('time').max);
+  $('time').value = time;
+  const pose = apply(time);
+  if (embedded) draw();
+  return pose;
+}
+window.handSolverViewer = {
+  seek,
+  // inspection: show a pose given as {L|R: {bones, t (forearm translation), q (local quats)}} without a motion file
+  setPose: pose => { playing = false; for (const [s, p] of Object.entries(pose)) { bones[p.bones[0]].position.set(...p.t); p.bones.forEach((n, b) => bones[n].quaternion.set(...p.q[b])); } updateCorrectives(); model.updateMatrixWorld(true); needsDraw = true; },
+  view: setView,
+  load, sample: t => sampleMotion(motion, t),
+  motion: () => motion,
+  fixtures: names,
+  range: () => [+$('time').min, +$('time').max],
+  display: (t, bars, options) => {
+    $('bars').checked = bars;
+    if (options) effects.set(options);
+    seek(t);
+  },
+  boneWorld: name => bones[name].getWorldPosition(new THREE.Vector3()).toArray(),
+  state: () => ({fixture: $('fixture').value, frames: motion?.frameCount, bones: Object.keys(bones).length, renderer: renderer.getContext().getParameter(renderer.getContext().VERSION)}),
+};
+const preset=params.get('preset');
+if(preset && Object.hasOwn(PRESETS,preset))document.querySelector(`[data-preset="${preset}"]`)?.click();
+const solo=params.get('layer');
+if(EFFECT_KEYS.includes(solo)){
+  effects.set({...presetOptions('clean'),...Object.fromEntries(EFFECT_KEYS.map(key=>[key,key===solo])),intensity:1});
+  apply(time);
+}
+if(params.has('time') && Number.isFinite(Number(params.get('time'))))seek(Number(params.get('time')));
+if (embedded) window.frameElement?.dispatchEvent(new Event('viewer-ready'));
+</script>
+</html>

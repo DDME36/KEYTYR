@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เทียบท่ามือเปียโน</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#13181a;color:#ece9e2;font:15px system-ui,sans-serif}
+main{display:grid;gap:12px;padding:16px;max-width:1680px;margin:auto}
+h1{font-size:21px;margin:0}
+fieldset{display:grid;gap:10px;margin:0;padding:12px;background:#1b2224;border:1px solid #334044;border-radius:8px}
+.timeline,.controls,.panes{display:flex;align-items:center;gap:8px}
+.controls{flex-wrap:wrap}.timeline input{flex:1;min-width:0;accent-color:#d6b784}
+output{min-width:7ch;font-variant-numeric:tabular-nums;text-align:right}
+button,select{background:#293336;color:inherit;border:1px solid #48575a;border-radius:6px;padding:6px 10px;font:inherit}
+button{cursor:pointer}button:hover{background:#354448}
+#play{background:#d6b784;color:#161c1d;font-weight:600}
+.panes{align-items:stretch}.pane{display:grid;gap:6px;flex:1;min-width:0}
+.pane label{font-weight:600}.pane select{width:100%}
+iframe{display:block;width:100%;height:clamp(280px,63dvh,650px);border:1px solid #334044;border-radius:8px;background:#131b1e;pointer-events:none}
+#status{margin:0;color:#e8a391}#status:empty{display:none}
+summary{cursor:pointer;color:#d6b784}
+.effect-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(196px,1fr));gap:8px;padding-top:8px}
+.effect-group{display:grid;align-content:start;gap:7px;padding:9px;border:1px solid #334044;border-radius:7px}
+.effect-group h2{font-size:13px;margin:0}
+.effect-toggles{display:grid;gap:5px;font-size:13px}
+.effect-select,.hand-colors,.hand-colors label{display:flex;align-items:center;gap:6px;font-size:13px}
+.effect-select{justify-content:space-between}.effect-settings select{padding:4px 6px}
+.effect-slider span{display:flex;justify-content:space-between;font-size:12px}
+.effect-slider input{width:100%;accent-color:#d6b784}.effect-slider output{min-width:0}
+@media(max-width:720px){.panes{flex-direction:column}iframe{height:36dvh;min-height:220px}}
+.preset-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.preset-grid button{padding:10px 6px;font-size:12px;letter-spacing:.04em;background:#202b31;border-color:#40515c}
+.preset-grid button[aria-pressed=true]{border-color:#86cddd;background:#244450;color:#e2fcff}
+.effect-presets{grid-column:1/-1}.effect-presets small{font-size:11px;color:#9aaeb6;line-height:1.6}
+.effect-group input[type=checkbox]{accent-color:#81c9dc;width:15px;height:15px;vertical-align:middle}
+.effect-toggles label{padding:3px 0}.effect-group h2{letter-spacing:.035em}
+#cue-list{display:grid;gap:6px;font-size:12px}#cue-list button{padding:3px 7px;font-size:11px}#cue-error{color:#ff9c8d;font-size:12px}
+.effect-group input[type=number]{width:100%;padding:6px;background:#182329;border:1px solid #40515c;color:#e2e9ed;border-radius:5px}.effect-group small{font-size:11px;color:#9aaeb6}
+</style>
+<main>
+  <h1>เทียบท่ามือเปียโน</h1>
+  <fieldset id="controls" aria-label="ควบคุมทั้งสองฝั่ง" disabled>
+    <div class="timeline">
+      <label for="time">เวลา</label>
+      <input id="time" type="range" min="0" max="60" step="0.001" value="0">
+      <output id="seconds" for="time">0.00 วิ</output>
+    </div>
+    <div class="controls">
+      <button id="play" type="button">เล่น</button>
+      <select id="speed" aria-label="ความเร็ว"><option value="1" selected>1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option><option value="0.1">0.1× (ไม่มีเสียง)</option></select>
+      <label><input id="sound" type="checkbox" checked> เสียงเปียโน</label>
+      <button id="jump" type="button">ช่วง 34 วิ</button>
+      <button id="top" type="button">มุมบน</button>
+      <button id="side" type="button">มุมข้าง</button>
+      <button id="close" type="button">ซูมมือขวา</button>
+      <label><input id="bars" type="checkbox" checked> โน้ตตกและแสง</label>
+      <a href="studio.html" style="color:#d6b784;margin-left:auto;font-size:13px">เปิด Piano-Roll Studio ↗</a>
+    </div>
+    <details><summary>ตกแต่งโน้ตและแสง</summary><div id="note-effects" class="effect-settings"></div></details>
+  </fieldset>
+  <p id="status" role="status">กำลังโหลดโมเดลและท่ามือ…</p>
+  <div class="panes">
+    <section class="pane">
+      <label for="left">ฝั่งซ้าย</label>
+      <select id="left" disabled></select>
+      <iframe id="left-view" title="ท่ามือฝั่งซ้าย"></iframe>
+    </section>
+    <section class="pane">
+      <label for="right">ฝั่งขวา</label>
+      <select id="right" disabled></select>
+      <iframe id="right-view" title="ท่ามือฝั่งขวา"></iframe>
+    </section>
+  </div>
+</main>
+<script type="importmap">{"imports":{"three":"../character-viewer/vendor/three.module.js"}}</script>
+<script type="module">
+import { createNoteEffectControls } from './note-effect-controls.mjs?v=cinema-1';
+import { SampleBank, PianoTransport } from '../piano-audio/engine.mjs?v=room';
+import { createPianoRoom } from '../piano-audio/room.mjs';
+const $ = id => document.getElementById(id);
+const clock = $('time'), play = $('play'), status = $('status');
+const sides = ['left', 'right'];
+const params=new URLSearchParams(location.search);
+const safeFixture=value=>/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(value??'')?value:null;
+const defaults = [safeFixture(params.get('left'))??'titanic-60s-v7size-gpu3', safeFixture(params.get('right'))??'titanic-60s-v7size-p2'];
+const labels = {'titanic-60s-v7size-gpu3':'GPU3 · Titanic 60 วิ','titanic-60s-v7size-p2':'p2 · Titanic 60 วิ'};
+const top = [0, .015, -.03, .8, 0, 1.3];
+const fallingView = [0, .015, -.17, 1.02, 0, 1.38];
+const side = [0, .02, -.04, .55, 1.2, .22];
+const requestedTime=Number(params.get('time'));
+const initialTime=params.has('time')&&Number.isFinite(requestedTime)?requestedTime:33.5;
+let time = initialTime, previous = null, frame = null, camera = top;
+
+function openViewer(id, fixture) {
+  const panel = $(id + '-view');
+  const query = new URLSearchParams({out: 'runs-generator/out-hthesia', fixture, embed: ''});
+  if(params.get('rig')==='v8') query.set('rig','v8');
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(new Error(`โหลด ${fixture} ไม่สำเร็จ`));
+    const timeout = setTimeout(fail, 30000);
+    panel.addEventListener('viewer-error', () => { clearTimeout(timeout); fail(); }, {once:true});
+    panel.addEventListener('viewer-ready', () => {
+      clearTimeout(timeout);
+      resolve(panel.contentWindow.handSolverViewer);
+    }, {once:true});
+    panel.src = 'viewer.html?' + query;
+  });
+}
+
+try {
+  const viewers = await Promise.all(sides.map((id, index) => openViewer(id, defaults[index])));
+  function updateRange() {
+    const ranges = viewers.map(viewer => viewer.range());
+    const start = Math.max(...ranges.map(range => range[0]));
+    const end = Math.min(...ranges.map(range => range[1]));
+    if (end <= start) throw new Error('สองชุดนี้ไม่มีช่วงเวลาที่เล่นพร้อมกันได้');
+    clock.min = start;
+    clock.max = end;
+  }
+  function show(next) {
+    time = Math.max(+clock.min, Math.min(+clock.max, next));
+    clock.value = time;
+    $('seconds').value = time.toFixed(2) + ' วิ';
+    const bars = $('bars').checked;
+    const activeCamera = camera === top && bars ? fallingView : camera;
+    for (const viewer of viewers) {
+      viewer.view(...activeCamera);
+      viewer.display(time, bars, effects.get());
+    }
+  }
+  let audioCtx = null, transport = null, audioFor = null, bankPromise = null, room = null;
+  function audioMotion() {
+    for (const v of viewers) {
+      const m = v.motion?.();
+      if (m?.notes?.length) return m;
+    }
+    return null;
+  }
+  async function startAudio() {
+    const m = audioMotion();
+    if (!$('sound').checked || !m || +$('speed').value < 0.25) return false;
+    bankPromise ??= SampleBank.open();
+    audioCtx ??= new AudioContext();
+    await audioCtx.resume();
+    room ??= createPianoRoom(audioCtx);
+    room.setMix(0.28);
+    transport ??= new PianoTransport(audioCtx, await bankPromise, {destination: room.input, releaseSeconds: 0.42});
+    if (audioFor !== m) {
+      status.textContent = 'กำลังโหลดเสียงเปียโน…';
+      await transport.load({
+        notes: m.notes.map(n => ({id: n.id, t: n.on, dur: Math.max(0.02, n.off - n.on), pitch: n.pitch, channel: n.channel ?? 0, vel: Math.min(1, Math.max(0.02, n.velocity))})),
+        pedals: (m.pedals || []).map(p => ({t: p.t, channel: p.channel ?? 0, value: p.value})),
+      });
+      audioFor = m;
+      status.textContent = '';
+    }
+    transport.setSpeed(+$('speed').value);
+    transport.seek(Math.max(0, time));
+    transport.play();
+    return true;
+  }
+  function stopAudio() {
+    if (transport?.running) transport.pause();
+  }
+  let playing = false;
+  function pause() {
+    playing = false;
+    cancelAnimationFrame(frame);
+    frame = previous = null;
+    stopAudio();
+    play.textContent = 'เล่น';
+  }
+  function tick(now) {
+    const m = audioMotion();
+    const next = transport?.running && audioFor === m
+      ? transport.time
+      : time + (previous === null ? 0 : (now - previous) / 1000) * +$('speed').value;
+    show(next);
+    previous = now;
+    if (time >= +clock.max) {
+      if ($('loop').checked) {
+        show(+clock.min);
+        previous = null;
+        if (transport?.running) transport.seek(Math.max(0, time));
+        frame = requestAnimationFrame(tick);
+      } else pause();
+    } else frame = requestAnimationFrame(tick);
+  }
+  function setLoading(loading) {
+    $('controls').disabled = loading;
+    for (const id of sides) $(id).disabled = loading;
+  }
+  for (const [index, id] of sides.entries()) {
+    const select = $(id), viewer = viewers[index];
+    for (const name of viewer.fixtures) select.add(new Option(labels[name] || name, name));
+    select.value = defaults[index];
+    select.onchange = async () => {
+      pause();
+      audioFor = null;
+      setLoading(true);
+      const old = viewer.state().fixture;
+      status.textContent = 'กำลังโหลดท่ามือ…';
+      try {
+        await viewer.load(select.value);
+        updateRange();
+        show(time);
+        status.textContent = '';
+      } catch (error) {
+        if (viewer.state().fixture !== old) await viewer.load(old);
+        select.value = old;
+        show(time);
+        status.textContent = error.message;
+      } finally {
+        setLoading(false);
+      }
+    };
+  }
+  play.onclick = async () => {
+    if (playing) return pause();
+    playing = true;
+    if (time >= +clock.max) show(+clock.min);
+    play.textContent = 'พัก';
+    try { await startAudio(); } catch (e) { status.textContent = 'เสียง: ' + e.message; }
+    if (!playing) { stopAudio(); return; }
+    previous = null;
+    frame = requestAnimationFrame(tick);
+  };
+  $('speed').onchange = () => { if (playing) { stopAudio(); startAudio().catch(() => {}); } };
+  $('sound').onchange = () => { if (playing) { if ($('sound').checked) startAudio().catch(() => {}); else stopAudio(); } };
+  const loopLabel=document.createElement('label');
+  const loop=document.createElement('input');loop.type='checkbox';loop.id='loop';loop.checked=params.has('left');
+  loopLabel.append(loop,document.createTextNode(' วนช่วงทดลอง'));play.parentElement.append(loopLabel);
+  clock.oninput = () => { show(+clock.value); if (transport?.running) transport.seek(Math.max(0, time)); };
+  $('jump').onclick = () => { show(initialTime); if (transport?.running) transport.seek(Math.max(0, time)); };
+  if(params.has('time')) $('jump').textContent='กลับจุดเริ่มทดลอง';
+  $('bars').onchange = () => show(time);
+  const effects = createNoteEffectControls($('note-effects'), () => show(time));
+  $('top').onclick = () => { camera = top; show(time); };
+  $('side').onclick = () => { camera = side; show(time); };
+  $('close').onclick = () => {
+    const [x, , z] = viewers[0].boneWorld('Piano_R_Wrist');
+    camera = [x - .02, .01, z - .07, .3, .5, .45];
+    show(time);
+  };
+  if(params.get('bars')==='off') $('bars').checked=false;
+  updateRange();
+  show(time);
+  setLoading(false);
+  if(params.get('view')==='right') $('close').click();
+  if(params.get('view')==='side') $('side').click();
+  status.textContent = '';
+} catch (error) {
+  status.textContent = error.message;
+}
+</script>
+</html>

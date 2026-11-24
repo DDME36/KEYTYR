@@ -1,0 +1,648 @@
+"""Hands travel like a pianist's between key positions, and free fingers stop twitching.
+
+Measured with ruler/leaps.py (2026-11-20): pianists (FurElise, numbers only) take 0.61 s for a median 89 mm move and lift the
+wrist about 10 mm per 100 mm travelled (up to 50 per 100 on big leaps); our natural take moved in 0.47 s and lifted 3 mm per
+100 mm, so the hand shot to its target in a straight line, the robotic look the user described.
+
+Only frames where no finger of the hand touches a key (approach to release, plus a margin) change:
+  - the wrist leaves as soon as the last finger is up, travels on a minimum-jerk path over a pianist-like duration, arrives
+    early and waits (the original path is kept after arrival, so the approach into the next strike is untouched);
+  - it rises on an arc that grows with the distance;
+  - each free finger's angles lose their >4 Hz part, faded in and out around its contacts.
+Each changed interval is checked against keys, case and the other hand and lifted further or dropped if it would collide.
+"""
+import os
+import numpy as np
+from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+
+MARGIN_S = 0.018           # a hand counts as free this long after its last release and before its next approach
+MIN_TRAVEL_M = 0.030       # shorter moves keep their path
+ARC_PER_M, ARC_BIG_PER_M, ARC_MAX_M = 0.13, 0.16, 0.054  # lift: 13 mm per 100 mm, +16 per 100 beyond 150 mm, at most 54 mm
+TWITCH_HZ = 2.8
+IDLE_WRIST_HZ = 2.4
+LAND_EASE_S = 0.04         # smoothing fades out over this long before the pad touches its key, and is off from the touch
+                           # (tried on Big Ass / Boyd / 023 swing shake, deg: 0.15 s 1.33/1.10/1.21, 0.08 1.21/1.01/1.13, 0.04
+                           # 1.11/0.92/1.06, 0.02 1.04/0.85/1.01 but a one-frame switch at the touch; slides stay 2/0/7 for all)
+HANDS_MIN_M = 0.09         # wrists keep at least this far apart sideways (or as far as they already were)
+
+
+def travel_time(d):
+    """Pianist-like travel time for a lateral distance d (m): 0.51 s at 89 mm, nimble on short moves, graceful on leaps."""
+    return float(np.clip(0.30 + 2.4 * d, 0.24, 1.25))
+
+
+def quintic(p0, v0, a0, p1, v1, a1, T, n):
+    """Positions of the quintic with the given end states over duration T at n evenly spaced samples (inclusive)."""
+    t = np.linspace(0.0, T, n)
+    A = np.array([[T**3, T**4, T**5], [3*T**2, 4*T**3, 5*T**4], [6*T, 12*T**2, 20*T**3]])
+    b = np.array([p1 - (p0 + v0*T + a0*T**2/2), v1 - (v0 + a0*T), a1 - a0])
+    c3, c4, c5 = np.linalg.solve(A, b)
+    return p0 + v0*t + a0*t**2/2 + c3*t**3 + c4*t**4 + c5*t**5
+
+
+def bump(n):
+    """0 -> 1 -> 0 with zero slope and curvature at both ends (64 s^3 (1-s)^3)."""
+    s = np.linspace(0.0, 1.0, n)
+    return 64.0 * s**3 * (1 - s)**3
+
+
+def ballistic_bump(n):
+    """Asymmetric C^2-smooth leap curve: brisk buoyant lift (peak ~0.43), silky cushioned landing."""
+    if n < 2:
+        return np.zeros(n)
+    s = np.linspace(0.0, 1.0, n)
+    return 119.0063 * (s ** 3) * ((1.0 - s) ** 4)
+
+
+MIN_HOLD_S = 0.12          # a key is held at least this long before an early release
+UNPEDALLED_EARLY_S = 0.12  # without the sustain pedal a key is let go at most this much earlier (a slight detache)
+RELEASE_S = 0.04           # key rise after a release
+
+
+def sustain_down(pedals):
+    """-> down(t0, t1): True if the sustain pedal (CC64 >= 64, any channel) is down over the whole interval."""
+    ev = sorted((p['t'], p['value'] >= 64) for p in pedals if p.get('controller', 64) == 64)
+
+    def down(t0, t1):
+        state = False
+        for t, d in ev:
+            if t > t0:
+                break
+            state = d
+        return state and not any(t0 < t <= t1 and not d for t, d in ev)
+    return down
+
+
+def wrist_moves(x, dt):
+    """(a, b) frame spans where the wrist travels at least MIN_TRAVEL_M along the keys (same rule as ruler/leaps.py)."""
+    v = np.abs(gaussian_filter1d(np.gradient(x) / dt, 2)) * 1000
+    out, i, n = [], 0, len(x)
+    while i < n:
+        if v[i] <= 80:
+            i += 1
+            continue
+        a = b = i
+        while a > 0 and v[a - 1] > 30:
+            a -= 1
+        while b < n - 1 and v[b + 1] > 30:
+            b += 1
+        i = b + 1
+        if abs(x[b] - x[a]) >= MIN_TRAVEL_M and b - a >= 4:
+            out.append((a, b))
+    return out
+
+
+def release_for_leaps(m, poses, times):
+    """Before each move, let go of the keys still held from the old position early enough for a pianist-like trip, as a
+    pianist does under the pedal. Edits contacts' hold/release phases and the keys' angle tracks; the sound (notes, pedals)
+    is unchanged. -> number of contacts released early."""
+    dt = m['step']
+    down = sustain_down(m.get('pedals', []))
+    cols = {k: i for i, k in enumerate(m['keys']['ids'])}
+    ang = np.asarray(m['keys']['anglesRad'], dtype=float)
+    by_key = {}
+    for c in m['contacts']:
+        by_key.setdefault(c['keyId'], []).append(c)
+    count = 0
+    for side, x in poses.items():
+        C = [c for c in m['contacts'] if c['hand'] == side]
+        for a, b in wrist_moves(x[:, 0], dt):
+            ta, tb = times[a], times[b]
+            dep = [c for c in C if c['phases']['hold'][0] <= ta + .02 < c['phases']['hold'][1]]
+            arr = [c for c in C if ta - .05 <= c['phases']['approach'][0] <= tb + .1]
+            if not dep or not arr:
+                continue
+            t_app = min(c['phases']['approach'][0] for c in arr)
+            if any(c not in dep and c not in arr and c['phases']['hold'][1] > ta and c['phases']['hold'][0] < t_app for c in C):
+                continue                                         # another note held across the trip: leave it alone
+            t_r = t_app - travel_time(abs(x[b, 0] - x[a, 0])) - RELEASE_S - MARGIN_S
+            for c in dep:
+                on, off = c['phases']['hold']
+                new = max(on + MIN_HOLD_S, min(off, t_r))
+                if not down(new, off):
+                    new = max(new, off - UNPEDALLED_EARLY_S)
+                if new >= off - .02:
+                    continue
+                old_end = c['phases']['release'][1]
+                later = [o['phases']['press'][0] for o in by_key[c['keyId']] if o is not c and o['phases']['press'][0] > on]
+                stop = min(later + [old_end])
+                col = cols.get(c['keyId'])
+                if col is not None:                              # the key rises from the new release time
+                    i0, i1 = times.searchsorted([new, stop])
+                    full = np.interp(new, times, ang[:, col])
+                    s = np.clip((times[i0:i1] - new) / RELEASE_S, 0, 1)
+                    ang[i0:i1, col] = np.minimum(ang[i0:i1, col], full * (1 - s * s * (3 - 2 * s)))
+                c['phases']['hold'][1] = new
+                c['phases']['release'] = [new, new + RELEASE_S]
+                c['earlyRelease'] = round(off - new, 3)
+                # the finger lets go with its key: it eases into the pose it had after its old release (or just before its
+                # next strike), instead of staying pressed while the key rises into it (key penetration 3.8 -> 7.6 mm p99)
+                f = c['finger']
+                fcols = [7 + f] + [13 + 3 * (f - 1) + j for j in range(3)] + ([28] if f == 1 else [])
+                nxt = [o['phases']['press'][0] for o in C if o['finger'] == f and o['phases']['press'][0] > on]
+                i0 = int(times.searchsorted(new))
+                i1 = int(min(times.searchsorted(old_end) + 2, times.searchsorted(min(nxt + [1e9])) - 1, len(times) - 1))
+                if i1 > i0:
+                    s = np.clip((times[i0:i1 + 1] - new) / 0.08, 0, 1)
+                    s = s * s * (3 - 2 * s)
+                    x[i0:i1 + 1, fcols] = (1 - s)[:, None] * x[i0:i1 + 1, fcols] + s[:, None] * x[i1, fcols]
+                count += 1
+    m['keys']['anglesRad'] = ang.round(7).tolist()
+    return count
+
+
+def busy_mask(contacts, times, fingers=None, margin=MARGIN_S):
+    busy = np.zeros(len(times), bool)
+    for c in contacts:
+        if fingers is not None and c['finger'] not in fingers:
+            continue
+        # an early-released key frees the hand at once, so the hand can lift away as the key rises
+        end = c['phases']['hold'][1] if c.get('earlyRelease') else c['phases']['release'][1] + margin
+        a, b = times.searchsorted([c['phases']['approach'][0] - margin, end])
+        busy[a:b] = True
+    return busy
+
+
+def free_runs(busy, min_len):
+    edges = np.flatnonzero(np.diff(np.r_[True, busy, True].astype(int)))
+    return [(a, b) for a, b in edges.reshape(-1, 2) if b - a >= min_len]
+
+
+def reshape_travel(x, other, dt, a, b):
+    """New wrist x, y, z for frames a..b-1 of pose array x (or None to keep). other: the other hand's wrist x track."""
+    n = b - a
+    xs = x[a:b, 0]
+    d = abs(xs[-1] - xs[0])
+    if d < MIN_TRAVEL_M:
+        return None
+    vel = np.gradient(x[:, :3], dt, axis=0)
+    acc = np.gradient(vel, dt, axis=0)
+    m = int(round(min(n * dt, travel_time(d)) / dt))
+    full = n - m < 6                       # no room to wait: the move takes the whole free time
+    if full:
+        m = n
+    new = x[a:b, :3].copy()
+    for ax in (0, 2):                      # along the keys and in depth, on one timing
+        goal = x[b - 1, ax]                # where the hand must be when the free stretch ends
+        v1, a1 = (vel[b - 1, ax], acc[b - 1, ax]) if full else (0.0, 0.0)
+        new[:m, ax] = quintic(x[a, ax], vel[a, ax], acc[a, ax], goal, v1, a1, (m - 1) * dt, m)
+        if not full:                       # waiting over the target, then easing into the original approach velocity
+            new[m - 1:, ax] = quintic(goal, 0.0, 0.0, goal, vel[b - 1, ax], acc[b - 1, ax], (n - m) * dt, n - m + 1)
+    lift = min(ARC_MAX_M, ARC_PER_M * d + ARC_BIG_PER_M * max(0.0, d - 0.15))
+    new[:m, 1] += lift * ballistic_bump(m)
+    if d >= 0.055:
+        new[:m, 2] += min(0.015, 0.055 * d) * bump(m)
+    gap0 = np.abs(xs - other[a:b])
+    if (np.abs(new[:, 0] - other[a:b]) < np.minimum(gap0, HANDS_MIN_M) - 1e-4).any() or \
+            (np.sign(new[:, 0] - other[a:b]) != np.sign(xs - other[a:b])).any():
+        return None                        # the other hand is in the way: keep the original path
+    return new
+
+
+def _blend_midair_gather(arr, m, d, side, gain=1.0):
+    """Apply C2-smooth Concert-Creator mid-flight finger gathering over arr[:m] in place."""
+    if m < 4 or d < 0.055:
+        return
+    env = bump(m)
+    g_sc = min(1.0, (d - 0.055) / 0.12)
+    ge = g_sc * env
+    if side not in ('L', 'R'):
+        arr[:m, 8:13] *= (1.0 - 0.45 * gain * ge[:, None])
+        return
+    sgn = -1.0 if side == 'L' else 1.0
+    tgt_abd = np.deg2rad([3.5, 4.5 * sgn, 0.0, -4.0 * sgn, -7.5 * sgn])
+    w_abd = np.clip(0.85 * gain, 0.0, 0.95) * ge[:, None]
+    arr[:m, 8:13] = (1.0 - w_abd) * arr[:m, 8:13] + w_abd * tgt_abd[None, :]
+    w_th = np.clip(0.82 * gain, 0.0, 0.95) * ge
+    arr[:m, 13] = (1.0 - w_th) * arr[:m, 13] + w_th * np.deg2rad(13.0)
+    arr[:m, 14] = (1.0 - w_th) * arr[:m, 14] + w_th * np.deg2rad(13.0)
+    arr[:m, 15] = (1.0 - w_th) * arr[:m, 15] + w_th * np.deg2rad(8.45)
+    w_dome = np.clip(0.45 * gain, 0.0, 0.95) * ge[:, None]
+    arr[:m, 16:28:3] = (1.0 - w_dome) * arr[:m, 16:28:3] + w_dome * np.deg2rad(13.5)
+    arr[:m, 17:28:3] = (1.0 - w_dome) * arr[:m, 17:28:3] + w_dome * np.deg2rad(21.5)
+    arr[:m, 18:28:3] = (1.0 - w_dome) * arr[:m, 18:28:3] + w_dome * np.deg2rad(14.0)
+
+
+def reshape_travel_followthrough(x, new_xyz, dt, a, b, side=None):
+    """Coordinate wrist float, forearm banking, lateral wrist lag, and mid-air Concert-Creator finger gather across a reshaped move."""
+    cand = x[a:b].copy()
+    cand[:, :3] = new_xyz
+    n = b - a
+    d = abs(cand[-1, 0] - cand[0, 0])
+    m = int(round(min(n * dt, travel_time(d)) / dt))
+    if n - m < 6:
+        m = n
+    if m < 4:
+        return cand
+    bb = ballistic_bump(m)
+    env = bump(m)
+    vx = np.gradient(cand[:m, 0], dt)
+    vx_lag = np.roll(vx, 1); vx_lag[0] = 0.0
+    cand[:m, 6] = np.clip(cand[:m, 6] + np.deg2rad(min(9.5, 38.0 * d)) * bb, -0.58, 0.58)
+    cand[:m, 5] = np.clip(cand[:m, 5] + np.clip(0.12 * vx, -np.deg2rad(6.5), np.deg2rad(6.5)) * env, -0.78, 0.78)
+    cand[:m, 7] = np.clip(cand[:m, 7] - np.clip(0.11 * vx_lag, -np.deg2rad(6.0), np.deg2rad(6.0)) * env, -0.35, 0.35)
+    _blend_midair_gather(cand, m, d, side, gain=0.88)
+    return cand
+
+
+def penetration(solver, kb, sch, pose, t):
+    """Deepest key penetration (m, >= 0) of the hand's spheres and pads at pose, time t."""
+    _, _, pads, spheres = solver.geometry(pose)
+    pts = np.vstack((spheres, pads))
+    rad = np.r_[solver.sph_r, np.zeros(len(pads))]
+    keys = kb.near(pts[:, 0].min() - .012, pts[:, 0].max() + .012)
+    if not len(keys):
+        return 0.0
+    return float(max(0.0, -kb.signed_distance(pts, rad, keys, sch.angles(keys, t)).min()))
+
+
+# The wrist/arm smoothing used to switch on and off within 2-3 frames around each landing and release, and the collision
+# guard blended poses back within ~1.5 frames, so a hop got kinks ("warps"): the wrist's second difference rose from 2.9
+# to 6.8 mm/frame^2 (max 13.5) on the technique piece. Both now ease over 0.15 s (default since 2026-11-23, 6 song windows
+# equal or better on every bench number; tasks/standard-bench-smooth-compare.json). KEYTYR_EXP=nosmooth restores the old.
+SMOOTH_EXP = 'nosmooth' not in os.environ.get('KEYTYR_EXP', '')
+WRIST_EASE_S = 0.15
+
+
+def _contact_free_weight(contacts, times, f=None):
+    """Per-frame smoothing weight (1 when free, 0 across press/hold) for finger f or the whole hand when f is None."""
+    w = np.ones(len(times))
+    min_rel = (WRIST_EASE_S if SMOOTH_EXP else 0.04) if f is None else 1e-3
+    ease_in = WRIST_EASE_S if (SMOOTH_EXP and f is None) else LAND_EASE_S
+    for c in contacts:
+        if f is not None and c['finger'] != f:
+            continue
+        p = c['phases']
+        p0, h0, h1, r1 = p['press'][0], p['hold'][0], p['hold'][1], p['release'][1]
+        ramp_in = np.clip((p0 - times) / ease_in, 0, 1)                   # 1 before the landing, 0 from the touch on
+        ramp_out = np.clip((times - h1) / max(r1 - h1, min_rel), 0, 1)    # 0 at hold end, 1 after the release
+        w = np.minimum(w, np.where(times < h0, ramp_in ** 2 * (3 - 2 * ramp_in), np.where(times <= h1, 0.0, ramp_out ** 2 * (3 - 2 * ramp_out))))
+    return w
+
+
+def hand_free_weight(contacts, times):
+    """Per-frame idle smoothing weight for the wrist/arm: 0 during every contact press/hold, smoothly ramping to 1 when free."""
+    return _contact_free_weight(contacts, times, f=None)
+
+
+def calm_weight(contacts, times, f):
+    """Per frame, how much finger f may be smoothed: 1 when free and while it swings toward its key, easing to 0 just before
+    the pad touches the key so it lands exactly where the solver put it, 0 while it presses and holds, back to 1 across the
+    release. (Easing across the press itself slid the pad 3+ mm along the key surface on 27 of 107 Big Ass notes.) (Measured on Boyd:
+    joint-angle jitter above 4 Hz was 2.1 deg during approach and press, 1.9 on release, 0.6 when free; gpu3 0.9 / 1.0 / 0.4.)"""
+    return _contact_free_weight(contacts, times, f=f)
+
+
+def _smooth_cols_by_weight(x, out, cols, w, hz, dt):
+    sigma = 1.0 / (2 * np.pi * hz * dt)
+    smooth = gaussian_filter1d(x[:, cols], sigma, axis=0, mode='nearest')
+    out[:, cols] = x[:, cols] + w[:, None] * (smooth - x[:, cols])
+
+
+def calm_idle_wrist(x, contacts, times, dt, other_x=None):
+    """Remove >IDLE_WRIST_HZ chatter on wrist translation/rotation (DOFs 0..7) strictly outside press/hold phases."""
+    out = x.copy()
+    w = hand_free_weight(contacts, times)
+    w_xyz = w if other_x is None else w * np.clip((np.abs(x[:, 0] - other_x) - 0.06) / 0.07, 0.0, 1.0)
+    _smooth_cols_by_weight(x, out, [0, 1, 2], w_xyz, IDLE_WRIST_HZ, dt)
+    _smooth_cols_by_weight(x, out, [3, 4, 5, 6, 7], w, IDLE_WRIST_HZ, dt)
+    return out
+
+
+def calm_free_fingers(x, contacts, times, dt):
+    """Remove the >TWITCH_HZ part of each finger's joint angles (abduction, three flexions, thumb roll) except where it
+    presses or holds a key (calm_weight)."""
+    out = x.copy()
+    for f in range(1, 6):
+        w = calm_weight(contacts, times, f)
+        cols = [7 + f] + [13 + 3 * (f - 1) + j for j in range(3)] + ([28] if f == 1 else [])
+        _smooth_cols_by_weight(x, out, cols, w, TWITCH_HZ, dt)
+    return out
+
+
+def gather_leap_fingers(x, contacts, times, dt, side):
+    """Gather fingers and pull Z slightly back on true airborne leaps (>=7 contact-free frames, >=85mm lateral travel)."""
+    out = x.copy()
+    n = len(times)
+    touch = np.zeros(n, dtype=bool)
+    for c in contacts:
+        end = c['phases']['hold'][1] if c.get('earlyRelease') else c['phases']['release'][1]
+        a_c, b_c = times.searchsorted([c['phases']['press'][0] - 0.020, end])
+        touch[max(0, int(a_c)) : min(n, int(b_c) + 1)] = True
+    count = 0
+    for a, b in free_runs(touch, 7):
+        d = abs(float(out[min(n - 1, b + 3), 0] - out[max(0, a - 3), 0]))
+        if d < 0.085:
+            continue
+        m = b - a
+        env = bump(m)
+        ge = min(1.0, (d - 0.065) / 0.10) * env
+        end_z = 0.5 * float(out[a, 2] + out[b - 1, 2])
+        cur_pull = max(0.0, float(out[a:b, 2].max() - end_z))
+        want_pull = min(0.022, 0.080 * d)
+        add_pull = max(0.0, want_pull - cur_pull)
+        out[a:b, 2] += add_pull * ge
+        _blend_midair_gather(out[a:b], m, d, side, gain=1.0)
+        count += 1
+    return out, count
+
+
+def shape_travel(m, poses, solvers, sch, kb, schedule=None):
+    """Edit poses in place; with schedule (a function m -> baked schedule) also release keys early before moves, editing
+    contacts and key tracks, and point the solvers at the rebuilt schedule. -> report dict."""
+    dt, times = m['step'], sch.times
+    report = {'moves': 0, 'kept': 0, 'liftedForKeys': 0, 'wristFramesCalmed': 0, 'fingerFramesCalmed': 0, 'leapsGathered': 0, 'earlyReleases': 0}
+    old_sch = sch                                   # "before" penetration is measured with the keys as they were
+    if schedule is not None:
+        report['earlyReleases'] = release_for_leaps(m, poses, times)
+        sch = schedule(m)
+        for sv in solvers.values():
+            sv.s = sch
+    for side in ('L', 'R'):
+        x = poses[side]
+        other = poses['R' if side == 'L' else 'L'][:, 0]
+        contacts = [c for c in m['contacts'] if c['hand'] == side]
+        solver = solvers[side]
+        for a, b in free_runs(busy_mask(contacts, times), 5):
+            new = reshape_travel(x, other, dt, a, b)
+            if new is None:
+                continue
+            cand = reshape_travel_followthrough(x, new, dt, a, b, side=side)
+            extra = np.zeros(b - a)
+            for _ in range(2):                                   # lift where the new path would cut into a key
+                deficit = np.zeros(b - a)
+                for i in range(0, b - a):
+                    pose = cand[i].copy(); pose[1] += extra[i]
+                    before = penetration(solver, kb, old_sch, x[a + i], times[a + i])
+                    deficit[i] = max(0.0, penetration(solver, kb, sch, pose, times[a + i]) - before - 3e-4)
+                if not deficit.any():
+                    break
+                extra += gaussian_filter1d(maximum_filter1d(deficit + 1e-3 * (deficit > 0), 9), 3)
+                report['liftedForKeys'] += 1
+            else:
+                report['kept'] += 1
+                continue
+            x[a:b] = cand
+            x[a:b, 1] += extra
+            report['moves'] += 1
+        calmed_w = calm_idle_wrist(x, contacts, times, dt, other_x=other)
+        report['wristFramesCalmed'] += int(np.any(np.abs(calmed_w[:, :8] - x[:, :8]) > 1e-6, axis=1).sum())
+        x[:] = calmed_w
+        calmed = calm_free_fingers(x, contacts, times, dt)
+        report['fingerFramesCalmed'] += int(np.any(np.abs(calmed[:, 8:] - x[:, 8:]) > 1e-6, axis=1).sum())
+        x[:] = calmed
+        gathered, n_g = gather_leap_fingers(x, contacts, times, dt, side)
+        x[:] = gathered
+        report['leapsGathered'] += n_g
+    return report
+
+
+FINGER_COLS = [[7 + f] + [13 + 3 * (f - 1) + j for j in range(3)] + ([28] if f == 1 else []) for f in range(1, 6)]
+
+
+def _collisions(solvers, kb, sch, contacts, poses, i, mine_by_frame=None):
+    """-> {side: (6,3) array}: per finger 0-4 and the palm/arm (5), deepest key penetration, hand-hand penetration,
+    and intra-hand finger-finger overlap (m) at frame i. Keys this hand is pressing are its own."""
+    t = sch.times[i]
+    geo = {s: solvers[s].geometry(poses[s][i]) for s in poses}
+    out = {}
+    for s in poses:
+        sv = solvers[s]
+        _, _, pads, sph = geo[s]
+        part_s = np.where(sv.sph_f < 0, 5, sv.sph_f)
+        part_p = np.repeat(np.arange(5), sv.n_sub)
+        if mine_by_frame is not None:
+            mine = mine_by_frame[s][i]
+        else:
+            mine = {int(c['keyId'][3:]) - 21 for c in contacts[s] if c['phases']['press'][0] - .02 <= t <= c['phases']['release'][1] + .02}
+        pts = np.vstack((sph, pads))
+        keys = np.array([k for k in kb.near(pts[:, 0].min() - .012, pts[:, 0].max() + .012) if k not in mine], dtype=int)
+        res = np.zeros((6, 3))
+        if len(keys):
+            ang = sch.angles(keys, t)
+            ds = kb.signed_distance(sph, sv.sph_r, keys, ang).min(1)
+            dp = kb.signed_distance(pads, np.zeros(len(pads)), keys, ang).min(1)
+            for part, d in ((part_s, ds), (part_p, dp)):
+                np.maximum.at(res[:, 0], part, np.maximum(0.0, -d))
+        o = 'R' if s == 'L' else 'L'
+        hh = np.maximum(0.0, -(np.linalg.norm(sph[:, None] - geo[o][3][None], axis=-1) - sv.sph_r[:, None] - solvers[o].sph_r[None]).min(1))
+        np.maximum.at(res[:, 1], part_s, hh)
+        for a_i, b_i in sv.ff_idx:
+            ff_pen = np.maximum(0.0, -(np.linalg.norm(sph[a_i, None] - sph[b_i], axis=-1) - sv.sph_r[a_i, None] - sv.sph_r[b_i]))
+            np.maximum.at(res[:, 2], part_s[a_i], ff_pen.max(1))
+            np.maximum.at(res[:, 2], part_s[b_i], ff_pen.max(0))
+        out[s] = res
+    return out
+
+
+def _collisions_batch_gpu(solvers, kb, sch, poses, frame_idx, mine_by_frame, chunk=1024):
+    """Batched CUDA equivalent of _collisions() across frame_idx -> {side: (len(frame_idx), 6, 3)} in metres."""
+    import torch
+    from gpu_refine import TorchHand, _box_sd
+
+    dev = torch.device('cuda')
+    n_idx = len(frame_idx)
+    sides = list(poses.keys())
+    out = {s: np.zeros((n_idx, 6, 3), dtype=float) for s in sides}
+    if n_idx == 0:
+        return out
+
+    if hasattr(sch, 'values') and hasattr(sch, 'columns'):
+        ang_88 = np.zeros((n_idx, 88), dtype=np.float32)
+        cols_k = list(sch.columns.keys())
+        vals_k = [sch.columns[k] for k in cols_k]
+        ang_88[:, cols_k] = sch.values[frame_idx][:, vals_k]
+    else:
+        ang_88 = np.asarray([sch.angles(np.arange(88), sch.times[fi]) for fi in frame_idx], dtype=np.float32)
+
+    prep = {}
+    for s in sides:
+        sv = solvers[s]
+        th = TorchHand(sv, dev)
+        max_sub = max(sv.n_sub)
+        sub_pad = np.zeros((5, max_sub, 3), dtype=np.float32)
+        valid_flat = []
+        for fi in range(5):
+            nf_ = sv.n_sub[fi]
+            sub_pad[fi, :nf_] = sv.tip_sub[fi]
+            valid_flat.extend(fi * max_sub + np.arange(nf_))
+        part_s = np.where(sv.sph_f < 0, 5, sv.sph_f)
+        part_p = np.repeat(np.arange(5), sv.n_sub)
+        part_all = np.concatenate([part_s, part_p])
+        rad_all = np.r_[sv.sph_r, np.zeros(len(part_p), dtype=np.float32)].astype(np.float32)
+        ff_pairs = [
+            (
+                torch.as_tensor(a_i, dtype=torch.long, device=dev),
+                torch.as_tensor(b_i, dtype=torch.long, device=dev),
+                int(part_s[a_i[0]]),
+                int(part_s[b_i[0]]),
+            )
+            for a_i, b_i in sv.ff_idx
+            if len(a_i) and len(b_i)
+        ]
+        prep[s] = dict(
+            sv=sv, th=th,
+            sub_pad=torch.as_tensor(sub_pad, dtype=torch.float32, device=dev),
+            valid_idx=torch.as_tensor(valid_flat, dtype=torch.long, device=dev),
+            rad_t=torch.as_tensor(rad_all, dtype=torch.float32, device=dev),
+            part_masks=[torch.as_tensor(part_all == p, dtype=torch.bool, device=dev) for p in range(6)],
+            sph_masks=[torch.as_tensor(part_s == p, dtype=torch.bool, device=dev) for p in range(6)],
+            ff_pairs=ff_pairs,
+        )
+
+    T32 = lambda a: torch.as_tensor(np.asarray(a, np.float32), dtype=torch.float32, device=dev)
+    TB = lambda a: torch.as_tensor(np.asarray(a, bool), dtype=torch.bool, device=dev)
+
+    with torch.no_grad():
+        for c0 in range(0, n_idx, chunk):
+            c1 = min(n_idx, c0 + chunk)
+            B = c1 - c0
+            f_sub = frame_idx[c0:c1]
+            ang_c = ang_88[c0:c1]
+            sph_c = {}
+            for s in sides:
+                pr = prep[s]
+                X_t = T32(poses[s][f_sub])
+                _, _, _, _, R, P = pr['th'].fk(X_t)
+                R2, P2 = R[:, :, 2], P[:, :, 2]
+                sub_pts = (P2[:, :, None] + torch.matmul(pr['sub_pad'], R2.transpose(-1, -2))).reshape(B, -1, 3)[:, pr['valid_idx']]
+                # Rebuild spheres cleanly via TorchHand.geometry (note geometry returns (sph, tips, sub) with strided sub; we reuse sph only)
+                sph_s, _, _ = pr['th'].geometry(X_t, need_tips=False)
+                sph_c[s] = sph_s
+                for a_t, b_t, fa, fb in pr['ff_pairs']:
+                    ff_gap = (sph_s[:, a_t, None] - sph_s[:, None, b_t]).norm(dim=-1) - pr['th'].r[a_t][None, :, None] - pr['th'].r[b_t][None, None, :]
+                    ff_pen = torch.clamp(-ff_gap.amin(dim=(1, 2)), min=0.0).cpu().numpy()
+                    out[s][c0:c1, fa, 2] = np.maximum(out[s][c0:c1, fa, 2], ff_pen)
+                    out[s][c0:c1, fb, 2] = np.maximum(out[s][c0:c1, fb, 2], ff_pen)
+                pts_s = torch.cat([sph_s, sub_pts], dim=1)
+
+                xlo = pts_s[..., 0].min(1).values.cpu().numpy()
+                xhi = pts_s[..., 0].max(1).values.cpu().numpy()
+                near = []
+                for bi in range(B):
+                    fi = int(f_sub[bi])
+                    mine = mine_by_frame[s][fi]
+                    near.append([k for k in kb.near(xlo[bi] - .012, xhi[bi] + .012) if k not in mine])
+                K = max((len(nk) for nk in near), default=0)
+                if K > 0:
+                    kidx = np.zeros((B, K), int)
+                    valid = np.zeros((B, K), bool)
+                    for bi, nk in enumerate(near):
+                        if nk:
+                            kidx[bi, :len(nk)] = nk
+                            valid[bi, :len(nk)] = True
+                    R_k, o_k = kb.frames(kidx.ravel(), np.take_along_axis(ang_c, kidx, 1).ravel())
+                    R_t = T32(R_k).reshape(B, K, 3, 3)
+                    o_t = T32(o_k).reshape(B, K, 3)
+                    pc_t, ph_t, pt_t = T32(kb.prim_c[kidx]), T32(kb.prim_h[kidx]), T32(kb.prim_top[kidx])
+                    local = torch.einsum('nkqa,nkab->nkqb', pts_s[:, None] - o_t[:, :, None], R_t)
+                    sd = torch.minimum(
+                        _box_sd(local, pc_t[:, :, None, 0], ph_t[:, :, None, 0], pt_t[:, :, None, 0]),
+                        _box_sd(local, pc_t[:, :, None, 1], ph_t[:, :, None, 1], pt_t[:, :, None, 1]),
+                    ).transpose(1, 2) - pr['rad_t'][None, :, None]
+                    pen_q = torch.relu(-sd).masked_fill(~TB(valid)[:, None, :], 0.0).amax(dim=-1)
+                    for p_i in range(6):
+                        m_p = pr['part_masks'][p_i]
+                        if m_p.any():
+                            out[s][c0:c1, p_i, 0] = pen_q[:, m_p].amax(dim=1).cpu().numpy()
+
+            if 'L' in sph_c and 'R' in sph_c:
+                dd_hh = torch.cdist(sph_c['L'], sph_c['R']) - prep['L']['th'].r[None, :, None] - prep['R']['th'].r[None, None, :]
+                hh_by = {'L': torch.clamp(-dd_hh.amin(dim=2), min=0.0), 'R': torch.clamp(-dd_hh.amin(dim=1), min=0.0)}
+                for s in ('L', 'R'):
+                    hh = hh_by[s]
+                    for p_i in range(6):
+                        m_s = prep[s]['sph_masks'][p_i]
+                        if m_s.any():
+                            out[s][c0:c1, p_i, 1] = hh[:, m_s].amax(dim=1).cpu().numpy()
+    return out
+
+
+def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3, rounds=4):
+    """Undo, smoothly, any edit that pushes a finger (or the palm and arm) deeper into a key or into the other hand than
+    the original take did, beyond a touch of `allow`. Only the offending finger's joints are put back; the arm and wrist
+    only when the palm itself collides. (Fur Elise 112, 2026-11-20: undoing whole poses kept collisions at the original
+    level but threw away most of the calming.) -> frames where something was put back."""
+    dt = m['step']
+    times = sch.times
+    n_frames = len(times)
+    contacts = {s: [c for c in m['contacts'] if c['hand'] == s] for s in poses}
+    mine_by_frame = {s: [set() for _ in range(n_frames)] for s in poses}
+    for s in poses:
+        for c in contacts[s]:
+            ki = int(c['keyId'][3:]) - 21
+            a = max(0, int(times.searchsorted(c['phases']['press'][0] - .02, side='left')))
+            b = min(n_frames, int(times.searchsorted(c['phases']['release'][1] + .02, side='right')))
+            for fi in range(a, b):
+                mine_by_frame[s][fi].add(ki)
+    changed_mask = np.any([
+        (np.max(np.abs(poses[s][:, :3] - before[s][:, :3]), axis=1) > 1e-4)
+        | (np.max(np.abs(poses[s][:, 3:] - before[s][:, 3:]), axis=1) > 1.5e-3)
+        for s in poses
+    ], axis=0)
+    wrist_changed = {
+        s: (np.max(np.abs(poses[s][:, :3] - before[s][:, :3]), axis=1) > 1e-4)
+           | (np.max(np.abs(poses[s][:, 3:8] - before[s][:, 3:8]), axis=1) > 1.5e-3)
+        for s in poses
+    }
+    allow_vec = np.array([allow, min(allow, 5e-4), allow], dtype=float)
+    changed = np.flatnonzero(changed_mask)
+    if len(changed) == 0:
+        return 0
+    use_gpu = os.environ.get('TRAVEL_CPU_GUARD') != '1'
+    if use_gpu:
+        try:
+            import torch
+            use_gpu = torch.cuda.is_available()
+        except ImportError:
+            use_gpu = False
+    pos_map = {int(fi): idx for idx, fi in enumerate(changed)}
+    if use_gpu:
+        base_gpu = _collisions_batch_gpu(solvers, kb, sch, before, changed, mine_by_frame)
+    else:
+        base = {i: _collisions(solvers, kb, sch, contacts, before, i, mine_by_frame) for i in changed}
+    touched = set()
+    active = changed
+    for rd in range(rounds):
+        if len(active) == 0:
+            break
+        bad = {s: np.zeros((n_frames, 6), dtype=bool) for s in poses}
+        bad_hh = {s: np.zeros(n_frames, dtype=bool) for s in poses}
+        if use_gpu:
+            now_gpu = _collisions_batch_gpu(solvers, kb, sch, poses, active, mine_by_frame)
+            a_pos = np.array([pos_map[int(fi)] for fi in active], dtype=int)
+            for s in poses:
+                thr = np.maximum(base_gpu[s][a_pos] + tol, allow_vec[None, None, :])
+                diff_b = now_gpu[s] > thr
+                bad[s][active] = diff_b.any(axis=-1)
+                bad_hh[s][active] = diff_b[:, :, 1].any(axis=-1)
+        else:
+            for i in active:
+                now = _collisions(solvers, kb, sch, contacts, poses, i, mine_by_frame)
+                for s in poses:
+                    thr = np.maximum(base[i][s] + tol, allow_vec[None, :])
+                    diff_b = now[s] > thr
+                    bad[s][i] = diff_b.any(axis=1)
+                    bad_hh[s][i] = diff_b[:, 1].any()
+        if not any(b.any() for b in bad.values()):
+            break
+        mod_mask = np.zeros(n_frames, dtype=bool)
+        hh_any = np.any(list(bad_hh.values()), axis=0)
+        for s in poses:
+            wrist_bad = bad[s][:, 5] | (hh_any & wrist_changed[s])
+            if rd >= 1:
+                wrist_bad = wrist_bad | (bad[s][:, :5].any(axis=1) & wrist_changed[s])
+            for part in range(6):
+                b = wrist_bad if part == 5 else bad[s][:, part]
+                if not b.any():
+                    continue
+                if SMOOTH_EXP and part == 5:   # put the arm back over ~0.15 s, not in one or two frames
+                    w = np.maximum(np.clip(gaussian_filter1d(maximum_filter1d(b, int(0.12 / dt) | 1), 0.06 / dt) * 2.5, 0, 1), b)
+                else:
+                    w = np.maximum(np.clip(gaussian_filter1d(maximum_filter1d(b, int(0.05 / dt) | 1), 0.025 / dt) * 2.5, 0, 1), b)
+                cols = list(range(8)) if part == 5 else FINGER_COLS[part]
+                poses[s][:, cols] = poses[s][:, cols] * (1 - w[:, None]) + before[s][:, cols] * w[:, None]
+                mod_mask |= (w > 0)
+                touched.update(np.flatnonzero(w > 0.5).tolist())
+        active = np.flatnonzero(mod_mask & changed_mask)
+    return len(touched)

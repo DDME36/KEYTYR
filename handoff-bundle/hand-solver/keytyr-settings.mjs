@@ -1,0 +1,112 @@
+// KEYTYR settings: one set of look, sound and layer choices shared by Live piano and MIDI file, kept in this browser.
+// "My presets" are named effect sets the user saved. Both live in localStorage; a broken or old entry falls back to the
+// defaults instead of breaking the app.
+const SETTINGS_KEY = 'keytyr.settings';
+const PRESETS_KEY = 'keytyr.presets';
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  preset: 'recital',                 // built-in or "my:<id>" preset the effects started from
+  fx: null,                          // the full effect options after the user's own changes (null = the preset as is)
+  mood: 'recital',
+  exposure: 1.08,
+  lighting: { shadowOn: true, shadow: 1, contact: 0.6, soft: 0.4, angle: -36, height: 68, key: 1, rim: 1, fill: 1, ambient: 1 },   // stage-engine LIGHT_DEFAULTS
+  layers: { hands: true, handStyle: 'natural', keyFinish: 'classic', pianoCase: false, keys: true, fallingNotes: true, skeleton: false, handUnderGlow: true, handLightGain: 1 },
+  background: { mode: 'theme', color: '#1b2230', imageAdjust: { brightness: 0.55, blur: 4, saturation: 0.85, tintStrength: 0.25, tintColor: '#0a101a' } },   // theme | transparent | green | blue | color | image (image is not kept)
+  camera: 'auto',                    // follows the notes, hands on the bottom edge (keytyr-camera.mjs)
+  noteLayout: { upright: false, rise: false },   // kept apart from effect presets: a preset never flips the notes
+  noteLabels: { barLabels: false, keyLabels: 'off', format: 'sharp', liveKeycaps3d: true },
+  sound: { piano: true, sustain: false, autoLevel: true, reverb: 0.35, tone: 0, volume: 1 },
+  export: { aspect: 'fill', audio: true, quality: '1080', fps: 60, safeGuide: true },   // quality: screen | 1080 | 1440 | 2160 (short side)
+  songSort: 'newest',                // newest | name
+});
+
+const clone = v => JSON.parse(JSON.stringify(v));
+function restoreEffects(fx) {
+  if (!fx || typeof fx !== 'object') return fx;
+  const restored = {...fx};
+  if (restored.noteStyle === 'water') restored.noteStyle = 'flat';
+  if (Array.isArray(restored.timeline)) restored.timeline = restored.timeline.map(c =>
+    c?.preset === 'river' ? {...c, preset:'recital'} : c);
+  return restored;
+}
+function read(key, fallback) {
+  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch { return fallback; }
+}
+function write(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }   // private window or full storage
+}
+
+// stored values over the defaults, one level deep, so a new setting added later still gets its default. A value of the
+// wrong type (an old or broken save, e.g. background: null) falls back to its default alone; the rest is kept.
+export function mergeSettings(saved) {
+  const out = clone(DEFAULT_SETTINGS);
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
+  const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  for (const [k, v] of Object.entries(saved)) {
+    if (!(k in out)) continue;
+    const d = out[k];
+    if (isObj(d)) {
+      if (isObj(v)) for (const [kk, vv] of Object.entries(v)) if (!(kk in d) || typeof vv === typeof d[kk]) d[kk] = vv;
+    } else if (d === null) {                               // fx: null or an object of effect options
+      if (v === null || isObj(v)) out[k] = v;
+    } else if (typeof v === typeof d) out[k] = v;
+  }
+  out.background.imageAdjust = {
+    ...DEFAULT_SETTINGS.background.imageAdjust,
+    ...(isObj(saved?.background?.imageAdjust) ? saved.background.imageAdjust : {}),
+  };
+  if (out.background.mode === 'image') out.background.mode = 'theme';     // the picture itself is not stored
+  if (out.preset === 'river') out.preset = DEFAULT_SETTINGS.preset;
+  out.fx = restoreEffects(out.fx);
+  if (!['natural', 'natural2', 'bones', 'anime', 'orrery', 'tide', 'marionette', 'pencil'].includes(out.layers.handStyle)) out.layers.handStyle = DEFAULT_SETTINGS.layers.handStyle;
+  if (['typewriter', 'glasswing'].includes(out.layers.keyFinish)) out.layers.keyFinish = 'nocturne';
+  if (!['classic', 'porcelain', 'walnut', 'nocturne', 'water', 'pencil'].includes(out.layers.keyFinish)) out.layers.keyFinish = DEFAULT_SETTINGS.layers.keyFinish;
+  if (!['off', 'c', 'white', 'all'].includes(out.noteLabels.keyLabels)) out.noteLabels.keyLabels = DEFAULT_SETTINGS.noteLabels.keyLabels;
+  if (!['sharp', 'flat', 'letter', 'solfege'].includes(out.noteLabels.format)) out.noteLabels.format = DEFAULT_SETTINGS.noteLabels.format;
+  return out;
+}
+export const loadSettings = () => mergeSettings(read(SETTINGS_KEY, {}));
+{ // self-check: a broken category is repaired, good ones are kept
+  const m = mergeSettings({ background: null, sound: { volume: 0.5, reverb: 'loud' }, fx: 7, preset: 'cosmic' });
+  console.assert(m.background.mode === 'theme' && m.sound.volume === 0.5 && m.sound.reverb === 0.35 && m.fx === null && m.preset === 'cosmic',
+    'settings: broken values fall back to defaults one by one');
+  console.assert(mergeSettings({layers:{handStyle:'glove'}}).layers.handStyle === 'natural' &&
+    mergeSettings({layers:{handStyle:'unknown'}}).layers.handStyle === 'natural', 'settings: restore a supported hand style');
+}
+
+let timer = 0;
+export function saveSettings(settings) {
+  clearTimeout(timer);
+  timer = setTimeout(() => write(SETTINGS_KEY, settings), 250);           // sliders fire many times a second
+}
+export function resetSettings() {
+  clearTimeout(timer);
+  try { localStorage.removeItem(SETTINGS_KEY); } catch {}
+  return clone(DEFAULT_SETTINGS);
+}
+
+export function loadPresets() {
+  const list = read(PRESETS_KEY, []);
+  return Array.isArray(list) ? list.filter(p => p && typeof p.id === 'string' && typeof p.name === 'string' && p.fx)
+    .map(p => ({...p, fx:restoreEffects(p.fx)})) : [];
+}
+export function savePreset(name, fx) {
+  const list = loadPresets();
+  const clean = String(name || '').trim().slice(0, 40) || `Preset ${list.length + 1}`;
+  const preset = { id: Date.now().toString(36), name: clean, fx: restoreEffects(clone(fx)) };
+  list.push(preset);
+  write(PRESETS_KEY, list);
+  return preset;
+}
+export function deletePreset(id) {
+  write(PRESETS_KEY, loadPresets().filter(p => p.id !== id));
+}
+// a preset file to share with others: {keytyr:'preset', name, fx}
+export function presetFile(preset) {
+  return new Blob([JSON.stringify({ keytyr: 'preset', version: 1, name: preset.name, fx: preset.fx }, null, 2)], { type: 'application/json' });
+}
+export async function importPresetFile(file) {
+  const data = JSON.parse(await file.text());
+  if (data?.keytyr !== 'preset' || !data.fx || typeof data.fx !== 'object') throw Error('not a KEYTYR preset file');
+  return savePreset(data.name, data.fx);
+}

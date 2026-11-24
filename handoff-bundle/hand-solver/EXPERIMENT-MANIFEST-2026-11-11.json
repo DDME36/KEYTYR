@@ -1,0 +1,45 @@
+{
+  "date": "2026-11-11",
+  "python": "3.13.17 (tags/v3.13.17:64e080d, Oct 21 2026, 14:08:53) [MSC v.1944 64 bit (AMD64)]",
+  "inputMotionSha256": {
+    "black-single.motion.json": "ef3a75921fb8a96332d79ad4845ea98a62a4b8e87765fdce605e6b13373fa63b",
+    "chord-mixed.motion.json": "d94c89f137c84e3381d0c62eef6062b9bb1dce1ae6983949a1803d87984d0183",
+    "chord-shapes.motion.json": "f902ffb116bd71b4c5a5233ca5ab9908f4fb8e2d43b24626b86c538cc192f0cd",
+    "chord-white.motion.json": "34cf68a4b491759d4b2cc59500c40a0cdc66056180d216c92f1f48ff46e2e6e8",
+    "jump.motion.json": "c30643baa05ed6c3a1bb671689d0a1401178b7116e48869c64edaa7bc3b1d349",
+    "left-hand.motion.json": "132d37b6235698deaf3d26255f24c5ac004014027c145d98637f9465fd16799e",
+    "locked-finger.motion.json": "3ccb10db073b08d3a9665e974b9075378a9ed3504c120d5f88344202f79dece5",
+    "long-over-short.motion.json": "3bd20fc7ba69a08f69e111aed9226fff3c5af2fd2f5c6e18a62ae06e65f9db01",
+    "octave.motion.json": "85120dc90cbc20d8707bf81f794c4f5fa2dae429917dbe547d6ed1b2f311d299",
+    "repeated.motion.json": "71dba1c03c0a3a99af98be5004bb78319bcffc65c61bc86449414ecdb25e59d7",
+    "scale-thumb-under.motion.json": "29a9313c9d39111cc0268f181edc7f9fbf185679577956aaada37e2d1ecaf75d",
+    "two-hands-pedal.motion.json": "dfa600384b5d376762c556ad6c9bc2113582eacfb676f319de0f8b025b7eb8e5",
+    "unreachable.motion.json": "f969454c568b734dc8a49a0d602fb2a2de5aad1f45d0f367038acdb904890e0e",
+    "white-single.motion.json": "2568ae858516833ff5585511aad78b6d13e12313ee33efaba95f5965c116af67"
+  },
+  "sourceSha256AtHandoff": {
+    "solver.py": "cae0133c1f700d0f7840c48eab3e4b9b774bf413196adce8778922a5c4441f5f",
+    "replay-slip.py": "0b0bfb9e1775ddd683b5cd49ba18c5bb09f780443a0e3e572b930d5353d0ddd4",
+    "metrics.py": "1fa053a68d59f5437e46ad8283e5bc59fde096da0b40cef840e85a0b3bda1366",
+    "rig.py": "7122f76f72550442bb6a3a531e187e3537e24281252b120dce4555d3f0725026",
+    "keyboard.py": "b06e187b62877798714a8e0e25bee00499089e80fdcf7d4de4dc9285ced4352d",
+    "run.py": "709103166606b3ffec46c8a4b8a0657f5a91407838df2087c52d24274a4355a7",
+    "trial-anticipation.py": "15cf43b1c9810f524166f2ac26587af34f1ce8ff43ad72c0190e58cb1d4b3e69",
+    "compare-replay.py": "9efeb7747fccfd26795eeb32e66b132e930258b46c04028963810d268a52502d"
+  },
+  "scope": "Recorded source includes subsequent export/classification/CLI and optional smoothing additions; guarded-run default geometry algorithm is unchanged. Production out/ was read, not overwritten.",
+  "datasets": {
+    "out": "baseline 60 Hz seed 0",
+    "out-replay": "14 raw refined motions at 240 Hz",
+    "out-replay-safe": "14 interval-guarded refined motions at 240 Hz",
+    "out-anticipation": "one fresh first-approach trial",
+    "out-replay-smooth": "four rejected correction-smoothing trials; not a full fixture run"
+  },
+  "completedDatasetCounts": {
+    "out": 14,
+    "out-replay": 14,
+    "out-replay-safe": 14,
+    "out-anticipation": 1,
+    "out-replay-smooth": 4
+  }
+}

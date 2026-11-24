@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>มือเปียโน · โมเดลใหม่ 01</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#13181a;color:#ece9e2;font:14px system-ui,sans-serif}button,select,input{font:inherit}main{display:grid;grid-template-columns:minmax(0,1fr) 290px;height:100dvh}#view{min-width:0;position:relative;overflow:hidden}canvas{display:block;touch-action:none}aside{padding:24px 20px;background:#1b2224;border-left:1px solid #334044;overflow:auto}h1{font-size:23px;line-height:1.35;margin:0 0 9px;font-weight:600}.eyebrow{color:#bba788;font-size:11px;letter-spacing:2px;margin:0 0 12px}.muted{color:#abb6b6;font-size:12px;line-height:1.8}label{display:block;margin:18px 0 7px}select,button,a.button{background:#293336;border:1px solid #48575a;border-radius:7px;color:#eeeae1;padding:9px 11px}select{width:100%}button,a.button{cursor:pointer}button:hover,a.button:hover{background:#354448}input[type=range]{width:100%;accent-color:#d6b784}.row{display:flex;gap:7px;margin-top:9px}.row>*{flex:1}.finger{display:grid;grid-template-columns:48px 1fr;gap:9px;align-items:center;margin:12px 0}.finger label{margin:0;color:#c5cecd}.check{display:flex;gap:7px;align-items:center;color:#c5cecd;font-size:12px}.check input{accent-color:#d6b784}hr{border:0;border-top:1px solid #354144;margin:23px 0}#status{position:absolute;left:22px;top:20px;max-width:70%;font-size:12px;color:#c5ccca;background:#182022cc;padding:8px 12px;border-radius:6px;pointer-events:none}#caption{position:absolute;left:23px;bottom:19px;color:#95a6a6;font-size:12px;pointer-events:none}a{color:#dfc297}a.button{display:block;text-align:center;text-decoration:none;font-size:12px;margin-top:10px}details{margin-top:18px;color:#abb6b6;font-size:12px;line-height:1.8}summary{cursor:pointer}@media(max-width:750px){main{grid-template-columns:1fr;height:auto}#view{height:65dvh}aside{border-left:0;border-top:1px solid #334044;padding:20px}#fingers{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}}
+</style>
+<main>
+  <div id="view"><div id="status" role="status">กำลังโหลดมือใหม่…</div><div id="caption">ลากเพื่อหมุน · เลื่อนล้อเมาส์เพื่อซูม</div></div>
+  <aside>
+    <p class="eyebrow">PIANO / MODEL STUDY 01</p>
+    <h1>มือสำหรับเปียโน</h1>
+    <p class="muted">มือจาก Blender พร้อมผิว เล็บ และกระดูก<br>คีย์บอร์ดทดลองสร้างใหม่ 88 คีย์</p>
+    <div class="row"><a class="button" href="#music-controls">เล่น MIDI</a><a class="button" href="#video-size">ส่งออกวิดีโอ</a></div>
+    <label for="source">โมเดล</label>
+    <select id="source"><option value="blender">มือ Blender · ฐานกายวิภาค</option><option value="v8">มือ Blender 08 · ซอกนิ้วและหลังมือ</option><option value="new">มือรุ่นแรก · โมเดลจากสูตร</option><option value="reference">มือเดิม · ดูรูปทรงอ้างอิง</option></select>
+    <div id="new-controls">
+      <label for="pose">ท่าทดลอง</label>
+      <select id="pose"><option value="relaxed">ผ่อนคลาย</option><option value="flat">กางมือ</option><option value="piano">เตรียมกดคีย์</option><option value="reach">เหยียดโป้ง · สี่นิ้วชิด</option><option value="fan">เหยียดกางทั้งมือ</option><option value="closed">งอนิ้วเข้าฝ่ามือ</option></select>
+      <label for="register">ตำแหน่งบนคีย์บอร์ด</label><select id="register"><option value="0">กลาง</option><option value="-1">ต่ำลงหนึ่งอ็อกเทฟ</option><option value="1">สูงขึ้นหนึ่งอ็อกเทฟ</option></select><div id="fingers"></div>
+      <div id="thumb-roll-control"><label for="thumb-roll">บิดโคนนิ้วโป้ง (CMC)</label><input id="thumb-roll" type="range" min="-35" max="35" value="0"></div>
+      <label for="wrist">งอข้อมือ</label><input id="wrist" type="range" min="-20" max="25" value="0" aria-label="องศาข้อมือ">
+      <label for="height">ยกมือ</label><input id="height" type="range" min="2" max="12" value="5.2" step=".1" aria-label="ความสูงข้อมือเซนติเมตร">
+    </div>
+    <hr>
+    <label for="cached-phrase">เพลงสั้นพร้อมท่ามือ</label>
+    <select id="cached-phrase"><option value="">เลือกเพลงทดลอง</option><option value="chord-white">คอร์ดคีย์ขาว</option><option value="chord-mixed">คอร์ดผสม</option><option value="left-hand">มือซ้าย</option><option value="octave">อ็อกเทฟ</option><option value="locked-finger">สเกลล็อกนิ้วชี้</option><option value="chord-shapes">ชุดคอร์ดสองมือ</option></select>
+    <p class="muted">ท่าทดลองสำหรับเพลงสั้นชุดนี้ · ความลื่นและความเป็นธรรมชาติยังอยู่ระหว่างปรับ · MIDI อื่นยังเล่นเฉพาะเสียงและคีย์</p>
+    <div class="row"><button id="top">มองบน</button><button id="side">ด้านข้าง</button></div>
+    <div class="row"><button id="palm">ดูฝ่ามือ</button><button id="zoom">ดูใกล้</button></div>
+    <div class="row"><button id="nail-close">ดูเล็บโป้ง</button><button id="joint-close">ดูข้อพับ</button></div>
+    <label class="check"><input id="skeleton" type="checkbox">แสดงกระดูก</label>
+    <label class="check"><input id="keyboard" type="checkbox" checked>แสดงคีย์บอร์ด</label>
+    <div id="photo-download" hidden><a class="button" href="blender-v8/hands-v8-photo.glb" download>ดาวน์โหลดมือ v8 พร้อมผิวจากภาพถ่าย (GLB)</a></div>
+    <a id="download-model" class="button" href="blender-v7/hands-v7.glb" download>ดาวน์โหลดโมเดลฐาน GLB</a>
+    <a id="download-rig" class="button" href="blender-v7/hands-v7.rig.json" download>ดาวน์โหลดข้อมูลกระดูก</a>
+    <a class="button" href="blender-v7/piano-hands-v7.blend" download>ดาวน์โหลดไฟล์ Blender</a>
+    <details><summary>สถานะโมเดล</summary><p>มือ Blender ปรับจากฐาน MakeHuman CC0 พร้อมเล็บและวัสดุผิวที่ทำเพิ่ม ไม่ใช่โมเดล Concert Creator</p><p>เพลงสั้น 6 แบบมีท่ามือที่คำนวณและตรวจการชนไว้แล้ว การเปิด MIDI อื่นยังเล่นเฉพาะเสียงกับคีย์ ท่าที่ปรับเองยังอาจทะลุคีย์ได้</p><p>มือเดิมเปิดให้เทียบรูปทรงอย่างเดียว โครงกระดูกและท่าไม่ตรงกับมือใหม่</p></details>
+  </aside>
+</main>
+<script src="../piano-hands/midi.js"></script>
+<script type="importmap">{"imports":{"three":"../character-viewer/vendor/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { sampleMotion } from '../hand-solver/motion-player.mjs';
+import { GLTFLoader } from '../character-viewer/vendor/loaders/GLTFLoader.js';
+import { setupWorkshopAudio } from '../piano-audio/workshop-audio.mjs';
+import { setupCorrectives } from './correctives.mjs';
+const $ = id => document.getElementById(id), view = $('view');
+const renderer = new THREE.WebGLRenderer({antialias:true,alpha:false});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+view.prepend(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#131b1e');
+scene.add(new THREE.HemisphereLight(0xe8f1ff,0x735544,1.7));
+const key=new THREE.DirectionalLight(0xffdfbe,3.1);key.position.set(-.35,.65,.12);key.castShadow=true;
+key.shadow.mapSize.set(2048,2048);Object.assign(key.shadow.camera,{left:-.7,right:.7,top:.5,bottom:-.5,near:.05,far:2});key.shadow.bias=-.00008;key.shadow.normalBias=.0005;scene.add(key);
+const fill=new THREE.DirectionalLight(0xc4ddff,1.2);fill.position.set(.5,.3,-.3);scene.add(fill);
+const rim=new THREE.DirectionalLight(0xffd0ab,.9);rim.position.set(.12,.1,.6);scene.add(rim);
+const palmFill=new THREE.DirectionalLight(0xe8edf5,1.5);palmFill.position.set(0,-.5,.2);scene.add(palmFill);
+const camera=new THREE.PerspectiveCamera(36,1,.005,10);
+let target=new THREE.Vector3(0,.015,-.018),distance=.77,yaw=0,pitch=1.34,exportActive=false;
+function cameraUpdate(){camera.position.set(target.x+distance*Math.sin(yaw)*Math.cos(pitch),target.y+distance*Math.sin(pitch),target.z+distance*Math.cos(yaw)*Math.cos(pitch));camera.lookAt(target);}
+function resize(){if(exportActive)return;renderer.setSize(view.clientWidth,view.clientHeight);camera.aspect=view.clientWidth/view.clientHeight;camera.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();
+let drag;
+renderer.domElement.onpointerdown=e=>{if(exportActive)return;drag=[e.clientX,e.clientY];renderer.domElement.setPointerCapture(e.pointerId);};
+renderer.domElement.onpointerup=()=>drag=null;
+renderer.domElement.onpointercancel=()=>drag=null;
+renderer.domElement.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-drag[0])*.006;pitch=THREE.MathUtils.clamp(pitch+(e.clientY-drag[1])*.006,-1.5,1.52);drag=[e.clientX,e.clientY];};
+renderer.domElement.onwheel=e=>{e.preventDefault();if(exportActive)return;distance=THREE.MathUtils.clamp(distance*Math.exp(e.deltaY*.001),.06,2.8);};
+renderer.domElement.addEventListener('wheel',()=>{}, {passive:false});
+const keyboard=new THREE.Group();scene.add(keyboard);
+function box(width,height,depth,x,y,z,material){const mesh=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),material);mesh.position.set(x,y,z);mesh.castShadow=mesh.receiveShadow=true;keyboard.add(mesh);return mesh;}
+const keyboardLayout=await fetch('keyboard-layout-v2.json').then(response=>{if(!response.ok){$('status').textContent='โหลดข้อมูลคีย์บอร์ดไม่ได้';throw Error('Keyboard layout HTTP '+response.status);}return response.json();});
+const whiteMat=new THREE.MeshStandardMaterial({color:0xe8e4db,roughness:.3});
+const blackMat=new THREE.MeshStandardMaterial({color:0x15191c,roughness:.23});
+const caseMat=new THREE.MeshStandardMaterial({color:0x171f22,roughness:.38});
+for(const item of keyboardLayout.bodyColliders)box(...item.sizeM,...item.positionM,caseMat).name=item.id;
+const keyMeshes=new Map();
+for(const item of keyboardLayout.keys){
+  const {verticesLocalM,faces}=item.geometry;
+  const indexed=new THREE.BufferGeometry();
+  indexed.setAttribute('position',new THREE.Float32BufferAttribute(verticesLocalM.flat(),3));
+  indexed.setIndex(faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]));
+  const geometry=indexed.toNonIndexed();geometry.computeVertexNormals();
+  const mesh=new THREE.Mesh(geometry,(item.white?whiteMat:blackMat).clone());
+  mesh.name=item.id;mesh.castShadow=mesh.receiveShadow=true;
+  mesh.matrixAutoUpdate=false;mesh.matrix.fromArray(item.restMatrix);
+  keyboard.add(mesh);keyMeshes.set(item.pitch,mesh);
+}
+for(const item of keyboardLayout.decorations)box(...item.sizeM,...item.positionM,new THREE.MeshStandardMaterial({color:0x7f393a,roughness:1})).name=item.id;
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(5,5),new THREE.MeshStandardMaterial({color:0x192426,roughness:.9}));floor.rotation.x=-Math.PI/2;floor.position.y=-.071;floor.receiveShadow=true;scene.add(floor);
+const names=['โป้ง','ชี้','กลาง','นาง','ก้อย'];
+names.forEach((name,i)=>$('fingers').insertAdjacentHTML('beforeend',`<div class="finger"><label for="finger-${i}">${name}</label><input id="finger-${i}" data-finger="${i}" type="range" min="0" max="1" step=".01" value="0"></div>`));
+const presets={reach:[0,.03,.03,.03,.03],fan:[0,0,0,0,0],flat:[0,0,0,0,0],relaxed:[.10,.13,.17,.21,.28],piano:[.25,.48,.42,.49,.56],closed:[.65,.94,.97,.97,.95]};
+let model,helper,rig,bones={},restQ={},restP={},loading=0,cached=null,phraseLoad=0,calibrationHashes=null,updateCorrectives=()=>{};
+const loader=new GLTFLoader();
+function disposeModel(){if(helper){scene.remove(helper);helper.dispose();helper=null;}if(!model)return;scene.remove(model);const geometries=new Set(),materials=new Set(),textures=new Set();model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const material of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){materials.add(material);for(const value of Object.values(material))if(value?.isTexture)textures.add(value);}});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());model=null;}
+function applyPose(){if(!model||!rig||$('source').value==='reference')return;model.position.x=keyboardLayout.handSceneTranslationM[0]+Number($('register').value)*(keyboardLayout.keys.find(k=>k.pitch===72).restPositionM[0]-keyboardLayout.keys.find(k=>k.pitch===60).restPositionM[0]);model.position.y=+$('height').value/100;for(const side of ['L','R']){
+  const hand=rig.hands[side];bones[hand.wrist].quaternion.copy(restQ[hand.wrist]).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...(hand.wristFlexAxisLocal||[-1,0,0])),THREE.MathUtils.degToRad(+$('wrist').value)));
+  Object.entries(hand.fingers).forEach(([id,finger])=>{const v=+$(`finger-${+id-1}`).value;finger.jointNames.forEach((name,j)=>{
+    const degrees=(id==='1'?[28,50,42]:[32,61,40])[j]*v;
+    bones[name].quaternion.copy(restQ[name]).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...finger.flexAxesLocal[j]),degrees*Math.PI/180));
+    if(j===0 && ['reach','fan'].includes($('pose').value)){
+      const angles=$('pose').value==='reach'?[14,-15,-3,8,20]:[22,5,0,-5,-10];
+      const axis=new THREE.Vector3(0,1,0).applyQuaternion(bones[name].parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+      bones[name].quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,THREE.MathUtils.degToRad(angles[+id-1]*(side==='R'?1:-1))));
+    }
+    if(finger.cmcRoll?.jointName===name){
+      const {axisLocal,limitDeg}=finger.cmcRoll;
+      const roll=THREE.MathUtils.clamp(+$('thumb-roll').value,...limitDeg);
+      bones[name].quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...axisLocal),THREE.MathUtils.degToRad(roll)));
+    }
+  });});
+}updateCorrectives();model.updateMatrixWorld(true);}
+function preset(){if(["reach","fan"].includes($("pose").value)) $("height").value=8;presets[$('pose').value].forEach((v,i)=>$(`finger-${i}`).value=v);applyPose();}
+async function loadModel(){clearCached();calibrationHashes=null;const token=++loading;disposeModel();$('status').textContent='กำลังโหลดโมเดล…';rig=null;bones={};restQ={};restP={};updateCorrectives=()=>{};const authored=$('source').value!=='reference',v8=$('source').value==='v8',blender=v8||$('source').value==='blender';$('new-controls').hidden=!authored;$('thumb-roll-control').hidden=!blender;$('cached-phrase').disabled=v8;document.querySelector('a[href$=".blend"]').href=v8?'blender-v8/piano-hands-v8.blend':'blender-v7/piano-hands-v7.blend';const asset=v8?'blender-v8/hands-v8':blender?'blender-v7/hands-v7':'assets/hands-v1';$('download-model').href=asset+'.glb';$('download-rig').href=asset+'.rig.json';
+  const photoSurface = v8 && initial.get('surface') === 'photo';
+  $('photo-download').hidden=!photoSurface;
+  try{const [gltf,definition]=await Promise.all([loader.loadAsync(authored?asset+'.glb':'../../extracted/Characters/4317_SkinnedHand.glb'),authored?fetch(asset+'.rig.json').then(r=>{if(!r.ok)throw Error('โหลดข้อมูลกระดูกไม่ได้');return r.json();}):null]);if(token!==loading)return;
+    model=gltf.scene;rig=definition;model.traverse(o=>{if(o.isBone){bones[o.name]=o;restQ[o.name]=o.quaternion.clone();restP[o.name]=o.position.clone();}if(o.isMesh){o.castShadow=true;o.receiveShadow=false;o.frustumCulled=false;}});scene.add(model);
+    if(authored){
+      const update=await setupCorrectives(THREE,model,rig,bones,restQ,new URL(asset+'.glb',location.href),photoSurface);
+      if(token!==loading)return;
+      updateCorrectives=update;
+      model.position.x=keyboardLayout.handSceneTranslationM[0];model.position.z=keyboardLayout.handSceneTranslationM[2];preset();$('status').textContent=`${v8?'มือ Blender 08':blender?'มือ Blender 07':'มือใหม่ 01'} · ${Object.keys(bones).length} กระดูก · ตรวจรูปทรงและการงอ`;
+    }
+    else {
+      const base='../../extracted/Texture2D/sharedassets1.assets/';
+      const loader=new THREE.TextureLoader();
+      const textures=await Promise.all(['242_HandAlbedo.png','275_HandNormalsFixed.png',
+        '213_SeatedAO_SkinnedHand (FFF5EF1C)_AmbientOcclusion.png'].map(file=>loader.loadAsync(base+file)));
+      if(token!==loading){textures.forEach(t=>t.dispose());return;}
+      const [map,normalMap,aoMap]=textures;
+      textures.forEach(t=>t.flipY=false);
+      map.colorSpace=THREE.SRGBColorSpace;
+      const material=new THREE.MeshStandardMaterial({map,normalMap,aoMap,aoMapIntensity:.40,roughness:.60});
+      material.normalScale.set(1,-1);
+      // This Unity normal map stores tangent X in alpha and Y in green (DXT5nm).
+      material.onBeforeCompile=shader=>{
+        const normal=THREE.ShaderChunk.normal_fragment_maps.replace(
+          'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
+          'vec2 xy=texture2D(normalMap,vNormalMapUv).ag*2.0-1.0; vec3 mapN=vec3(xy,sqrt(max(0.0,1.0-dot(xy,xy))));');
+        shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',normal);
+      };
+      model.traverse(o=>{if(o.isMesh)o.material=material;});
+      // level1.csv: SkinnedHand local scale 10, all three parents have unit scale.
+      model.scale.setScalar(10);
+      model.rotation.set(Math.PI/2,Math.PI,0,'YXZ');
+      model.updateMatrixWorld(true);
+      const box=new THREE.Box3().setFromObject(model),center=box.getCenter(new THREE.Vector3());
+      model.position.sub(center);
+      model.position.y+=.07;
+      target.set(0,.07,0);distance=.47;
+      $('status').textContent='มือซ้ายต้นฉบับ · สเกลฉากเดิม 10× · สีผิว รอยนูน และเงาซอกข้อ';
+    }
+    helper=new THREE.SkeletonHelper(model);helper.visible=$('skeleton').checked;helper.material.depthTest=false;helper.renderOrder=5;scene.add(helper);cameraUpdate();
+  }catch(error){if(token===loading)$('status').textContent='โหลดไม่ได้ · '+error.message;}
+}
+$('source').onchange=()=>{target.set(0,.015,-.018);distance=.77;yaw=0;pitch=1.34;loadModel();};
+$('register').onchange=applyPose;$('pose').onchange=preset;$('fingers').oninput=applyPose;$('wrist').oninput=applyPose;$('height').oninput=applyPose;
+$('thumb-roll').oninput=applyPose;
+$('skeleton').onchange=()=>{if(helper)helper.visible=$('skeleton').checked;};$('keyboard').onchange=()=>keyboard.visible=$('keyboard').checked;
+$('top').onclick=()=>{floor.visible=true;target.set(0,.015,-.018);yaw=0;pitch=1.40;distance=.77;};
+$('side').onclick=()=>{floor.visible=true;target.set(0,.025,-.015);yaw=.75;pitch=.32;distance=.64;};
+$('palm').onclick=()=>{floor.visible=false;keyboard.visible=false;$('keyboard').checked=false;target.set(.10,.045,-.018);yaw=.10;pitch=-1.3;distance=.51;};
+$('zoom').onclick=()=>{target.set($('source').value!=='reference'?.105:0,.046,-.025);distance=.39;yaw=.06;pitch=1.22;};
+$('nail-close').onclick=()=>{
+  const region=rig?.nails?.hands?.R?.['1'];
+  if(region){
+    const bone=bones[region.jointName];model.updateMatrixWorld(true);
+    target.fromArray(region.centerDistalLocalM);bone.localToWorld(target);
+    const normal=new THREE.Vector3(...region.normalDistalLocal).transformDirection(bone.matrixWorld);
+    yaw=Math.atan2(normal.x,normal.z);pitch=Math.asin(normal.y);
+    floor.visible=false;keyboard.visible=false;$('keyboard').checked=false;distance=.10;return;
+  }
+  const nail=model?.getObjectByName('Thumb_Piano_R_Rig_Nail');
+  if(!nail)return;
+  model.updateMatrixWorld(true);new THREE.Box3().setFromObject(nail).getCenter(target);
+  floor.visible=true;distance=.10;yaw=-.25;pitch=1.38;
+};
+$('joint-close').onclick=()=>{
+  const bone=bones.Piano_R_Index_PIP;
+  if(!bone)return;
+  model.updateMatrixWorld(true);bone.getWorldPosition(target);
+  floor.visible=true;distance=.16;yaw=2.88;pitch=1.17;
+};
+const drawKeys=({amounts})=>{
+  for(const item of keyboardLayout.keys){const mesh=keyMeshes.get(item.pitch),angle=(amounts.get(item.pitch)??0)*item.motion.maxAngleRad,c=Math.cos(angle),s=Math.sin(angle),[x,y,z]=item.restPositionM,[px,py,pz]=item.motion.pivotLocalM;
+    mesh.matrix.makeRotationX(angle);mesh.matrix.setPosition(x,y+py-c*py+s*pz,z+pz-s*py-c*pz);mesh.matrixWorldNeedsUpdate=true;mesh.material.emissive.setHex(0xb97824);mesh.material.emissiveIntensity=(amounts.get(item.pitch)??0)*.3;
+  }
+};
+const exportView={canvas:renderer.domElement,ready:()=>Boolean(model&&rig&&helper),
+  begin(width,height){const ratio=renderer.getPixelRatio();exportActive=true;drag=null;renderer.setPixelRatio(1);renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();return()=>{exportActive=false;renderer.setPixelRatio(ratio);resize();};},
+  render(){cameraUpdate();renderer.render(scene,camera);}
+};
+function clearCached(){
+  phraseLoad++;if(!cached)return;
+  cached=null;$('cached-phrase').value='';
+  for(const element of document.querySelectorAll('#new-controls input,#new-controls select'))element.disabled=false;
+  for(const [name,bone] of Object.entries(bones)){bone.position.copy(restP[name]);bone.quaternion.copy(restQ[name]);}
+  applyPose();$('status').textContent='มือ Blender · ท่าปรับเอง';
+}
+async function loadPhrase(name){
+  clearCached();if(!name)return;
+  const token=++phraseLoad;
+  try{
+    if($('source').value!=='blender'||!rig)throw Error('เลือกมือ Blender และรอโหลดโมเดลก่อน');
+    if(![...$('cached-phrase').options].some(option=>option.value===name))throw Error('ไม่พบเพลงทดลองนี้');
+    const base='../hand-solver/out-trajectory-qp-preview/';
+    const [motion,performances]=await Promise.all([name+'.motion.json','performances.json'].map(path=>fetch(base+path).then(r=>{if(!r.ok)throw Error('ไม่พบเพลงพร้อมท่ามือ');return r.json();})));
+    if(token!==phraseLoad)return;
+    if(motion.metadata.rigRevision!=='blender-hands-v7'||motion.metadata.keyboardRevision!==keyboardLayout.revision||!performances[name])throw Error('ท่ามือไม่ตรงกับโมเดลหรือเพลง');
+    calibrationHashes??=Promise.all([['glbSha256','blender-v7/hands-v7.glb'],['rigJsonSha256','blender-v7/hands-v7.rig.json'],['keyboardLayoutSha256','keyboard-layout-v2.json']].map(async([key,path])=>{
+      const response=await fetch(path);if(!response.ok)throw Error('ตรวจไฟล์โมเดลไม่ได้');
+      const digest=await crypto.subtle.digest('SHA-256',await response.arrayBuffer());
+      return [key,[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('')];
+    })).catch(error=>{calibrationHashes=null;throw error;});
+    const hashes=await calibrationHashes;if(token!==phraseLoad)return;
+    if(hashes.some(([key,value])=>motion.metadata.calibrationSources[key]!==value))throw Error('โมเดลหรือเปียโนเปลี่ยน ต้องคำนวณท่ามือใหม่');
+    for(const hand of Object.values(motion.hands))if(hand.bones.some(b=>!bones[b]))throw Error('กระดูกมือไม่ตรงกัน');
+    const performance=await audio.loadPerformance(performances[name],'เพลงสั้นพร้อมท่ามือ');
+    if(token!==phraseLoad||!performance)return;
+    cached={name,motion,performance};$('cached-phrase').value=name;
+    for(const element of document.querySelectorAll('#new-controls input,#new-controls select'))element.disabled=true;
+    $('status').textContent='ท่ามือทดลองตามเพลง · เลื่อนเวลาเพื่อดูแต่ละท่า';audio.update();
+  }catch(error){if(token===phraseLoad){$('cached-phrase').value='';$('status').textContent='เปิดท่ามือไม่ได้ · '+error.message;}}
+}
+function drawPerformance(frame){
+  if(cached&&audio.performance()!==cached.performance)clearCached();
+  if(!cached){drawKeys(frame);return;}
+  const {motion}=cached,pose=sampleMotion(motion,frame.time);model.position.set(...motion.rootTranslationM);
+  for(const side of ['L','R']){const hand=motion.hands[side];bones[hand.bones[0]].position.set(...pose[side].t);hand.bones.forEach((name,i)=>bones[name].quaternion.fromArray(pose[side].q,i*4));}
+  const amounts=new Map(keyboardLayout.keys.map(key=>[key.pitch,(pose.keys[key.id]??0)/key.motion.maxAngleRad]));
+  drawKeys({amounts});updateCorrectives();model.updateMatrixWorld(true);
+}
+const audio=setupWorkshopAudio(drawPerformance,exportView);
+$('cached-phrase').onchange=()=>loadPhrase($('cached-phrase').value);
+window.pianoAudio=audio;
+renderer.setAnimationLoop(()=>{if(audio.exporting)return;audio.update();cameraUpdate();renderer.render(scene,camera);});
+const initial=new URLSearchParams(location.search);
+if(['v8','reference','blender'].includes(initial.get('model'))) $('source').value=initial.get('model');
+if(Object.hasOwn(presets,initial.get('pose'))) $('pose').value=initial.get('pose');
+await loadModel();
+if (['zoom','joint-close','palm','nail-close'].includes(initial.get('view'))) $(initial.get('view')).click();
+// Read-only diagnostics for local visual checks; cached phrases and manual poses share this viewer.
+window.handWorkshop={state:()=>{let meshCount=0;model?.traverse(o=>{if(o.isMesh)meshCount++;});return{source:$('source').value,bones:Object.keys(bones),status:$('status').textContent,meshCount,keyCount:keyboardLayout.keys.length,keyboardRevision:keyboardLayout.revision,motion:cached?.name??null};},model:()=>model,keyboardLayout:()=>structuredClone(keyboardLayout),keyMatrix:pitch=>keyMeshes.get(pitch)?.matrix.toArray(),loadPhrase};
+</script>
+</html>

@@ -1,0 +1,1567 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>แก้โน้ต · KEYTYR</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/controls.css">
+<link rel="stylesheet" href="styles/note-editor.css">
+<body>
+<div id="app">
+  <header>
+    <div class="group">
+      <h1 data-st="title">แก้โน้ต</h1>
+      <select id="fixture" data-st-aria="pickSong"></select>
+      <label class="btn file-btn"><span data-st="openMidi">เปิดไฟล์ MIDI</span><input id="midi-file" type="file" accept=".mid,.midi" hidden></label>
+    </div>
+    <div class="group">
+      <button id="play" class="primary">เล่น</button>
+      <select id="speed" data-st-aria="speedAria">
+        <option value="1" selected data-st="speed1">ความเร็วปกติ</option>
+        <option value="0.5" data-st="speed05">ช้าลงครึ่งหนึ่ง</option>
+        <option value="0.25" data-st="speed025">ช้า 4 เท่า</option>
+        <option value="0.1" data-st="speed01">ช้ามาก (ไม่มีเสียง)</option>
+      </select>
+      <label class="check"><input id="sound-on" type="checkbox" checked> <span data-st="sound">เสียง</span></label>
+      <button id="loop-btn" data-st="loop" data-st-title="loopTip">เล่นวนช่วงนี้</button>
+    </div>
+    <div class="group end">
+      <button id="export-midi" data-st="saveMidi" data-st-title="saveMidiTip">บันทึกเป็น MIDI</button>
+      <details class="menu primary-menu" id="rebake-menu">
+        <summary data-st="rebake">สร้างท่ามือใหม่</summary>
+        <div class="pop">
+          <button id="rebake-win"><span data-st="rebakeWin">เฉพาะช่วงที่ดูอยู่</span><small data-st="rebakeWinHelp">5 วินาทีก่อนและหลัง ใช้เวลาราว 1 นาที</small></button>
+          <button id="rebake-full"><span data-st="rebakeFull">ทั้งเพลง</span><small data-st="rebakeFullHelp">ใช้โน้ตที่แก้แล้วทั้งหมด อาจนานหลายนาที</small></button>
+        </div>
+      </details>
+      <details class="menu" id="more-menu">
+        <summary data-st="more">อื่น ๆ</summary>
+        <div class="pop">
+          <a id="open-viewer" href="viewer.html?out=runs-generator/out-hthesia&rig=v8" target="_blank" rel="noopener"><span data-st="openViewer">เปิดตัวดูท่ามือแบบละเอียด</span><small data-st="openViewerHelp">หน้าตรวจท่ามือทีละเฟรม</small></a>
+          <a href="compare.html" target="_blank" rel="noopener"><span data-st="compare">เทียบสองเวอร์ชัน</span><small data-st="compareHelp">ดูท่ามือสองชุดพร้อมกัน</small></a>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <section id="stage" data-st-aria="stageAria">
+    <iframe id="v3d" data-st-title="stageAria"></iframe>
+    <div id="stage-2d">
+      <p data-st="noHands2d">ไฟล์นี้ยังไม่มีท่ามือ 3 มิติ แก้จุดที่ต้องแก้ด้านล่าง แล้วกด “สร้างท่ามือใหม่”</p>
+      <canvas id="kbd-2d"></canvas>
+    </div>
+    <div id="stage-overlay" class="stage-bar num"><input id="time-input" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" value="0:00.00" data-st-title="jumpTip" data-st-aria="jumpAria"><span id="time-total"></span></div>
+    <div id="cams" class="stage-bar" role="group" data-st-aria="camsAria">
+      <button id="cam-top" data-st="camTop">มุมบน</button>
+      <button id="cam-side" data-st="camSide">มุมข้าง</button>
+      <button id="cam-close" data-st="camClose">ใกล้มือขวา</button>
+      <button id="cam-concert" data-st="camConcert">คอนเสิร์ต</button>
+    </div>
+    <div id="bake-banner" role="status" aria-live="polite">
+      <div class="row">
+        <span id="bake-text" data-st="rebakeStarting">กำลังสร้างท่ามือ…</span>
+        <div class="bake-acts">
+          <button id="bake-load" class="primary" hidden data-st="viewResult">ดูผล</button>
+          <button id="bake-collapse" type="button" class="mini-pill icon" data-st-title="toggleBanner" data-st-aria="toggleBanner">—</button>
+        </div>
+      </div>
+      <div id="bake-sub"><span id="bake-detail"></span><span id="bake-eta"></span></div>
+      <div id="bake-meter"><i></i></div>
+    </div>
+  </section>
+
+  <section id="workspace">
+    <div id="roll-col">
+      <div id="roll-bar">
+        <span id="selected-info" data-st="selectHint">คลิกโน้ตเพื่อดูรายละเอียด หรือลากบนที่ว่างเพื่อเลือกหลายโน้ต</span>
+        <button id="act-cut" disabled><span data-st="cutNote">ตัดโน้ตนี้</span><kbd>X</kbd></button>
+        <button id="act-hand" disabled><span data-st="swapHand">ให้อีกมือเล่น</span><kbd>H</kbd></button>
+        <button id="act-play-slow" disabled data-st="playSlow">ฟังช้า ๆ</button>
+      </div>
+      <div id="time-bar">
+        <span class="bar-label" data-st="trimLabel">ตัดหัวท้าย</span>
+        <button id="trim-in" data-st-title="trimInTip"><span data-st="trimIn">จุดเริ่ม</span><kbd>I</kbd></button>
+        <button id="trim-out" data-st-title="trimOutTip"><span data-st="trimOut">จุดจบ</span><kbd>O</kbd></button>
+        <button id="trim-clear" disabled data-st="trimClear">ล้างช่วงตัด</button>
+        <span id="trim-info"></span>
+        <span class="tools">
+          <button id="zoom-fit" data-st="zoomFit" data-st-title="zoomFitTip">ทั้งเพลง</button>
+          <label class="check" data-st-title="wheelTip"><span data-st="zoom">ซูม</span> <input id="zoom" type="range" min="0" max="100" step="0.1" value="81.2" data-st-aria="zoomAria"></label>
+          <label class="check"><input id="follow" type="checkbox" checked> <span data-st="follow">เลื่อนตามเพลง</span></label>
+        </span>
+      </div>
+      <div id="overview-wrap"><canvas id="overview-canvas" data-st-aria="overviewAria" data-st-title="overviewTip"></canvas></div>
+      <div id="roll-wrap"><canvas id="roll-canvas" data-st-aria="rollAria"></canvas></div>
+    </div>
+
+    <aside id="diag-col" data-st-aria="diagAria">
+      <div id="summary">
+        <div class="sum-main"><span id="kpi-red">0</span><span id="sum-label" data-st="issuesToFix">จุดที่ต้องแก้</span></div>
+        <div id="meter" data-st-title="meterTip"><i></i></div>
+        <div class="sum-side">
+          <span class="amber"><b id="kpi-amber">0</b> <span data-st="amberCount">จุดควรดู</span></span>
+          <span><span data-st="playingPrefix">เล่น</span> <b id="kpi-notes">0</b> <span data-st="notesUnit">โน้ต</span></span>
+          <span><span data-st="cutPrefix">ตัดออก</span> <b id="kpi-cut">0</b></span>
+        </div>
+      </div>
+      <div id="bulk-row">
+        <button id="auto-optimize" class="primary" data-st="autoFix">แก้อัตโนมัติ</button>
+        <p class="bulk-help" data-st="bulkHelp">ย้ายโน้ตไปอีกมือ หรือตัดโน้ตซ้ำด้านใน โดยเก็บทำนองบนสุดและเบสล่างสุดไว้ครบ</p>
+        <div class="bulk-more">
+          <button id="cut-all-red" class="danger" data-st="cutAllRed">ตัดทุกจุดที่แนะนำ</button>
+          <button id="undo-btn" class="ghost" disabled><span data-st="undo">ย้อนกลับ</span><kbd>Z</kbd></button>
+          <button id="reset-btn" class="ghost" disabled data-st="reset">เริ่มใหม่</button>
+          <button id="reanalyze-btn" class="ghost" hidden data-st="reanalyze">ตรวจใหม่</button>
+        </div>
+        <div id="opt-status" hidden></div>
+      </div>
+      <div id="filter-row" role="tablist" data-st-aria="filterAria">
+        <button data-filter="all" class="active" data-st="filterAll">ทั้งหมด</button>
+        <button data-filter="red" data-st="filterRed">ต้องแก้</button>
+        <button data-filter="amber" data-st="filterAmber">ควรดู</button>
+        <button data-filter="muted" data-st="filterMuted">ที่ตัดออก</button>
+      </div>
+      <div id="issue-list"><div class="empty" data-st="loadingSong">กำลังโหลดเพลง…</div></div>
+    </aside>
+  </section>
+  <div id="studio-notice" role="status" aria-live="polite" hidden></div>
+</div>
+
+<script type="module">
+import { SampleBank, PianoTransport } from '../piano-audio/engine.mjs?v=room';
+import { createPianoRoom } from '../piano-audio/room.mjs';
+import { enhanceSelects } from './keytyr-select.mjs';
+enhanceSelects();   // dropdowns in the app's glass style, like the main page
+
+const $ = id => document.getElementById(id);
+let noticeTimer = 0;
+function showNotice(msg) {
+  const el = $('studio-notice');
+  if (!el) return;
+  el.textContent = String(msg || 'เกิดข้อผิดพลาด');
+  el.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { el.hidden = true; }, 4500);
+}
+const params = new URLSearchParams(location.search);
+const isEmbeddedStudio = window.parent && window.parent !== window && !params.has('dev');
+if (isEmbeddedStudio) document.body.classList.add('embedded-studio');
+
+const STUDIO_TEXT = {
+  th: {
+    pageTitle: 'แก้โน้ต · KEYTYR',
+    dropHint: 'วางไฟล์ .mid ที่นี่ เพื่อตรวจว่ามือเล่นได้ไหม',
+    title: 'แก้โน้ต', pickSong: 'เลือกเพลง', openMidi: 'เปิดไฟล์ MIDI',
+    play: 'เล่น', pause: 'หยุด', speedAria: 'ความเร็ว',
+    speed1: 'ความเร็วปกติ', speed05: 'ช้าลงครึ่งหนึ่ง', speed025: 'ช้า 4 เท่า', speed01: 'ช้ามาก (ไม่มีเสียง)',
+    sound: 'เสียง', loop: 'เล่นวนช่วงนี้', loopTip: 'เล่นวนช่วง 3 วินาทีรอบตำแหน่งที่ดูอยู่',
+    saveMidi: 'บันทึกเป็น MIDI', saveMidiTip: 'ดาวน์โหลดไฟล์ .mid ที่ตัดหรือย้ายมือแล้ว',
+    rebake: 'สร้างท่ามือใหม่', rebakeWin: 'เฉพาะช่วงที่ดูอยู่', rebakeWinHelp: '5 วินาทีก่อนและหลัง ใช้เวลาราว 1 นาที',
+    rebakeFull: 'ทั้งเพลง', rebakeFullHelp: 'ใช้โน้ตที่แก้แล้วทั้งหมด อาจนานหลายนาที',
+    more: 'อื่น ๆ', openViewer: 'เปิดตัวดูท่ามือแบบละเอียด', openViewerHelp: 'หน้าตรวจท่ามือทีละเฟรม',
+    compare: 'เทียบสองเวอร์ชัน', compareHelp: 'ดูท่ามือสองชุดพร้อมกัน',
+    stageAria: 'ภาพตัวอย่างมือ 3 มิติ',
+    noHands2d: 'ไฟล์นี้ยังไม่มีท่ามือ 3 มิติ แก้จุดที่ต้องแก้ด้านล่าง แล้วกด “สร้างท่ามือใหม่”',
+    camsAria: 'มุมกล้อง', camTop: 'มุมบน', camSide: 'มุมข้าง', camClose: 'ใกล้มือขวา', camConcert: 'คอนเสิร์ต',
+    rebakeStarting: 'กำลังสร้างท่ามือ…', viewResult: 'ดูผล', toggleBanner: 'พับ/ขยาย',
+    selectHint: 'คลิกโน้ตเพื่อดูรายละเอียด หรือลากบนที่ว่างเพื่อเลือกหลายโน้ต',
+    cutNote: 'ตัดโน้ตนี้', restoreNote: 'เอาโน้ตกลับ', swapHand: 'ให้อีกมือเล่น', playSlow: 'ฟังช้า ๆ',
+    selMany: 'เลือก {n} โน้ต: มือซ้าย {l} มือขวา {r}', cutMany: 'ตัด {n} โน้ต', restoreMany: 'เอา {n} โน้ตกลับ',
+    toHandL: 'ย้ายไปมือซ้าย', toHandR: 'ย้ายไปมือขวา',
+    jumpTip: 'พิมพ์เวลาแล้วกด Enter เช่น 2:05 หรือ 125 · ลูกศรซ้าย/ขวา ถอยหรือเดินหน้า 5 วิ (กด Shift ด้วย = 1 วิ) · Home/End ไปต้นหรือท้ายเพลง',
+    jumpAria: 'เวลาตอนนี้ พิมพ์เวลาเพื่อกระโดดไปตรงนั้น',
+    zoomFit: 'ทั้งเพลง', zoomFitTip: 'ซูมออกให้เห็นทั้งเพลงในจอเดียว',
+    wheelTip: 'ล้อเมาส์ = เลื่อนเวลา · Shift+ล้อ = เลื่อนเสียงสูงต่ำ · Ctrl+ล้อ = ซูมตรงจุดเมาส์',
+    trimLabel: 'ตัดหัวท้าย', trimIn: 'จุดเริ่ม', trimOut: 'จุดจบ', trimClear: 'ล้างช่วงตัด',
+    trimInTip: 'ให้เพลงเริ่มตรงเวลานี้ ส่วนก่อนหน้าจะถูกตัดออก (ปุ่ม I)',
+    trimOutTip: 'ให้เพลงจบตรงเวลานี้ ส่วนหลังจากนี้จะถูกตัดออก (ปุ่ม O)',
+    trimNone: 'ยังไม่ได้ตัด กด I ตรงที่อยากให้เพลงเริ่ม และ O ตรงที่อยากให้จบ หรือลากขีดทองบนแถบภาพรวม',
+    trimOn: 'เก็บ {range} (ยาว {len}) ส่วนที่เหลือจะเงียบและไม่ถูกสร้างท่ามือ',
+    tagTrimmed: 'นอกช่วงที่เก็บ', rebakeFullTrim: 'เฉพาะช่วงที่เก็บไว้ {range}',
+    overviewLabel: 'ทั้งเพลง', overviewAria: 'ภาพรวมทั้งเพลง',
+    overviewTip: 'คลิกเพื่อไปยังเวลานั้น · ลากกรอบขาวเพื่อเลื่อน · ลากขีดทองเพื่อย้ายจุดเริ่มหรือจุดจบ',
+    zoom: 'ซูม', zoomAria: 'ซูมเส้นเวลา', follow: 'เลื่อนตามเพลง', rollAria: 'ตารางโน้ต', diagAria: 'จุดที่มือเล่นไม่ได้',
+    issuesToFix: 'จุดที่ต้องแก้', noIssues: 'ไม่มีจุดที่ต้องแก้', meterTip: 'สัดส่วนจุดที่ต้องแก้ซึ่งแก้แล้ว',
+    amberCount: 'จุดควรดู', playingPrefix: 'เล่น', notesUnit: 'โน้ต', cutPrefix: 'ตัดออก',
+    autoFix: 'แก้อัตโนมัติ', autoFixed: 'แก้อัตโนมัติแล้ว',
+    autoFixLabel: 'แก้อัตโนมัติ: {detail}', autoFixMoved: 'ย้ายมือ {n} โน้ต', autoFixCut: 'ตัด {n} โน้ต', andJoin: ' และ ',
+    optDone: 'แก้แล้ว: {done} ทำนองบนสุดและเบสล่างสุดยังอยู่ครบ กด “ย้อนกลับ” ถ้าไม่ชอบ',
+    bulkHelp: 'ย้ายโน้ตไปอีกมือ หรือตัดโน้ตซ้ำด้านใน โดยเก็บทำนองบนสุดและเบสล่างสุดไว้ครบ',
+    cutAllRed: 'ตัดทุกจุดที่แนะนำ', undo: 'ย้อนกลับ', reset: 'เริ่มใหม่', reanalyze: 'ตรวจใหม่',
+    filterAria: 'กรองรายการ', filterAll: 'ทั้งหมด', filterRed: 'ต้องแก้', filterAmber: 'ควรดู', filterMuted: 'ที่ตัดออก',
+    loadingSong: 'กำลังโหลดเพลง…', analyzingSong: 'กำลังตรวจทุกโน้ตในเพลง อาจใช้เวลาราว 10 วินาที…',
+    analyzingMidi: 'กำลังแบ่งมือและเลือกนิ้วให้ไฟล์นี้…',
+    keys88: 'คีย์ 88', handL: 'มือซ้าย', handR: 'มือขวา', fingerFmt: ' นิ้ว {f}',
+    selAt: 'ที่', stCut: 'ตัดออกแล้ว', stRed: 'ต้องแก้', stAmber: 'ควรดู', stOk: 'เล่นได้',
+    noMuted: 'ยังไม่ได้ตัดโน้ตไหนออก', tagCut: 'ตัดออก', tagFixed: 'แก้แล้ว',
+    noAmber: 'ไม่มีจุดที่ควรดู', noIssuesPlayable: 'ไม่มีจุดที่ต้องแก้ มือทั้งสองเล่นเพลงนี้ได้',
+    errLoadAnalysis: 'โหลดผลวิเคราะห์ไม่สำเร็จ', errAnalyzeMidi: 'วิเคราะห์ MIDI ไม่สำเร็จ',
+    errReanalyze: 'วิเคราะห์ใหม่ไม่สำเร็จ', errSaveMidi: 'บันทึกไฟล์ MIDI ไม่สำเร็จ',
+    errRebake: 'สร้างท่ามือไม่ได้ ลองบันทึกเป็น MIDI แล้วเปิดใหม่', errOpenMidi: 'เปิด MIDI ไม่สำเร็จ',
+    rebakeWinText: 'กำลังสร้างท่ามือช่วงนี้…', rebakeFullText: 'กำลังสร้างท่ามือทั้งเพลง…', rebakeTrimText: 'กำลังสร้างท่ามือช่วงที่เก็บไว้…',
+    rebakeDone: 'สร้างท่ามือเสร็จแล้ว (100%)', rebakeDoneIn: 'เสร็จใน {t}',
+    rebakeFailed: 'สร้างไม่สำเร็จ: {err}', etaLeft: 'เหลือ ~{t}', etaCalc: 'กำลังประเมินเวลา…',
+    secUnit: '{s} วิ', minUnit: '{m} นาที', minSecUnit: '{m} นาที {s} วิ',
+  },
+  en: {
+    pageTitle: 'Edit notes · KEYTYR',
+    dropHint: 'Drop a .mid file here to check hand playability',
+    title: 'Edit notes', pickSong: 'Choose song', openMidi: 'Open MIDI',
+    play: 'Play', pause: 'Pause', speedAria: 'Speed',
+    speed1: 'Normal speed', speed05: '0.5× slow', speed025: '0.25× slow', speed01: 'Very slow (muted)',
+    sound: 'Sound', loop: 'Loop section', loopTip: 'Loop ±1.5s around the playhead',
+    saveMidi: 'Save MIDI', saveMidiTip: 'Download the edited .mid file',
+    rebake: 'Rebuild hands', rebakeWin: 'This section only', rebakeWinHelp: '±5s around playhead (~1 min)',
+    rebakeFull: 'Whole song', rebakeFullHelp: 'Uses all edited notes',
+    more: 'More', openViewer: 'Detailed hand viewer', openViewerHelp: 'Frame-by-frame hand check',
+    compare: 'Compare versions', compareHelp: 'Side-by-side comparison',
+    stageAria: '3D hand preview',
+    noHands2d: 'No 3D hands yet. Fix highlighted notes below, then click “Rebuild hands”.',
+    camsAria: 'Camera views', camTop: 'Top', camSide: 'Side', camClose: 'Right hand', camConcert: 'Concert',
+    rebakeStarting: 'Generating hands…', viewResult: 'View result', toggleBanner: 'Minimize/Expand',
+    selectHint: 'Click a note for details, or drag on empty space to select several',
+    cutNote: 'Cut note', restoreNote: 'Restore note', swapHand: 'Switch hand', playSlow: 'Play slow',
+    selMany: '{n} notes selected: left {l}, right {r}', cutMany: 'Cut {n} notes', restoreMany: 'Restore {n} notes',
+    toHandL: 'Move to left hand', toHandR: 'Move to right hand',
+    jumpTip: 'Type a time and press Enter, e.g. 2:05 or 125 · Left/Right arrows: 5 s back/forward (with Shift: 1 s) · Home/End: start/end',
+    jumpAria: 'Current time; type a time to jump there',
+    zoomFit: 'Whole song', zoomFitTip: 'Zoom out to see the whole song at once',
+    wheelTip: 'Wheel: scroll time · Shift+wheel: scroll pitch · Ctrl+wheel: zoom at the pointer',
+    trimLabel: 'Trim', trimIn: 'Start', trimOut: 'End', trimClear: 'Clear trim',
+    trimInTip: 'Start the song at this time; everything before is cut (I key)',
+    trimOutTip: 'End the song at this time; everything after is cut (O key)',
+    trimNone: 'Not trimmed. Press I where the song should start and O where it should end, or drag a gold line on the overview.',
+    trimOn: 'Keeping {range} ({len}). The rest is silent and gets no hands.',
+    tagTrimmed: 'Trimmed away', rebakeFullTrim: 'Kept part only: {range}',
+    overviewLabel: 'Song', overviewAria: 'Whole-song overview',
+    overviewTip: 'Click to jump there · drag the white box to scroll · drag a gold line to move the start or end',
+    zoom: 'Zoom', zoomAria: 'Timeline zoom', follow: 'Follow', rollAria: 'Piano roll', diagAria: 'Playability issues',
+    issuesToFix: 'Issues to fix', noIssues: 'Ready to play', meterTip: 'Share of blocking issues resolved',
+    amberCount: 'warnings', playingPrefix: 'Playing', notesUnit: 'notes', cutPrefix: 'Cut',
+    autoFix: 'Auto-fix', autoFixed: 'All auto-fixed',
+    autoFixLabel: 'Auto-fix: {detail}', autoFixMoved: 'move {n} notes', autoFixCut: 'cut {n} notes', andJoin: ' & ',
+    optDone: 'Applied: {done}. Top melody and lowest bass kept intact. Click Undo to revert.',
+    bulkHelp: 'Redistributes chords or removes inner doubled notes while keeping top melody and bass.',
+    cutAllRed: 'Cut all flagged', undo: 'Undo', reset: 'Reset', reanalyze: 'Re-analyze',
+    filterAria: 'Filter issues', filterAll: 'All', filterRed: 'Fix needed', filterAmber: 'Warnings', filterMuted: 'Cut',
+    loadingSong: 'Loading song…', analyzingSong: 'Checking note playability (~10s)…',
+    analyzingMidi: 'Assigning hands and fingerings…',
+    keys88: '88 keys', handL: 'Left', handR: 'Right', fingerFmt: ' finger {f}',
+    selAt: 'at', stCut: 'Cut', stRed: 'Fix needed', stAmber: 'Warning', stOk: 'Playable',
+    noMuted: 'No notes cut yet', tagCut: 'Cut', tagFixed: 'Fixed',
+    noAmber: 'No warnings', noIssuesPlayable: 'No blocking issues — both hands can play cleanly',
+    errLoadAnalysis: 'Failed to load analysis', errAnalyzeMidi: 'MIDI analysis failed',
+    errReanalyze: 'Re-analysis failed', errSaveMidi: 'Failed to export MIDI',
+    errRebake: 'Failed to start rebuild — try saving as MIDI and reopening', errOpenMidi: 'Could not open MIDI',
+    rebakeWinText: 'Building hands for this section…', rebakeFullText: 'Building hands for whole song…', rebakeTrimText: 'Building hands for the kept part…',
+    rebakeDone: 'Hands ready (100%)', rebakeDoneIn: 'Done in {t}',
+    rebakeFailed: 'Failed: {err}', etaLeft: '~{t} left', etaCalc: 'Estimating…',
+    secUnit: '{s}s', minUnit: '{m}m', minSecUnit: '{m}m {s}s',
+  },
+};
+
+const ISSUE_EN = {
+  UNREACHABLE_SPAN: ['Wide chord span', 'Reassign one note to the other hand or cut an inner note.'],
+  SAME_FINGER_CLASH: ['Same finger overlap', 'Two keys overlap on the same finger — switch hand or cut one.'],
+  SAME_FINGER_OVERLAP: ['Same finger clash', 'Switch hand on the overlapping note or trim duration.'],
+  HAND_CROSS_COLLISION: ['Hands crossing', 'Left and right hands cross closely here — try swapping one note.'],
+  LR_COLLISION: ['Left/Right hand clash', 'Hands compete for nearby keys — assign to one hand cleanly.'],
+  RAPID_LEAP: ['Rapid wide leap', 'Fast jump across keys — inspect in slow motion or simplify inner note.'],
+  WRIST_JUMP: ['Sudden wrist jump', 'Try slow preview to check transition.'],
+  NON_THUMB_CROSS: ['Awkward finger cross', 'Review finger crossing in slow motion.'],
+  MISSED_KEY: ['Missed key strike', 'Key alignment drifts slightly at speed.'],
+  TELEPORT_WARP: ['Hand teleport warp', 'Sudden hand jump — inspect or adjust hand split.'],
+  PLANNED_ROLL: ['Planned chord roll', 'Wide chord rolled automatically to keep top and bass notes.'],
+  HOLD_SLIP: ['Finger slides on a held key', 'Check it at 0.25× speed, or change the finger or cut the extra note.'],
+  NO_LIFT_DRAG: ['Finger drags without lifting', 'Check it at 0.25× speed, or let the other hand help if the notes are close.'],
+  FOREARM_TWIST: ['Forearm twists the wrong way', 'Move these notes to the other hand, or rebuild the hands with the latest engine.'],
+  ROLLED_CHORD: ['Wide chord is rolled', 'Playable as a roll; cut a doubled note to hit it on the beat.'],
+  LOCKED_HAND_SHARE_SUGGESTION: ['Locked hand stretches too wide', 'Move one note to the other hand, or play the chord rolled.'],
+};
+const HAND_EN = { L: 'Left hand', R: 'Right hand', LR: 'Both hands' };
+
+let studioLang = 'th';
+try { studioLang = localStorage.getItem('keytyr.lang') === 'en' ? 'en' : 'th'; } catch {}
+const st = (k, vars = {}) => {
+  const s = STUDIO_TEXT[studioLang]?.[k] ?? STUDIO_TEXT.th[k] ?? k;
+  return s.replace(/\{(\w+)\}/g, (_, key) => vars[key] ?? '');
+};
+
+function issueText(iss) {
+  if (studioLang !== 'en') return { title: plain(iss.titleTh), desc: plain(iss.detailTh), hint: plain(iss.suggestionTh) };
+  const mapped = ISSUE_EN[iss.code];
+  const pitches = iss.pitches?.length ? iss.pitches.map(noteName).join(' · ') : '';
+  const notesInfo = iss.noteIds?.length ? `${iss.noteIds.length} notes${pitches ? ` (${pitches})` : ''}` : pitches;
+  return {
+    title: iss.titleEn || (mapped ? mapped[0] : (iss.code || 'Issue').replace(/_/g, ' ')),
+    // older analyses carry Thai detail only: describe the issue from its data instead of showing Thai
+    desc: iss.detailEn || [HAND_EN[iss.hand], notesInfo].filter(Boolean).join(' · ') || 'See the highlighted notes.',
+    hint: iss.suggestionEn || (mapped ? mapped[1] : plain(iss.suggestionTh)),
+  };
+}
+
+const KEY_W = 54;   // Sticky piano keyboard width on roll canvas
+const RULER_H = 26; // Top timeline + issue tick ruler height
+const MIN_P = 21, MAX_P = 108, NUM_KEYS = 88;
+const BLACK_SET = new Set([1, 3, 6, 8, 10]);
+
+let fixtures = [];
+let analysis = null; // { sourceType, name, duration, notes, pedals, bars, issues, summary, uploadId? }
+let uploadId = null;
+let originalAnalysis = null;
+let editRevision = 0;
+let v3dViewer = null;
+let v3dReadyFixture = null;
+
+// Edit state
+const mutedSet = new Set();
+const handOverrides = new Map(); // nid -> 'L' | 'R'
+const undoStack = [];
+const selIds = new Set();   // selected notes: one by click, several by box drag or Shift+click
+let selectedIssueId = null;
+let trimIn = null, trimOut = null;   // kept part of the song (null = song start / end); outside it counts as removed
+let filterMode = 'all';
+
+// Transport & View state
+let playhead = 0.0;
+let playing = false;
+let loopCenter = null;
+let lastFrameMs = performance.now();
+let pxPerSec = 130;
+let scrollT = 0.0;
+let rowH = 11.5;
+let scrollY = 0; // pixels from top (note 108)
+let rollDrag = null;   // pointer drag on the roll: {mode: 'seek' | 'in' | 'out' | 'box', ...}
+
+// Audio state
+let bankPromise = null, audioCtx = null, room = null, transport = null, audioDirty = true;
+
+function effectiveHand(n) {
+  return handOverrides.get(n.id) || n.hand || 'R';
+}
+function isMuted(n) {
+  return mutedSet.has(n.id);
+}
+const songEnd = () => Math.max(analysis?.duration || 0, 1);
+const trimLo = () => trimIn ?? 0;
+const trimHi = () => trimOut ?? songEnd();
+const hasTrim = () => trimIn != null || trimOut != null;
+const outsideTrim = n => n.off <= trimLo() || n.on >= trimHi();
+const isGone = n => isMuted(n) || outsideTrim(n);
+const issueTrimmed = iss => (iss.endT ?? iss.t) <= trimLo() || iss.t >= trimHi();
+const selectedNotes = () => (analysis ? analysis.notes.filter(n => selIds.has(n.id)) : []);
+function select(ids) { selIds.clear(); for (const id of ids) if (id != null) selIds.add(id); }
+
+function updateRestrikes() {
+  const previous = new Map();
+  for (const n of analysis.notes) {
+    if (n.sourceOff == null) continue;
+    n.off = n.sourceOff;
+    if (isMuted(n)) continue;
+    const voice = (n.channel ?? 0) * 128 + n.pitch;
+    const prev = previous.get(voice);
+    if (prev && prev.off > n.on) prev.off = Math.max(prev.on + 0.02, n.on);
+    previous.set(voice, n);
+  }
+}
+
+function noteName(p) {
+  const N = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  return N[p % 12] + (Math.floor(p / 12) - 1);
+}
+
+const snapshot = () => ({ muted: new Set(mutedSet), ov: new Map(handOverrides), analysis, trim: [trimIn, trimOut] });
+function pushUndo(snap) {
+  undoStack.push(snap);
+  if (undoStack.length > 60) undoStack.shift();
+  $('undo-btn').disabled = false;
+  $('reset-btn').disabled = mutedSet.size === 0 && handOverrides.size === 0;
+}
+function afterEdit() {
+  updateRestrikes();
+  audioDirty = true;
+  if (playing && $('sound-on').checked) startAudio().catch(() => {});
+  updateKPIs();
+  renderIssueList();
+  updateSelectedBar();
+  updateTrimUi();
+  drawRoll();
+}
+
+function applyMutate(fn) {
+  const snap = snapshot();
+  editRevision++;
+  fn();
+  pushUndo(snap);
+  afterEdit();
+}
+
+// Trim (In/Out) like a video editor: one undo step per I/O press or per handle drag
+function setTrimPoint(which, t) {   // a point past the other one clears that one, as video editors do
+  if (!analysis) return;
+  t = Math.max(0, Math.min(songEnd(), t));
+  applyMutate(() => {
+    if (which === 'in') { trimIn = t > 0.01 ? t : null; if (trimOut != null && trimOut - t < 0.5) trimOut = null; }
+    else { trimOut = t < songEnd() - 0.01 ? t : null; if (trimIn != null && t - trimIn < 0.5) trimIn = null; }
+  });
+}
+function dragTrimTo(which, t) {   // live while a handle is dragged; finishTrimDrag adds the undo step on release
+  if (which === 'in') { const v = Math.max(0, Math.min(trimHi() - 0.5, t)); trimIn = v > 0.01 ? v : null; }
+  else { const v = Math.min(songEnd(), Math.max(trimLo() + 0.5, t)); trimOut = v < songEnd() - 0.01 ? v : null; }
+  audioDirty = true;
+  updateTrimUi(); drawRoll();
+}
+function finishTrimDrag(snap) {
+  if (snap.trim[0] === trimIn && snap.trim[1] === trimOut) return;
+  editRevision++;
+  pushUndo(snap);
+  afterEdit();
+}
+function updateTrimUi() {
+  const on = !!analysis && hasTrim();
+  const range = `${clock(trimLo())}–${clock(trimHi())}`;
+  $('trim-clear').disabled = !on;
+  $('time-bar').classList.toggle('on', on);
+  $('trim-info').textContent = on ? st('trimOn', { range, len: clock(trimHi() - trimLo()) }) : st('trimNone');
+  $('rebake-full').querySelector('small').textContent = on ? st('rebakeFullTrim', { range }) : st('rebakeFullHelp');
+}
+
+function undoEdit() {
+  const stObj = undoStack.pop();
+  if (!stObj) return;
+  editRevision++;
+  analysis = stObj.analysis;
+  $('opt-status').hidden = true;
+  $('opt-status').textContent = '';
+  mutedSet.clear(); stObj.muted.forEach(x => mutedSet.add(x));
+  handOverrides.clear(); stObj.ov.forEach((v, k) => handOverrides.set(k, v));
+  [trimIn, trimOut] = stObj.trim;
+  $('undo-btn').disabled = undoStack.length === 0;
+  $('reset-btn').disabled = mutedSet.size === 0 && handOverrides.size === 0;
+  afterEdit();
+}
+
+function updateKPIs() {
+  if (!analysis) return;
+  const activeNotes = analysis.notes.filter(n => !isGone(n));
+  const open = x => !issueTrimmed(x) && !x.noteIds.every(id => mutedSet.has(id));
+  const redOpen = analysis.issues.filter(x => x.severity === 'red' && open(x)).length;
+  const ambOpen = analysis.issues.filter(x => x.severity === 'amber' && open(x)).length;
+  $('kpi-notes').textContent = `${activeNotes.length}/${analysis.notes.length}`;
+  $('kpi-red').textContent = redOpen;
+  const redAll = analysis.issues.filter(x => x.severity === 'red').length;
+  $('summary').classList.toggle('clear', redOpen === 0);
+  $('sum-label').textContent = st(redOpen ? 'issuesToFix' : 'noIssues');
+  $('meter').firstElementChild.style.width = `${redAll ? 100 * (1 - redOpen / redAll) : 100}%`;
+  $('kpi-amber').textContent = ambOpen;
+  $('kpi-cut').textContent = mutedSet.size;
+  $('reset-btn').disabled = mutedSet.size === 0 && handOverrides.size === 0;
+  const opt = analysis.optimizationPlan;
+  const optBtn = $('auto-optimize');
+  if (optBtn) {
+    const sw = opt?.recommendedSwaps || {};
+    const ct = opt?.recommendedCuts || [];
+    const pendingSw = Object.entries(sw).filter(([id, h]) => !mutedSet.has(id) && handOverrides.get(id) !== h).length;
+    const pendingCt = ct.filter(id => !mutedSet.has(id)).length;
+    const pending = pendingSw + pendingCt;
+    optBtn.disabled = pending === 0;
+    const detail = [pendingSw && st('autoFixMoved', { n: pendingSw }), pendingCt && st('autoFixCut', { n: pendingCt })].filter(Boolean).join(st('andJoin'));
+    optBtn.textContent = !pending ? st('autoFixed') : st('autoFixLabel', { detail });
+  }
+}
+
+// --- 3D Viewer Embed ---
+function load3DViewer(fixtureName) {
+  return new Promise((resolve) => {
+    const iframe = $('v3d');
+    $('stage-2d').classList.remove('visible');
+    iframe.style.visibility = 'visible';
+    const targetSrc = `viewer.html?out=runs-generator/out-hthesia&fixture=${encodeURIComponent(fixtureName)}&rig=v8&embed=1&bars=on`;
+    const timer = setTimeout(() => resolve(null), 15000);
+    iframe.addEventListener('viewer-ready', () => {
+      clearTimeout(timer);
+      v3dViewer = iframe.contentWindow?.handSolverViewer || null;
+      v3dReadyFixture = fixtureName;
+      v3dViewer?.seek(playhead);
+      resolve(v3dViewer);
+    }, { once: true });
+    iframe.src = targetSrc;
+  });
+}
+
+function show2DStage() {
+  v3dViewer = null;
+  v3dReadyFixture = null;
+  $('v3d').style.visibility = 'hidden';
+  $('stage-2d').classList.add('visible');
+  draw2DPiano();
+}
+
+function draw2DPiano() {
+  if (!$('stage-2d').classList.contains('visible') || !analysis) return;
+  const cv = $('kbd-2d');
+  const dpr = Math.min(devicePixelRatio, 2);
+  const W = cv.clientWidth || 900, H = cv.clientHeight || 150;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.save(); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, W, H);
+  // 52 white keys
+  const ww = W / 52;
+  const active = new Map();
+  for (const n of analysis.notes) {
+    if (!isGone(n) && n.on <= playhead && playhead <= n.off) active.set(n.pitch, n);
+  }
+  const whiteX = new Map();
+  let wi = 0;
+  for (let p = MIN_P; p <= MAX_P; p++) {
+    if (!BLACK_SET.has(p % 12)) {
+      const x = wi * ww;
+      whiteX.set(p, x);
+      const act = active.get(p);
+      ctx.fillStyle = act ? (effectiveHand(act) === 'L' ? '#5cb8eb' : '#eec36d') : '#ebe7de';
+      ctx.fillRect(x + 0.5, 0, ww - 1, H - 1);
+      ctx.strokeStyle = '#313a3d'; ctx.strokeRect(x + 0.5, 0.5, ww - 1, H - 1);
+      if (act) {
+        ctx.fillStyle = '#0d1417'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(`${effectiveHand(act)}${act.finger || ''}`, x + ww / 2, H - 8);
+      }
+      wi++;
+    }
+  }
+  const bw = ww * 0.62, bh = H * 0.62;
+  for (let p = MIN_P; p <= MAX_P; p++) {
+    if (BLACK_SET.has(p % 12)) {
+      const px = whiteX.get(p - 1);
+      if (px === undefined) continue;
+      const x = px + ww - bw * 0.52;
+      const act = active.get(p);
+      ctx.fillStyle = act ? (effectiveHand(act) === 'L' ? '#368ec4' : '#d6992d') : '#171c1f';
+      ctx.fillRect(x, 0, bw, bh);
+      ctx.strokeStyle = '#080b0c'; ctx.strokeRect(x, 0, bw, bh);
+      if (act) {
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(`${effectiveHand(act)}${act.finger || ''}`, x + bw / 2, bh - 6);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+// --- WebAudio Engine (skips muted notes in real time!) ---
+async function startAudio() {
+  if (!analysis || !$('sound-on').checked || +$('speed').value < 0.25) return false;
+  bankPromise ??= SampleBank.open();
+  audioCtx ??= new AudioContext();
+  await audioCtx.resume();
+  room ??= createPianoRoom(audioCtx);
+  room.setMix(0.32);
+  transport ??= new PianoTransport(audioCtx, await bankPromise, { destination: room.input, releaseSeconds: 0.42 });
+  if (audioDirty) {
+    const lo = trimLo(), hi = trimHi();   // notes cut by In/Out sound from In to Out only, as in the trimmed build
+    const activeNotes = analysis.notes
+      .filter(n => !isGone(n))
+      .map(n => { const t = Math.max(0, lo, n.on); return { id: n.id, t, dur: Math.max(0.025, Math.min(hi, n.off) - t), pitch: n.pitch, channel: n.channel ?? 0, vel: Math.min(1, Math.max(0.02, n.velocity || 0.6)) }; });
+    const pedals = (analysis.pedals || []).map(p => (
+      Array.isArray(p) ? { t: Math.max(0, p[0]), channel: p[3] ?? 0, value: p[2] } : { t: Math.max(0, p.t), channel: p.channel ?? 0, value: p.value }
+    ));
+    await transport.load({ notes: activeNotes, pedals });
+    audioDirty = false;
+  }
+  transport.setSpeed(+$('speed').value);
+  transport.seek(Math.max(0, playhead));
+  transport.play();
+  return true;
+}
+function stopAudio() {
+  if (transport?.running) transport.pause();
+}
+
+// KEYTYR (studio-app.html) embeds this page and keeps one playhead across its tabs
+let startT = Number(params.get('t')) || 0;
+window.studioPlayhead = () => (analysis ? playhead : startT);   // before the song is loaded, the time it was asked to open at
+window.studioSeek = t => { if (analysis) seek(t, true); else startT = t; };
+window.studioPause = () => { if (playing) togglePlay(); };
+let pendingRebake = false, pendingAutoFix = false, pendingRange = null, pendingLabel = '';   // asked before the song finished loading
+// the app's "Generate hands" dialog may ask to fix unplayable notes first (same as the "แก้อัตโนมัติ" button), and may ask
+// for one part only ({start, end} in song seconds: "try this part first")
+async function buildWholeSong(autoFix, range = null, label = '') {
+  if (autoFix) { try { await $('auto-optimize').onclick?.(); } catch (e) { console.warn(e); } }
+  return startRebake(!!range, range, label);
+}
+window.studioHasEdits = () => mutedSet.size > 0 || handOverrides.size > 0 || hasTrim();   // true sends the app's build through studioRebake
+window.studioRebake = (opts = {}) => {
+  const range = Number.isFinite(opts.start) && Number.isFinite(opts.end) && opts.end > opts.start ? { start: opts.start, end: opts.end } : null;
+  const label = typeof opts.label === 'string' ? opts.label.trim() : '';
+  if (analysis) buildWholeSong(!!opts.autoFix, range, label);
+  else { pendingRebake = true; pendingAutoFix = !!opts.autoFix; pendingRange = range; pendingLabel = label; }
+};     // leaving the editor tab must not leave its music playing
+const clock = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+const plain = text => {
+  const handName = h => st(h === 'L' ? 'handL' : 'handR');
+  let out = String(text || '')
+    .replace(/\b([LR])([1-5])\b/g, (_, h, f) => `${handName(h)}${st('fingerFmt', { f })}`)
+    .replace(/มือ ([LR])\b/g, (_, h) => handName(h));
+  if (studioLang === 'th') out = out.replace(/ mm\b/g, ' มม.').replace(/(\d) ms\b/g, '$1 มิลลิวินาที');
+  return out;
+};
+// "2:05", "2:05.5", "125" or "125.5" -> seconds; null when it is not a time
+const parseClock = s => {
+  const m = String(s).trim().replace(',', '.').match(/^(?:(\d+):)?(\d+(?:\.\d*)?)$/);
+  return m ? +(m[1] || 0) * 60 + +m[2] : null;
+};
+console.assert(parseClock('2:05') === 125 && parseClock('125') === 125 && parseClock(' 0:07.5 ') === 7.5 && parseClock('2:05x') === null, 'parseClock');
+function showTime() {
+  const box = $('time-input');
+  if (document.activeElement !== box) box.value = clock(playhead);   // never overwrite what the user is typing
+  $('time-total').textContent = `/ ${clock(songEnd())}`;
+}
+const viewSec = () => Math.max(200, ($('roll-canvas').clientWidth || 600) - KEY_W) / pxPerSec;
+function seek(t, centerCanvas = false) {
+  playhead = Math.max(0, Math.min(songEnd(), t));
+  showTime();
+  if (v3dViewer) v3dViewer.seek(playhead);
+  draw2DPiano();
+  if (centerCanvas) scrollT = playhead - viewSec() * 0.28;
+  if (transport?.running) transport.seek(Math.max(0, playhead));
+  drawRoll();
+}
+
+// --- Interactive Piano Roll Canvas ---
+function pitchToY(pitch) {
+  return RULER_H + (MAX_P - pitch) * rowH - scrollY;
+}
+function yToPitch(y) {   // ceil: the whole row under pitchToY(p) is p (round gave the lower half to p-1)
+  return Math.ceil(MAX_P - (y - RULER_H + scrollY) / rowH);
+}
+const TRIM_GOLD = '#e5be79';
+const GRID_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120];
+const rulerText = (t, step) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60 + 1e-6)).padStart(2, '0')}${step < 1 ? `.${Math.round((t % 1) * 10)}` : ''}`;
+function clampScroll() { scrollT = Math.max(0, Math.min(scrollT, songEnd() + 1 - viewSec())); }
+// In/Out handles: a gold line with a bracket tab, [ for the start and ] for the end
+function drawTrimHandle(ctx, x, isIn, H, tabH) {
+  ctx.fillStyle = TRIM_GOLD;
+  ctx.fillRect(x - 1, 0, 2, H);
+  ctx.fillRect(isIn ? x - 1 : x - 7, 0, 8, 3);
+  ctx.fillRect(isIn ? x - 1 : x - 7, tabH - 3, 8, 3);
+  ctx.fillRect(isIn ? x - 1 : x - 4, 0, 5, tabH);
+}
+function centerPitch(p) {
+  const cv = $('roll-canvas');
+  const viewH = Math.max(100, (cv.clientHeight || 300) - RULER_H);
+  const totalH = NUM_KEYS * rowH;
+  const targetY = (MAX_P - p) * rowH - viewH * 0.5;
+  scrollY = Math.max(0, Math.min(Math.max(0, totalH - viewH), targetY));
+}
+
+function drawRoll() {
+  const cv = $('roll-canvas');
+  const W = cv.clientWidth || 800, H = cv.clientHeight || 320;
+  const dpr = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.save(); ctx.scale(dpr, dpr);
+  ctx.fillStyle = '#0e1417'; ctx.fillRect(0, 0, W, H);
+
+  if (!analysis) { ctx.restore(); drawOverview(); return; }
+  clampScroll();
+  const viewT = (W - KEY_W) / pxPerSec;
+  const tStart = scrollT, tEnd = scrollT + viewT;
+
+  // Pitch lanes (clip to roll area right of KEY_W and below RULER_H)
+  ctx.save();
+  ctx.beginPath(); ctx.rect(KEY_W, RULER_H, W - KEY_W, H - RULER_H); ctx.clip();
+
+  for (let p = MIN_P; p <= MAX_P; p++) {
+    const y = pitchToY(p);
+    if (y + rowH < RULER_H || y > H) continue;
+    const isBlk = BLACK_SET.has(p % 12);
+    ctx.fillStyle = isBlk ? '#12191c' : '#161f23';
+    ctx.fillRect(KEY_W, y, W - KEY_W, rowH);
+    ctx.strokeStyle = (p % 12 === 0) ? '#2b3a40' : '#1b262a';
+    ctx.beginPath(); ctx.moveTo(KEY_W, y + rowH); ctx.lineTo(W, y + rowH); ctx.stroke();
+  }
+
+  // Vertical time grid: the step grows when zoomed out so labels never pile up
+  const stepSec = GRID_STEPS.find(s => s * pxPerSec >= 80) ?? 300;
+  const firstI = Math.floor(tStart / stepSec);
+  for (let i = firstI; i * stepSec <= tEnd; i++) {
+    const x = KEY_W + (i * stepSec - scrollT) * pxPerSec;
+    ctx.strokeStyle = i % 2 === 0 ? '#27363b' : '#192327';
+    ctx.beginPath(); ctx.moveTo(x, RULER_H); ctx.lineTo(x, H); ctx.stroke();
+  }
+
+  // Shaded issue bands
+  for (const iss of analysis.issues) {
+    if (iss.endT < tStart || iss.t > tEnd) continue;
+    const x0 = KEY_W + (iss.t - scrollT) * pxPerSec;
+    const x1 = Math.max(x0 + 6, KEY_W + (iss.endT - scrollT) * pxPerSec);
+    ctx.fillStyle = iss.severity === 'red' ? 'rgba(255,84,96,0.09)' : 'rgba(244,162,97,0.06)';
+    ctx.fillRect(x0, RULER_H, x1 - x0, H - RULER_H);
+  }
+
+  // Notes
+  const padY = Math.max(1, rowH * 0.11);
+  const nh = Math.max(4, rowH - 2 * padY);
+  for (const n of analysis.notes) {
+    if (n.off < tStart || n.on > tEnd) continue;
+    const y = pitchToY(n.pitch) + padY;
+    if (y + nh < RULER_H || y > H) continue;
+    const x = KEY_W + (n.on - scrollT) * pxPerSec;
+    const nw = Math.max(5, (n.off - n.on) * pxPerSec);
+    const hand = effectiveHand(n);
+    const muted = isMuted(n);
+    const isSel = selIds.has(n.id);
+    const isPlay = !muted && n.on <= playhead && playhead <= n.off;
+
+    if (muted) {
+      ctx.fillStyle = 'rgba(95,105,112,0.18)';
+      ctx.fillRect(x, y, nw, nh);
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = isSel ? '#fff' : '#6c7a82';
+      ctx.lineWidth = isSel ? 1.8 : 1;
+      ctx.strokeRect(x, y, nw, nh);
+      ctx.setLineDash([]);
+      // Diagonal strike-through
+      ctx.beginPath(); ctx.moveTo(x + 1, y + nh - 1); ctx.lineTo(x + nw - 1, y + 1); ctx.stroke();
+    } else {
+      let fill = hand === 'L' ? (isPlay ? '#7bc8f6' : '#3d8ebd') : (isPlay ? '#f5cf7f' : '#c89a45');
+      if (n.severity === 'red') fill = isPlay ? '#ff7c86' : (hand === 'L' ? '#5e6e9e' : '#a86752');
+      ctx.fillStyle = fill;
+      ctx.fillRect(x, y, nw, nh);
+
+      if (n.severity === 'red') {
+        ctx.strokeStyle = '#ff4b5c'; ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, nw, nh);
+      } else if (n.severity === 'amber') {
+        ctx.strokeStyle = '#f4a261'; ctx.lineWidth = 1.6;
+        ctx.strokeRect(x, y, nw, nh);
+      }
+      if (isSel) {
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.2;
+        ctx.strokeRect(x - 1, y - 1, nw + 2, nh + 2);
+      }
+      if (nw > 20 && rowH >= 9) {
+        ctx.fillStyle = '#0c1215';
+        ctx.font = 'bold 10px system-ui,sans-serif';
+        ctx.textBaseline = 'middle';
+        const lbl = n.severity === 'red' ? `! ${n.noteName}·${hand}${n.finger || ''}` : `${n.noteName}·${hand}${n.finger || ''}`;
+        ctx.fillText(nw > 52 ? lbl : `${hand}${n.finger || ''}`, x + 3, y + nh / 2, nw - 5);
+      }
+    }
+  }
+
+  // Box being dragged to select notes
+  if (rollDrag?.mode === 'box' && rollDrag.moved) {
+    const bx0 = KEY_W + (Math.min(rollDrag.t0, rollDrag.t1) - scrollT) * pxPerSec;
+    const bx1 = KEY_W + (Math.max(rollDrag.t0, rollDrag.t1) - scrollT) * pxPerSec;
+    const by0 = RULER_H + Math.min(rollDrag.c0, rollDrag.c1) - scrollY;
+    const by1 = RULER_H + Math.max(rollDrag.c0, rollDrag.c1) - scrollY;
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    ctx.strokeRect(bx0 + 0.5, by0 + 0.5, bx1 - bx0, by1 - by0); ctx.setLineDash([]);
+  }
+
+  // Loop highlight
+  if (loopCenter !== null) {
+    const lx0 = KEY_W + (loopCenter - 1.5 - scrollT) * pxPerSec;
+    const lx1 = KEY_W + (loopCenter + 1.5 - scrollT) * pxPerSec;
+    ctx.strokeStyle = '#5aaec0aa'; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(lx0, RULER_H); ctx.lineTo(lx0, H); ctx.moveTo(lx1, RULER_H); ctx.lineTo(lx1, H); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Playhead line
+  const px = KEY_W + (playhead - scrollT) * pxPerSec;
+  if (px >= KEY_W && px <= W) {
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(px, RULER_H); ctx.lineTo(px, H); ctx.stroke();
+  }
+  ctx.restore();
+
+  // Top Ruler + Global Issue Overview Bar
+  ctx.fillStyle = '#182124'; ctx.fillRect(KEY_W, 0, W - KEY_W, RULER_H);
+  ctx.strokeStyle = '#2d3a3f'; ctx.beginPath(); ctx.moveTo(KEY_W, RULER_H); ctx.lineTo(W, RULER_H); ctx.stroke();
+  ctx.fillStyle = '#9db0b4'; ctx.font = '11px ui-monospace,monospace'; ctx.textBaseline = 'top';
+  for (let i = Math.max(0, firstI); i * stepSec <= tEnd; i++) {
+    const x = KEY_W + (i * stepSec - scrollT) * pxPerSec;
+    ctx.fillStyle = '#3f5157'; ctx.fillRect(x, RULER_H - 6, 1, 6);
+    ctx.fillStyle = '#a8b7ba'; ctx.fillText(rulerText(i * stepSec, stepSec), x + 3, 4);
+  }
+  // Issue diamonds on ruler
+  for (const iss of analysis.issues) {
+    if (iss.t < tStart - 0.1 || iss.t > tEnd + 0.1) continue;
+    const ix = KEY_W + (iss.t - scrollT) * pxPerSec;
+    ctx.fillStyle = iss.severity === 'red' ? '#ff5460' : '#f4a261';
+    ctx.beginPath(); ctx.moveTo(ix, RULER_H - 2); ctx.lineTo(ix - 5, RULER_H - 11); ctx.lineTo(ix + 5, RULER_H - 11); ctx.closePath(); ctx.fill();
+  }
+  if (px >= KEY_W && px <= W) {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.moveTo(px, RULER_H); ctx.lineTo(px - 6, RULER_H - 8); ctx.lineTo(px + 6, RULER_H - 8); ctx.closePath(); ctx.fill();
+  }
+
+  // Trimmed-away time: a dark veil over ruler and roll, with the gold In/Out handles (draggable in the ruler)
+  const xIn = KEY_W + (trimLo() - scrollT) * pxPerSec, xOut = KEY_W + (trimHi() - scrollT) * pxPerSec;
+  ctx.fillStyle = 'rgba(5,7,10,0.68)';
+  if (xIn > KEY_W) ctx.fillRect(KEY_W, 0, Math.min(W, xIn) - KEY_W, H);
+  if (xOut < W) ctx.fillRect(Math.max(KEY_W, xOut), 0, W - Math.max(KEY_W, xOut), H);
+  if (xIn >= KEY_W - 1 && xIn <= W + 1) drawTrimHandle(ctx, Math.max(KEY_W + 1, xIn), true, H, RULER_H);
+  if (xOut >= KEY_W - 1 && xOut <= W + 1) drawTrimHandle(ctx, Math.min(W - 1, xOut), false, H, RULER_H);
+
+  // Left sticky Piano Keys
+  const activePitch = new Map();
+  for (const n of analysis.notes) if (!isGone(n) && n.on <= playhead && playhead <= n.off) activePitch.set(n.pitch, effectiveHand(n));
+  ctx.save(); ctx.beginPath(); ctx.rect(0, RULER_H, KEY_W, H - RULER_H); ctx.clip();
+  for (let p = MIN_P; p <= MAX_P; p++) {
+    const y = pitchToY(p);
+    if (y + rowH < RULER_H || y > H) continue;
+    const isBlk = BLACK_SET.has(p % 12);
+    const ah = activePitch.get(p);
+    ctx.fillStyle = ah ? (ah === 'L' ? '#58b4e6' : '#ebc069') : (isBlk ? '#192024' : '#e6e1d8');
+    ctx.fillRect(0, y, isBlk ? KEY_W * 0.66 : KEY_W, rowH - 0.5);
+    if (isBlk) {
+      ctx.fillStyle = '#252f33';
+      ctx.fillRect(KEY_W * 0.66, y, KEY_W * 0.34, rowH - 0.5);
+    }
+    ctx.strokeStyle = '#334044';
+    ctx.beginPath(); ctx.moveTo(0, y + rowH); ctx.lineTo(KEY_W, y + rowH); ctx.stroke();
+    if (p % 12 === 0 && rowH >= 8) {
+      ctx.fillStyle = ah ? '#0d1417' : '#2a3336';
+      ctx.font = 'bold 9.5px ui-monospace,monospace'; ctx.textBaseline = 'middle';
+      ctx.fillText(noteName(p), isBlk ? 3 : KEY_W - 20, y + rowH / 2);
+    }
+  }
+  ctx.restore();
+  ctx.fillStyle = '#182124'; ctx.fillRect(0, 0, KEY_W, RULER_H);
+  ctx.fillStyle = '#d6b784'; ctx.font = 'bold 11px sans-serif'; ctx.textBaseline = 'middle';
+  ctx.fillText(st('keys88'), 8, RULER_H / 2);
+  ctx.restore();
+  drawOverview();
+}
+
+// --- Whole-song overview strip: the song squeezed into one row, the visible window as a box, In/Out as gold handles ---
+const OV_PAD_R = 8;   // room right of the song end so the end handle can be grabbed
+const ovX = (t, W) => KEY_W + (t / songEnd()) * (W - KEY_W - OV_PAD_R);
+const ovT = (x, W) => Math.max(0, Math.min(songEnd(), ((x - KEY_W) / (W - KEY_W - OV_PAD_R)) * songEnd()));
+function drawOverview() {
+  const cv = $('overview-canvas');
+  const W = cv.clientWidth || 800, H = cv.clientHeight || 46;
+  const dpr = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.save(); ctx.scale(dpr, dpr);
+  ctx.fillStyle = '#0b1013'; ctx.fillRect(0, 0, W, H);
+  if (!analysis) { ctx.restore(); return; }
+  const X = t => ovX(t, W);
+  // notes as a tiny piano roll in hand colours (a red note can be held for most of a minute, so problems show as the
+  // tick lane on top instead)
+  const top = 9, lane = H - top - 3;
+  let pLo = MAX_P, pHi = MIN_P;
+  for (const n of analysis.notes) { pLo = Math.min(pLo, n.pitch); pHi = Math.max(pHi, n.pitch); }
+  const span = Math.max(12, pHi - pLo + 1), rh = Math.max(1, lane / span);
+  for (const n of analysis.notes) {
+    ctx.fillStyle = isMuted(n) ? '#3a454b' : effectiveHand(n) === 'L' ? '#4b9fcf' : '#d3a554';
+    ctx.fillRect(X(n.on), top + ((pHi - n.pitch) / span) * lane, Math.max(1, X(n.off) - X(n.on)), rh);
+  }
+  for (const iss of analysis.issues) {
+    if (iss.noteIds.length && iss.noteIds.every(id => mutedSet.has(id))) continue;
+    ctx.fillStyle = iss.severity === 'red' ? '#ff5460' : '#f4a261';
+    ctx.fillRect(X(iss.t) - 1, 1, 3, 6);
+  }
+  const xIn = X(trimLo()), xOut = X(trimHi());
+  ctx.fillStyle = 'rgba(5,7,10,0.72)';
+  ctx.fillRect(KEY_W, 0, xIn - KEY_W, H);
+  ctx.fillRect(xOut, 0, W - xOut, H);
+  // visible window
+  const v0 = X(scrollT), v1 = Math.max(v0 + 4, Math.min(W - 1, X(scrollT + viewSec())));
+  ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(v0, 1, v1 - v0, H - 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.5; ctx.strokeRect(v0, 1, v1 - v0, H - 2);
+  drawTrimHandle(ctx, xIn + 1, true, H, H);
+  drawTrimHandle(ctx, xOut - 1, false, H, H);
+  const xp = X(playhead);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(xp - 0.75, 0, 1.5, H);
+  // label in the keyboard gutter
+  ctx.fillStyle = '#182124'; ctx.fillRect(0, 0, KEY_W, H);
+  ctx.fillStyle = '#d6b784'; ctx.font = '600 11px Kanit,Sarabun,sans-serif'; ctx.textBaseline = 'middle';
+  ctx.fillText(st('overviewLabel'), 6, H / 2 - 7, KEY_W - 10);
+  ctx.fillStyle = '#9db0b4'; ctx.font = '10px ui-monospace,monospace';
+  ctx.fillText(clock(songEnd()).replace(/\.\d+$/, ''), 6, H / 2 + 8, KEY_W - 10);
+  ctx.restore();
+}
+
+function updateSelectedBar() {
+  const sel = selectedNotes();
+  const n = sel[0];
+  $('act-cut').disabled = !n;
+  $('act-cut').firstElementChild.textContent = st(n && isMuted(n) ? 'restoreNote' : 'cutNote');
+  $('act-hand').disabled = !n;
+  $('act-hand').firstElementChild.textContent = st('swapHand');
+  $('act-play-slow').disabled = !n;
+  if (!n) {
+    $('selected-info').textContent = st('selectHint');
+    return;
+  }
+  if (sel.length > 1) {   // the buttons name exactly what they will do to all of them
+    const l = sel.filter(x => effectiveHand(x) === 'L').length;
+    $('act-cut').firstElementChild.textContent = st(sel.every(isMuted) ? 'restoreMany' : 'cutMany', { n: sel.length });
+    $('act-hand').firstElementChild.textContent = st(l * 2 > sel.length ? 'toHandR' : 'toHandL');
+    $('selected-info').textContent = st('selMany', { n: sel.length, l, r: sel.length - l });
+    return;
+  }
+  const h = effectiveHand(n);
+  const statusMap = isMuted(n) ? ['cut', 'stCut'] : n.severity === 'red' ? ['red', 'stRed'] : n.severity === 'amber' ? ['amber', 'stAmber'] : ['', 'stOk'];
+  const who = `${st(h === 'L' ? 'handL' : 'handR')}${n.finger ? st('fingerFmt', { f: n.finger }) : ''}`;
+  $('selected-info').innerHTML = `<b>${n.noteName}</b> ${st('selAt')} ${clock(n.on)}, ${who}, <span class="sev-${statusMap[0]}">${st(statusMap[1])}</span>`;
+}
+
+function selectIssue(iss) {
+  selectedIssueId = iss.id;
+  if (iss.noteIds?.length) select([iss.noteIds[0]]);
+  if (iss.pitches?.length) {
+    const avgP = iss.pitches.reduce((a, b) => a + b, 0) / iss.pitches.length;
+    centerPitch(avgP);
+  }
+  seek(iss.t, true);
+  updateSelectedBar();
+  renderIssueList();
+  const activeCard = $('issue-list').querySelector('.issue-card.active');
+  activeCard?.scrollIntoView({ block: 'nearest' });
+}
+
+function renderIssueList() {
+  const box = $('issue-list');
+  if (!analysis) return;
+  const mutedNotes = analysis.notes.filter(n => isMuted(n));
+  if (filterMode === 'muted') {
+    if (!mutedNotes.length) { box.innerHTML = `<div class="empty">${st('noMuted')}</div>`; return; }
+    box.innerHTML = '';
+    for (const n of mutedNotes) {
+      const card = document.createElement('div'); card.className = 'issue-card cut';
+      card.innerHTML = `<div class="issue-top"><span class="tag">${st('tagCut')}</span><span class="issue-title">${n.noteName} ${st(effectiveHand(n) === 'L' ? 'handL' : 'handR')}</span><span class="issue-time">${clock(n.on)}</span></div>
+        <div class="issue-acts"><button data-restore>${st('restoreNote')}</button></div>`;
+      card.onclick = () => { select([n.id]); centerPitch(n.pitch); seek(n.on, true); updateSelectedBar(); };
+      card.querySelector('[data-restore]').onclick = e => { e.stopPropagation(); applyMutate(() => mutedSet.delete(n.id)); };
+      box.appendChild(card);
+    }
+    return;
+  }
+
+  const items = analysis.issues
+    .filter(x => filterMode === 'all' || x.severity === filterMode)
+    .slice()
+    .sort((a, b) => issueTrimmed(a) - issueTrimmed(b) || (a.severity === b.severity ? a.t - b.t : (a.severity === 'red' ? -1 : 1)));   // trimmed-away issues go last
+  if (!items.length) {
+    box.innerHTML = `<div class="empty good">${st(filterMode === 'amber' ? 'noAmber' : 'noIssuesPlayable')}</div>`;
+    return;
+  }
+  box.innerHTML = '';
+  for (const iss of items) {
+    const allCut = iss.noteIds.length > 0 && iss.noteIds.every(id => mutedSet.has(id));
+    const cutTargets = iss.code === 'PLANNED_ROLL' ? [] : iss.autoCutNoteIds?.length ? iss.autoCutNoteIds : (iss.noteIds.length ? [iss.noteIds[iss.noteIds.length - 1]] : []);
+    const targetCut = cutTargets.length && cutTargets.every(id => mutedSet.has(id));
+    const trimmed = issueTrimmed(iss);
+    const txt = issueText(iss);
+    const card = document.createElement('div');
+    card.className = `issue-card ${iss.severity === 'red' ? 'red' : ''} ${iss.id === selectedIssueId ? 'active' : ''} ${allCut || targetCut || trimmed ? 'done' : ''}`;
+    card.innerHTML = `
+      <div class="issue-top"><span class="tag">${st(trimmed ? 'tagTrimmed' : allCut || targetCut ? 'tagFixed' : iss.severity === 'red' ? 'stRed' : 'stAmber')}</span><span class="issue-title"></span><span class="issue-time">${clock(iss.t)}</span></div>
+      <div class="issue-desc"></div>
+      <div class="issue-hint"></div>
+      <div class="issue-acts">
+        <button data-slow>${st('playSlow')}</button>
+        ${cutTargets.length ? `<button data-cut>${st(targetCut ? 'restoreNote' : 'cutNote')}</button>` : ''}
+        ${iss.noteIds.length ? `<button data-swap>${st('swapHand')}</button>` : ''}
+      </div>`;
+    card.querySelector('.issue-title').textContent = txt.title;
+    card.querySelector('.issue-desc').textContent = txt.desc;
+    card.querySelector('.issue-hint').textContent = txt.hint;
+    card.onclick = () => selectIssue(iss);
+    card.querySelector('[data-slow]').onclick = e => {
+      e.stopPropagation();
+      $('speed').value = '0.25';
+      selectIssue(iss);
+      seek(Math.max(0, iss.t - 0.35), true);
+      if (!playing) togglePlay();
+    };
+    const cutBtn = card.querySelector('[data-cut]');
+    if (cutBtn) cutBtn.onclick = e => {
+      e.stopPropagation();
+      applyMutate(() => {
+        if (targetCut) cutTargets.forEach(id => mutedSet.delete(id));
+        else cutTargets.forEach(id => mutedSet.add(id));
+      });
+    };
+    const swapBtn = card.querySelector('[data-swap]');
+    if (swapBtn) swapBtn.onclick = e => {
+      e.stopPropagation();
+      const targetId = (iss.autoCutNoteIds?.[0]) || iss.noteIds[0];
+      const note = analysis.notes.find(n => n.id === targetId);
+      if (!note) return;
+      applyMutate(() => handOverrides.set(targetId, effectiveHand(note) === 'L' ? 'R' : 'L'));
+    };
+    box.appendChild(card);
+  }
+}
+
+// --- Loaders & Server APIs ---
+async function loadMotionFixture(name) {
+  playing = false; stopAudio(); $('play').textContent = st('play');
+  uploadId = null; $('reanalyze-btn').hidden = true;
+  mutedSet.clear(); handOverrides.clear(); undoStack.length = 0;
+  select([]); selectedIssueId = null; audioDirty = true; trimIn = trimOut = null;
+  if ($('opt-status')) { $('opt-status').hidden = true; $('opt-status').textContent = ''; }
+  $('issue-list').innerHTML = `<div class="empty">${st('analyzingSong')}</div>`;
+
+  const [an, _] = await Promise.all([
+    fetch(`/api/analyze-motion?fixture=${encodeURIComponent(name)}`).then(r => { if (!r.ok) throw Error(st('errLoadAnalysis')); return r.json(); }),
+    load3DViewer(name),
+  ]);
+  analysis = originalAnalysis = an;
+  $('fixture').value = name;
+  $('open-viewer').href = `viewer.html?out=runs-generator/out-hthesia&fixture=${encodeURIComponent(name)}&rig=v8`;
+  centerPitch(62);
+  updateKPIs(); renderIssueList(); updateSelectedBar(); updateTrimUi(); seek(0, true);
+}
+
+async function uploadMidiFile(file) {
+  playing = false; stopAudio(); $('play').textContent = st('play');
+  $('issue-list').innerHTML = `<div class="empty">${st('analyzingMidi')}</div>`;
+  const buf = await file.arrayBuffer();
+  const r = await fetch('/api/analyze-midi', { method: 'POST', headers: { 'Content-Type': 'audio/midi' }, body: buf });
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || st('errAnalyzeMidi'));
+  applyUploadedMidi(data);
+}
+
+function applyUploadedMidi(data) {
+  analysis = originalAnalysis = data; uploadId = data.uploadId; $('reanalyze-btn').hidden = false;
+  $('fixture').selectedIndex = -1;
+  mutedSet.clear(); handOverrides.clear(); undoStack.length = 0;
+  select([]); selectedIssueId = null; audioDirty = true; trimIn = trimOut = null;
+  if ($('opt-status')) { $('opt-status').hidden = true; $('opt-status').textContent = ''; }
+  show2DStage();
+  centerPitch(62);
+  updateKPIs(); renderIssueList(); updateSelectedBar(); updateTrimUi(); seek(0, true);
+}
+
+async function reanalyzeUploadedMidi() {
+  if (!uploadId) return;
+  const revision = ++editRevision;
+  const requestedUpload = uploadId;
+  const r = await fetch('/api/analyze-midi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uploadId, mutedIds: [...mutedSet], handOverrides: Object.fromEntries(handOverrides) }),
+  });
+  const data = await r.json();
+  if (revision !== editRevision || requestedUpload !== uploadId) return;
+  if (!r.ok) throw Error(data.error || st('errReanalyze'));
+  analysis = data;
+  updateRestrikes();
+  audioDirty = true;
+  updateKPIs(); renderIssueList(); updateSelectedBar(); drawRoll();
+}
+
+// the saved MIDI holds only In-Out, moved so In is 0:00 (the build does the same on the server from start/end)
+function trimmedSong() {
+  if (!hasTrim()) return { notes: analysis.notes, pedals: analysis.pedals || [] };
+  const lo = trimLo(), hi = trimHi();
+  const cl = t => Math.min(hi, Math.max(lo, t)) - lo;
+  const notes = analysis.notes.filter(n => !outsideTrim(n))
+    .map(n => ({ ...n, on: cl(n.on), off: cl(n.off), ...(n.sourceOff != null ? { sourceOff: cl(n.sourceOff) } : {}) }));
+  const pedals = (analysis.pedals || []).filter(p => (Array.isArray(p) ? p[0] : p.t) <= hi)
+    .map(p => (Array.isArray(p) ? [Math.max(0, p[0] - lo), ...p.slice(1)] : { ...p, t: Math.max(0, p.t - lo) }));
+  return { notes, pedals };
+}
+async function exportCleanedMidi() {
+  if (!analysis) return;
+  const song = trimmedSong();
+  const r = await fetch('/api/export-midi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      notes: song.notes,
+      pedals: song.pedals,
+      mutedIds: [...mutedSet],
+      handOverrides: Object.fromEntries(handOverrides),
+      filename: `${analysis.name || 'piano'}-cleaned.mid`,
+    }),
+  });
+  if (!r.ok) { const e = await r.json().catch(() => ({})); showNotice(e.error || st('errSaveMidi')); return; }
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = `${analysis.name || 'piano'}-cleaned.mid`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
+function formatBakeSec(sec) {
+  if (sec == null || !Number.isFinite(Number(sec))) return '';
+  const total = Math.max(0, Math.round(Number(sec)));
+  const m = Math.floor(total / 60), s = total % 60;
+  return m > 0 ? (s > 0 ? st('minSecUnit', { m, s }) : st('minUnit', { m })) : st('secUnit', { s });
+}
+if ($('bake-collapse')) $('bake-collapse').onclick = () => $('bake-banner').classList.toggle('collapsed');
+
+async function startRebake(windowOnly, range = null, titleOverride = '') {
+  if (!analysis) return;
+  let startT = range ? range.start : Math.max(0, playhead - 5.0);
+  let endT = range ? range.end : Math.min(analysis.duration || (playhead + 5.0), playhead + 5.0);
+  if (windowOnly) {   // a trial part stays inside the kept part
+    startT = Math.max(startT, trimLo()); endT = Math.min(endT, trimHi());
+    if (endT - startT < 1) { startT = trimLo(); endT = Math.min(trimHi(), startT + 10); }
+  } else if (hasTrim()) { startT = trimLo(); endT = trimHi(); }   // the server cuts In-Out and starts the song there
+  const ranged = windowOnly || hasTrim();
+  const rawTitle = (titleOverride || analysis.name || 'studio-edit').replace(/\.midi?$/i, '').trim();
+  const label = rawTitle || 'studio-edit';
+  const payload = {
+    notes: analysis.notes,
+    pedals: analysis.pedals || [],
+    mutedIds: [...mutedSet],
+    handOverrides: Object.fromEntries(handOverrides),
+    name: label || 'studio-edit',
+    label,
+    isTrial: !!windowOnly,
+    rangeLabel: ranged ? `${clock(startT)}–${clock(endT)}` : '',
+  };
+  if (ranged) {
+    payload.start = startT;
+    payload.end = endT;
+  }
+  const r = await fetch('/api/rebake', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  const d = await r.json();
+  if (!r.ok) { showNotice(d.error || st('errRebake')); return; }
+  if (window.parent && window.parent !== window && typeof window.parent.keytyrOnJobQueued === 'function') {
+    $('bake-banner').classList.remove('visible');
+    window.parent.keytyrOnJobQueued(d);
+    return;
+  }
+  const ban = $('bake-banner'), txt = $('bake-text'), btn = $('bake-load'), bar = $('bake-meter').firstElementChild;
+  const det = $('bake-detail'), etaEl = $('bake-eta');
+  ban.classList.add('visible'); ban.classList.remove('failed', 'collapsed'); btn.hidden = true; bar.style.width = '2%';
+  txt.textContent = st(windowOnly ? 'rebakeWinText' : ranged ? 'rebakeTrimText' : 'rebakeFullText');
+  if (det) det.textContent = '';
+  if (etaEl) etaEl.textContent = '';
+  const poll = setInterval(async () => {
+    const sr = await fetch(d.statusUrl).then(x => x.json()).catch(() => null);
+    if (!sr) return;
+    const isErr = sr.status === 'error' || !!sr.error;
+    const isDone = sr.status === 'done' || (sr.done && !isErr && sr.fixture);
+    if (isErr) {
+      ban.classList.add('failed');
+      txt.textContent = st('rebakeFailed', { err: sr.error || 'error' });
+      if (det) det.textContent = '';
+      if (etaEl) etaEl.textContent = '';
+    } else if (isDone) {
+      txt.textContent = st('rebakeDone');
+      bar.style.width = '100%';
+      if (det) det.textContent = '';
+      if (etaEl) etaEl.textContent = sr.elapsedSec != null ? st('rebakeDoneIn', { t: formatBakeSec(sr.elapsedSec) }) : '';
+      btn.hidden = false;
+      window.parent?.keytyrBuilt?.(sr.fixture);
+      btn.onclick = async () => {
+        ban.classList.remove('visible');
+        await refreshFixtures(sr.fixture);
+        await loadMotionFixture(sr.fixture);
+      };
+    } else {
+      const idx = sr.stepIndex ? `${sr.stepIndex}/${sr.stepTotal || 3} ` : '';
+      txt.textContent = `${idx}${sr.stepTitle || sr.stage || ''} · ${sr.pct ?? 0}%`;
+      bar.style.width = `${Math.max(2, sr.pct ?? 2)}%`;
+      if (det) det.textContent = sr.subDetail || '';
+      if (etaEl) etaEl.textContent = sr.etaSec != null ? st('etaLeft', { t: formatBakeSec(sr.etaSec) }) : st('etaCalc');
+    }
+    if (isDone || isErr || sr.status === 'cancelled' || sr.done) clearInterval(poll);
+  }, 1500);
+}
+
+// --- Controls & Events ---
+async function togglePlay() {
+  playing = !playing;
+  $('play').textContent = st(playing ? 'pause' : 'play');
+  if (playing) {
+    if (analysis && (playhead >= trimHi() - 0.01 || playhead < trimLo())) seek(trimLo(), true);   // play the kept part
+    try { await startAudio(); } catch (e) { console.warn(e); }
+    lastFrameMs = performance.now();
+  } else stopAudio();
+}
+
+$('play').onclick = togglePlay;
+$('speed').onchange = () => { if (playing) { stopAudio(); startAudio().catch(() => {}); } };
+$('sound-on').onchange = () => { if (playing) { if ($('sound-on').checked) startAudio().catch(() => {}); else stopAudio(); } };
+$('loop-btn').onclick = () => {
+  if (loopCenter === null) {
+    loopCenter = playhead;
+    $('loop-btn').classList.add('active');
+    seek(Math.max(0, loopCenter - 1.5), true);
+  } else {
+    loopCenter = null;
+    $('loop-btn').classList.remove('active');
+  }
+  drawRoll();
+};
+$('cam-top').onclick = () => v3dViewer?.view(0, .015, -.05, .88, 0, 1.32);
+$('cam-side').onclick = () => v3dViewer?.view(0, .02, -.04, .55, 1.2, .22);
+$('cam-close').onclick = () => {
+  const w = v3dViewer?.boneWorld('Piano_R_Wrist') || [0, .02, -.04];
+  v3dViewer?.view(w[0] - .02, .01, w[2] - .07, .3, .5, .45);
+};
+$('cam-concert').onclick = () => v3dViewer?.view(0, 0, -.22, 2.15, 0, 1.48, 22);
+
+// zoom in px per second; the slider moves on a log scale so both a few seconds and a whole song fit on it
+const ZOOM_MIN = 1, ZOOM_MAX = 400;
+function setZoom(px, anchorX = null) {   // anchorX: roll x (right of the keys) that keeps its time
+  const w = Math.max(200, rollCv.clientWidth - KEY_W);
+  const ph = (playhead - scrollT) * pxPerSec;
+  const ax = anchorX ?? (ph >= 0 && ph <= w ? ph : w / 2);
+  const tAt = scrollT + ax / pxPerSec;
+  pxPerSec = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, px));
+  scrollT = tAt - ax / pxPerSec;
+  $('zoom').value = (Math.log(pxPerSec / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN)) * 100;
+  drawRoll();
+}
+$('zoom').oninput = () => setZoom(ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** (+$('zoom').value / 100));
+$('zoom-fit').onclick = () => { if (analysis) { setZoom((Math.max(200, rollCv.clientWidth - KEY_W) - 6) / songEnd(), 0); scrollT = 0; drawRoll(); } };
+$('trim-in').onclick = () => setTrimPoint('in', playhead);
+$('trim-out').onclick = () => setTrimPoint('out', playhead);
+$('trim-clear').onclick = () => { if (hasTrim()) applyMutate(() => { trimIn = trimOut = null; }); };
+$('time-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const t = parseClock(e.target.value);
+    if (t != null && analysis) seek(t, true);
+    e.target.blur();
+  } else if (e.key === 'Escape') e.target.blur();
+});
+$('time-input').addEventListener('focus', e => e.target.select());
+$('time-input').addEventListener('blur', showTime);
+$('fixture').onchange = () => loadMotionFixture($('fixture').value).catch(e => showNotice(e.message));
+$('midi-file').onchange = e => { if (e.target.files?.[0]) uploadMidiFile(e.target.files[0]).catch(err => showNotice(err.message)); };
+$('export-midi').onclick = exportCleanedMidi;
+$('rebake-win').onclick = () => { $('rebake-menu').open = false; startRebake(true); };
+$('rebake-full').onclick = () => { $('rebake-menu').open = false; startRebake(false); };
+// one menu open at a time; a click outside closes it
+addEventListener('click', e => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target)) m.open = false; }));
+$('reanalyze-btn').onclick = () => reanalyzeUploadedMidi().catch(e => showNotice(e.message));
+
+$('act-cut').onclick = () => {   // all cut already -> bring them all back, else cut them all
+  const sel = selectedNotes();
+  if (!sel.length) return;
+  const restore = sel.every(isMuted);
+  applyMutate(() => sel.forEach(n => (restore ? mutedSet.delete(n.id) : mutedSet.add(n.id))));
+};
+$('act-hand').onclick = () => {   // one note flips; several all go to the hand most of them are not in (the button says which)
+  const sel = selectedNotes();
+  if (!sel.length) return;
+  const to = sel.filter(n => effectiveHand(n) === 'L').length * 2 > sel.length ? 'R' : 'L';
+  applyMutate(() => sel.forEach(n => handOverrides.set(n.id, to)));
+};
+$('act-play-slow').onclick = () => {
+  const n = selectedNotes()[0];
+  if (!n) return;
+  $('speed').value = '0.25';
+  seek(Math.max(0, n.on - 0.4), true);
+  if (!playing) togglePlay();
+};
+$('auto-optimize').onclick = async () => {
+  const opt = analysis?.optimizationPlan;
+  if (!opt) return;
+  const sw = opt.recommendedSwaps || {};
+  const ct = opt.recommendedCuts || [];
+  const pendingSw = Object.entries(sw).filter(([id, h]) => !mutedSet.has(id) && handOverrides.get(id) !== h);
+  const pendingCt = ct.filter(id => !mutedSet.has(id));
+  if (!pendingSw.length && !pendingCt.length) return;
+  applyMutate(() => {
+    for (const [id, h] of pendingSw) handOverrides.set(id, h);
+    for (const id of pendingCt) mutedSet.add(id);
+  });
+  if ($('opt-status')) {
+    $('opt-status').hidden = false;
+    const done = [pendingSw.length && st('autoFixMoved', { n: pendingSw.length }), pendingCt.length && st('autoFixCut', { n: pendingCt.length })].filter(Boolean).join(st('andJoin'));
+    $('opt-status').textContent = st('optDone', { done });
+  }
+  if (uploadId) {
+    try { await reanalyzeUploadedMidi(); } catch (e) { console.warn(e); }
+  }
+};
+$('cut-all-red').onclick = () => {
+  if (!analysis) return;
+  const targets = new Set();
+  for (const iss of analysis.issues) {
+    if (iss.severity !== 'red') continue;
+    (iss.autoCutNoteIds?.length ? iss.autoCutNoteIds : []).forEach(id => targets.add(id));
+  }
+  if (!targets.size) return;
+  applyMutate(() => targets.forEach(id => mutedSet.add(id)));
+};
+$('undo-btn').onclick = undoEdit;
+$('reset-btn').onclick = () => {
+  if ($('opt-status')) { $('opt-status').hidden = true; $('opt-status').textContent = ''; }
+  applyMutate(() => { mutedSet.clear(); handOverrides.clear(); analysis = originalAnalysis; });
+};
+
+// Drag & Drop .mid/.midi upload onto #app
+const appEl = $('app');
+appEl.addEventListener('dragover', e => {
+  e.preventDefault();
+  appEl.classList.add('dragover');
+});
+appEl.addEventListener('dragleave', e => {
+  if (e.target === appEl || !appEl.contains(e.relatedTarget)) appEl.classList.remove('dragover');
+});
+appEl.addEventListener('drop', e => {
+  e.preventDefault();
+  appEl.classList.remove('dragover');
+  const f = [...(e.dataTransfer?.files || [])].find(x => /\.(mid|midi)$/i.test(x.name));
+  if (f) uploadMidiFile(f).catch(err => showNotice(err.message));
+});
+
+document.querySelectorAll('#filter-row button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('#filter-row button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    filterMode = btn.dataset.filter;
+    renderIssueList();
+  };
+});
+
+// Canvas pointer & wheel interactions
+const rollCv = $('roll-canvas');
+const HANDLE_PX = 7;
+const nearHandle = (x, xIn, xOut) => {   // 'in' / 'out' when x is on a gold handle, the closer one if both are near
+  const a = Math.abs(x - xIn), b = Math.abs(x - xOut);
+  return Math.min(a, b) > HANDLE_PX ? null : a < b || (a === b && x < xIn) ? 'in' : 'out';
+};
+const rollXY = e => { const r = rollCv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const rollTimeAt = x => scrollT + (x - KEY_W) / pxPerSec;
+const rulerHandle = x => nearHandle(x, KEY_W + (trimLo() - scrollT) * pxPerSec, KEY_W + (trimHi() - scrollT) * pxPerSec);
+rollCv.addEventListener('pointerdown', e => {
+  if (!analysis || e.button !== 0) return;
+  const [x, y] = rollXY(e);
+  if (x < KEY_W) return;
+  rollCv.setPointerCapture(e.pointerId);
+  if (y <= RULER_H) {   // ruler: drag a gold handle, or scrub the playhead
+    const h = rulerHandle(x);
+    rollDrag = h ? { mode: h, snap: snapshot() } : { mode: 'seek' };
+    if (!h) seek(rollTimeAt(x));
+    return;
+  }
+  const t = rollTimeAt(x), p = yToPitch(y);
+  const hit = analysis.notes.find(n => n.pitch === p && t >= n.on - 0.02 && t <= n.off + 0.02);
+  if (hit) {
+    if (e.shiftKey) { if (!selIds.delete(hit.id)) selIds.add(hit.id); }
+    else select([hit.id]);
+    seek(hit.on);
+    updateSelectedBar();
+    return;
+  }
+  // empty space: a drag draws a selection box (corners kept in time and content pixels, so they hold if the view scrolls)
+  const c = y - RULER_H + scrollY;
+  rollDrag = { mode: 'box', t0: t, c0: c, t1: t, c1: c, x0: x, y0: y, moved: false, add: e.shiftKey };
+});
+rollCv.addEventListener('pointermove', e => {
+  const [x, y] = rollXY(e);
+  if (!rollDrag) {
+    rollCv.style.cursor = analysis && y <= RULER_H && x >= KEY_W ? (rulerHandle(x) ? 'ew-resize' : 'pointer') : '';
+    return;
+  }
+  if (rollDrag.mode === 'seek') seek(rollTimeAt(x));
+  else if (rollDrag.mode === 'box') {
+    rollDrag.t1 = rollTimeAt(x); rollDrag.c1 = y - RULER_H + scrollY;
+    rollDrag.moved ||= Math.abs(x - rollDrag.x0) > 4 || Math.abs(y - rollDrag.y0) > 4;
+    drawRoll();
+  } else dragTrimTo(rollDrag.mode, rollTimeAt(x));
+});
+function endRollDrag() {
+  const d = rollDrag;
+  rollDrag = null;
+  if (!d) return;
+  if (d.mode === 'in' || d.mode === 'out') finishTrimDrag(d.snap);
+  else if (d.mode === 'box' && !d.moved) seek(d.t0);   // a plain click on empty space moves the playhead, as before
+  else if (d.mode === 'box') {
+    const tA = Math.min(d.t0, d.t1), tB = Math.max(d.t0, d.t1), cA = Math.min(d.c0, d.c1), cB = Math.max(d.c0, d.c1);
+    const ids = analysis.notes
+      .filter(n => n.on < tB && n.off > tA && (MAX_P - n.pitch) * rowH < cB && (MAX_P - n.pitch + 1) * rowH > cA)
+      .map(n => n.id);
+    select(d.add ? [...selIds, ...ids] : ids);
+    updateSelectedBar(); drawRoll();
+  }
+}
+rollCv.addEventListener('pointerup', endRollDrag);
+rollCv.addEventListener('pointercancel', endRollDrag);
+
+// plain wheel = time (piano-roll convention), Shift+wheel = pitch, Ctrl+wheel or a trackpad pinch = zoom at the pointer
+function onWheel(e) {
+  e.preventDefault();
+  if (!analysis) return;
+  const k = e.deltaMode === 1 ? 16 : 1;   // line steps -> pixels
+  const dx = e.deltaX * k, dy = e.deltaY * k;
+  if (e.ctrlKey || e.metaKey) {
+    setZoom(pxPerSec * Math.exp(-dy * 0.002), Math.max(0, e.clientX - rollCv.getBoundingClientRect().left - KEY_W));
+    return;
+  }
+  if (e.shiftKey) {   // Chrome on Windows turns Shift+wheel into a sideways scroll, so take whichever axis moved
+    const viewH = Math.max(100, rollCv.clientHeight - RULER_H);
+    scrollY = Math.max(0, Math.min(Math.max(0, NUM_KEYS * rowH - viewH), scrollY + (dy || dx) * 0.45));
+  } else scrollT += (Math.abs(dx) > Math.abs(dy) ? dx : dy) / pxPerSec;
+  drawRoll();
+}
+rollCv.addEventListener('wheel', onWheel, { passive: false });
+
+// overview strip: drag a gold handle to trim, drag the white box to scroll, click or drag elsewhere to jump there
+const ovCv = $('overview-canvas');
+let ovDrag = null;
+function ovHitAt(x) {
+  const W = ovCv.clientWidth;
+  const h = nearHandle(x, ovX(trimLo(), W), ovX(trimHi(), W));
+  if (h) return h;
+  const v0 = ovX(scrollT, W), v1 = Math.max(v0 + 4, ovX(scrollT + viewSec(), W));
+  return x >= v0 && x <= v1 ? 'box' : 'jump';
+}
+ovCv.addEventListener('pointerdown', e => {
+  if (!analysis || e.button !== 0) return;
+  const x = e.clientX - ovCv.getBoundingClientRect().left, W = ovCv.clientWidth;
+  if (x < KEY_W - HANDLE_PX) return;   // the label gutter
+  ovCv.setPointerCapture(e.pointerId);
+  const hit = ovHitAt(x);
+  if (hit === 'in' || hit === 'out') ovDrag = { mode: hit, snap: snapshot() };
+  else if (hit === 'box') ovDrag = { mode: 'box', grab: ovT(x, W) - scrollT, x0: x, moved: false };
+  else { ovDrag = { mode: 'jump' }; seek(ovT(x, W), true); }
+});
+ovCv.addEventListener('pointermove', e => {
+  const x = e.clientX - ovCv.getBoundingClientRect().left, W = ovCv.clientWidth;
+  if (!ovDrag) {
+    if (analysis) ovCv.style.cursor = x < KEY_W - HANDLE_PX ? 'default' : { in: 'ew-resize', out: 'ew-resize', box: 'grab', jump: 'pointer' }[ovHitAt(x)];
+    return;
+  }
+  if (ovDrag.mode === 'box') {
+    ovDrag.moved ||= Math.abs(x - ovDrag.x0) > 3;
+    if (ovDrag.moved) { scrollT = ovT(x, W) - ovDrag.grab; drawRoll(); }
+  } else if (ovDrag.mode === 'jump') seek(ovT(x, W), true);
+  else dragTrimTo(ovDrag.mode, ovT(x, W));
+});
+function endOvDrag(e) {
+  const d = ovDrag;
+  ovDrag = null;
+  if (d?.snap) finishTrimDrag(d.snap);
+  // a click inside the box (it covers the whole strip when zoomed out) still jumps there
+  else if (d?.mode === 'box' && !d.moved && e.type === 'pointerup') seek(ovT(d.x0, ovCv.clientWidth));
+}
+ovCv.addEventListener('pointerup', endOvDrag);
+ovCv.addEventListener('pointercancel', endOvDrag);
+ovCv.addEventListener('wheel', onWheel, { passive: false });
+
+// e.code, not e.key: the letters must work with the Thai keyboard layout too
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+  const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  else if ((e.code === 'KeyX' || e.key === 'Delete') && selIds.size) $('act-cut').click();
+  else if (e.code === 'KeyH' && selIds.size) $('act-hand').click();
+  else if (e.code === 'KeyZ' && undoStack.length > 0) undoEdit();
+  else if (!analysis) return;
+  else if (e.code === 'KeyI' && plain) setTrimPoint('in', playhead);
+  else if (e.code === 'KeyO' && plain) setTrimPoint('out', playhead);
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    seek(playhead + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 5), true);
+  } else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); seek(e.key === 'Home' ? trimLo() : trimHi(), true); }
+  else if (e.key === 'Escape' && selIds.size) { select([]); updateSelectedBar(); drawRoll(); }
+});
+addEventListener('resize', () => { drawRoll(); draw2DPiano(); });
+
+function loop(now) {
+  const dt = Math.min(0.1, (now - lastFrameMs) / 1000);
+  lastFrameMs = now;
+  if (playing && analysis) {
+    let nextT = transport?.running && !audioDirty ? transport.time : playhead + dt * +$('speed').value;
+    if (loopCenter !== null && nextT > loopCenter + 1.5) {
+      nextT = Math.max(0, loopCenter - 1.5);
+      if (transport?.running) transport.seek(nextT);
+    } else if (nextT >= trimHi()) {   // the song ends at Out
+      nextT = trimHi();
+      playing = false; stopAudio(); $('play').textContent = st('play');
+    } else if (nextT < trimLo()) {   // a click before In while playing: carry on from In
+      nextT = trimLo();
+      if (transport?.running) transport.seek(nextT);
+    }
+    playhead = nextT;
+    showTime();
+    if (v3dViewer) v3dViewer.seek(playhead);
+    draw2DPiano();
+    if ($('follow').checked) {
+      const viewT = (rollCv.clientWidth - KEY_W) / pxPerSec;
+      if (playhead > scrollT + viewT * 0.85 || playhead < scrollT) scrollT = Math.max(0, playhead - viewT * 0.2);
+    }
+    drawRoll();
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+async function refreshFixtures(preferred = null) {
+  const data = await fetch('/api/fixtures').then(r => r.json());
+  fixtures = data.fixtures || [];
+  const sel = $('fixture'); sel.innerHTML = '';
+  for (const f of fixtures) {
+    const opt = new Option(`${f.name} (${f.sizeMB} MB)`, f.name);
+    sel.add(opt);
+  }
+  const want = preferred || params.get('fixture');
+  if (want && fixtures.some(f => f.name === want)) sel.value = want;
+  else {
+    const def = fixtures.find(f => f.name === 'boyd-marisa-full-v4-v8-natural-weighted')
+      || fixtures.find(f => f.name === 'boyd-marisa-full-v3-v8-natural-weighted')
+      || fixtures.find(f => f.name === 'boyd-marisa-full-v2-v8-natural-weighted')
+      || fixtures[0];
+    if (def) sel.value = def.name;
+  }
+}
+
+function applyStudioLang(lang = 'th', rerenderDynamic = true) {
+  studioLang = lang === 'en' ? 'en' : 'th';
+  document.documentElement.lang = studioLang;
+  document.title = st('pageTitle');
+  $('app').dataset.drop = st('dropHint');
+  for (const el of document.querySelectorAll('[data-st]')) el.textContent = st(el.dataset.st);
+  for (const el of document.querySelectorAll('[data-st-title]')) el.title = st(el.dataset.stTitle);
+  for (const el of document.querySelectorAll('[data-st-aria]')) el.setAttribute('aria-label', st(el.dataset.stAria));
+  $('play').textContent = st(playing ? 'pause' : 'play');
+  updateTrimUi();
+  if (rerenderDynamic) {
+    if (analysis) {
+      updateKPIs();
+      renderIssueList();
+      updateSelectedBar();
+      drawRoll();
+    } else {
+      updateSelectedBar();
+      const empty = $('issue-list').querySelector('.empty');
+      if (empty) empty.textContent = st('loadingSong');
+    }
+  }
+}
+window.studioSetLang = next => applyStudioLang(next, true);
+applyStudioLang(studioLang, false);
+
+await refreshFixtures();
+if (params.has('upload')) {
+  const r = await fetch('/api/analyze-midi', { method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({uploadId:params.get('upload')}) });
+  const data = await r.json();
+  if (r.ok) applyUploadedMidi(data);
+  else $('issue-list').textContent = data.error || st('errOpenMidi');
+} else if ($('fixture').value) await loadMotionFixture($('fixture').value);
+if (startT > 0) seek(startT, true);
+if (pendingRebake) buildWholeSong(pendingAutoFix, pendingRange, pendingLabel);
+window.frameElement?.dispatchEvent(new Event('studio-ready'));
+</script>
+</body>
+</html>

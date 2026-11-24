@@ -1,0 +1,7 @@
+Salamander Grand Piano v3, by Alexander Holm.
+Source: https://github.com/sfzinstruments/SalamanderGrandPiano
+Pinned source commit: 3382bf9496bba2486f5ab0de55a264d1dfc38404
+License: Creative Commons Attribution 3.0 Unported.
+https://creativecommons.org/licenses/by/3.0/
+This preview selects layers 4, 9 and 14 plus pedal noises; it uses a custom sample player.
+No claim of endorsement by the original author. Original audio samples are unmodified.

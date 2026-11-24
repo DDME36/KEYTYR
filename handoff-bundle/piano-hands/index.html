@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piano Hands</title>
+<style>
+body{font:14px system-ui;margin:0;background:#101216;color:#e8e8e8}
+#bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px}
+button,select{padding:8px 16px;border-radius:6px;border:1px solid #444;background:#222730;color:inherit;cursor:pointer}
+canvas{display:block;margin:0 auto;max-width:100%}
+#msg{color:#c8d0d6}
+input[type=range]{width:120px;vertical-align:middle}
+</style>
+<div id="bar">
+  <button id="play">▶ เล่น</button><button id="restart">⏮ เริ่มใหม่</button>
+  <label>ไฟล์ MIDI <input id="file" type="file" accept=".mid,.midi"></label>
+  <label>ความเร็ว <input id="speed" type="range" min="0.25" max="1.5" step="0.05" value="1"></label>
+  <label><input id="nums" type="checkbox" checked> เลขนิ้ว</label>
+  <span id="msg"></span>
+</div>
+<canvas id="c" width="1100" height="700"></canvas>
+<script src="../finger-sim/solver.js"></script>
+<script src="midi.js"></script>
+<script src="fingering.js"></script>
+<script src="hands.js"></script>
+<script>
+const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d'), W = 1100;
+const X0 = 20, WW = (W - 40) / 52, KB_TOP = 420, KB_W = 100, KB_B = 66;       // keyboard layout (px)
+const TIP_Y = 500, WRIST_Y = 622, SPEED_PX = 180;
+const { isWhite, keyU, KXU } = Hands, keyX = p => X0 + keyU(p) * WW;   // px position of a key
+const LEN = [[34, 26, 20], [42, 26, 18], [46, 28, 20], [42, 27, 19], [34, 22, 17]], PALM = 70, rad = Math.PI / 180;
+const COLORS = { R: '#ff9f43', L: '#54a0ff' };
+
+// ---------- hands (logic is shared in hands.js; this only draws) ----------
+class Hand extends Hands.Hand {
+  draw(show) {
+    if (!this.pose) return;
+    const c = this.left ? COLORS.L : COLORS.R, wxp = X0 + this.wx * WW, kx = f => wxp + this.s * KXU[f] * WW, kY = WRIST_Y - PALM;
+    g.fillStyle = c + '55'; g.beginPath();
+    g.moveTo(wxp - this.s * 40, WRIST_Y + 40); g.lineTo(wxp + this.s * 40, WRIST_Y + 40);
+    g.lineTo(kx(4) + this.s * 10, kY); g.lineTo(kx(0) - this.s * 12, kY); g.closePath(); g.fill();
+    this.pose.forEach((p, f) => {
+      let x = kx(f), y = kY, a = 0; g.strokeStyle = c; g.lineCap = 'round'; g.lineWidth = 15 - f * .6;
+      g.beginPath(); g.moveTo(x, y);
+      [p.mcp, p.pip, p.dip].forEach((fl, j) => { a += fl; const len = LEN[f][j] * Math.cos(Math.min(a, 89) * rad), sd = this.s * p.side * rad; x += Math.sin(sd) * len; y -= Math.cos(sd) * len; g.lineTo(x, y); });
+      g.stroke();
+      if (show && this.act[f] !== null) { g.font = 'bold 14px system-ui'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#fff'; g.strokeText(f + 1, x, y - 12); g.fillStyle = '#000'; g.fillText(f + 1, x, y - 12); }
+    });
+  }
+}
+
+// ---------- song state ----------
+let notes = [], hands = [], songNow = 0, playing = false, ctxA = null, sched = 0, lastT = performance.now();
+function load(list) {
+  notes = list.filter(n => n.pitch >= 21 && n.pitch <= 108).sort((a, b) => a.t - b.t); const sp = Fingering.splitHands(notes);
+  hands = [new Hand(true, sp.left), new Hand(false, sp.right)]; songNow = 0; sched = 0;
+  const secs = notes.length ? notes[notes.length - 1].t.toFixed(0) : 0; $('msg').textContent = `${notes.length} โน้ต · ~${secs}s`;
+}
+function tone(p, vel, dur, when) {
+  const o = ctxA.createOscillator(), gn = ctxA.createGain(), t = ctxA.currentTime + when, d = Math.min(2.5, dur + .4);
+  o.type = 'triangle'; o.frequency.value = 440 * 2 ** ((p - 69) / 12);
+  gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(.22 * vel, t + .008); gn.gain.exponentialRampToValueAtTime(.0005, t + d);
+  o.connect(gn).connect(ctxA.destination); o.start(t); o.stop(t + d + .05);
+}
+function active(p) { return notes.some(n => n.pitch === p && n.t <= songNow && songNow < n.t + Math.max(n.dur, .1)); }
+
+function render() {
+  g.clearRect(0, 0, W, 700); g.fillStyle = '#14171c'; g.fillRect(0, 0, W, KB_TOP);
+  const handOf = new Map(); hands.forEach(h => h.on.forEach(o => o.notes.forEach(n => handOf.set(n, h.left ? COLORS.L : COLORS.R))));
+  hands.forEach(h => h.on.forEach(o => o.notes.forEach(n => {
+    const y1 = KB_TOP - (n.t - songNow) * SPEED_PX, y0 = y1 - Math.max(n.dur, .1) * SPEED_PX; if (y1 < 0 || y0 > KB_TOP) return;
+    const w = isWhite(n.pitch) ? WW - 3 : WW * .6; g.fillStyle = h.left ? COLORS.L : COLORS.R; g.globalAlpha = .85;
+    g.fillRect(keyX(n.pitch) - w / 2, Math.max(0, y0), w, Math.min(KB_TOP, y1) - Math.max(0, y0)); g.globalAlpha = 1;
+  })));
+  const hit = new Map(); hands.forEach(h => h.on.forEach(o => o.notes.forEach(n => { if (n.t <= songNow && songNow < n.t + Math.max(n.dur, .1)) hit.set(n.pitch, h.left ? COLORS.L : COLORS.R); })));
+  for (let p = 21; p <= 108; p++) if (isWhite(p)) { g.fillStyle = hit.get(p) || '#f2f2f2'; g.fillRect(keyX(p) - WW / 2 + 1, KB_TOP, WW - 2, KB_W + 10); }
+  for (let p = 21; p <= 108; p++) if (!isWhite(p)) { g.fillStyle = hit.get(p) || '#15171b'; g.fillRect(keyX(p) - WW * .3, KB_TOP, WW * .6, KB_B); }
+  g.fillStyle = '#101216'; g.fillRect(0, KB_TOP + KB_W + 10, W, 700);
+  hands.forEach(h => h.draw($('nums').checked));
+}
+function frame(now) {
+  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now; const sp = +$('speed').value;
+  if (playing) {
+    songNow += dt * sp;
+    while (ctxA && sched < notes.length && notes[sched].t <= songNow + .12) { const n = notes[sched++]; tone(n.pitch, n.vel, n.dur / sp, Math.max(0, (n.t - songNow) / sp)); }
+    if (notes.length && songNow > notes[notes.length - 1].t + 2.5) { playing = false; $('play').textContent = '▶ เล่น'; }
+  }
+  hands.forEach(h => h.update(songNow, dt)); render(); requestAnimationFrame(frame);
+}
+$('play').onclick = () => { ctxA = ctxA || new AudioContext(); playing = !playing; $('play').textContent = playing ? '⏸ หยุด' : '▶ เล่น'; };
+$('restart').onclick = () => { songNow = 0; sched = 0; };
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { load(Midi.parseMidi(new Uint8Array(await f.arrayBuffer()))); } catch (err) { $('msg').textContent = 'เปิดไฟล์ไม่ได้: ' + err.message; }
+};
+load(Hands.demoSong());
+const q = new URLSearchParams(location.search); if (q.has('t')) { songNow = +q.get('t'); hands.forEach(h => { h.wx = null; for (let i = 0; i < 40; i++) h.update(songNow, 1 / 60); }); }
+requestAnimationFrame(frame);
+</script>
+</html>

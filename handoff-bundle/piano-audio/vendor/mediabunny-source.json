@@ -1,0 +1,32 @@
+{
+  "name": "mediabunny",
+  "version": "1.65.2",
+  "license": "MPL-2.0",
+  "repository": {
+    "url": "git+https://github.com/Vanilagy/mediabunny.git",
+    "type": "git"
+  },
+  "dist": {
+    "shasum": "ef1db034a70f11702dba2fbe65e8342d268dfd38",
+    "tarball": "https://registry.npmjs.org/mediabunny/-/mediabunny-1.65.2.tgz",
+    "fileCount": 293,
+    "integrity": "sha512-goZpibvo/5hkc/56WVNm93Ini+o7K4y8aXA20c/BN1B+m3L5aHQa8MTvO+S1APg/YI8kMILtrX6QCqUtxLW7bA==",
+    "signatures": [
+      {
+        "sig": "MEYCIQCx02m8JFcKdsiYvG19eCIb68AI4iErJIF0BxzDW1J1JQIhAOnJme2VkPFr532tgfs5szeAhn6h5onK78yhfmPfEvEF",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEUCIQCOTiBtMC2sXF3h0EIn70BiRedRsFyho5zB/3QGdwY1DwIgT6YoJX+1LBehcJ1hOAvksZcmUKk5WjvKEtIT2pLN2No=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/mediabunny@1.65.2",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 11355831
+  }
+}

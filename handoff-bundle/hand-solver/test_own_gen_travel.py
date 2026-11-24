@@ -1,0 +1,317 @@
+"""Self-check for own_gen's planned travel helpers (pedal state, pianist travel time) and the hand-split crowding rule."""
+import fingering
+import own_gen as og
+
+
+def test_pedal_and_travel():
+    d = og.pedal_down_fn([[0.0, 64, 127], [1.0, 64, 0], [1.2, 64, 127]])
+    assert d(0.1, 0.9) and not d(0.5, 1.1) and not d(1.05, 1.1) and d(1.3, 2.0)
+    assert not og.pedal_down_fn([])(0, 1)
+    separate = og.pedal_down_fn([[0, 64, 100, 2], [0.1, 64, 80, 5], [0.2, 64, 0, 2]])
+    assert separate(0.12, 0.3, 5) and not separate(0.12, 0.3, 2)
+    assert not separate(0.12, 0.3, 0)
+    assert abs(og.pianist_travel_s(0.089) - 0.611) < 0.01          # FurElise median: 89 mm in 0.61 s
+
+
+def test_split_keeps_hands_apart():
+    # a single-track passage where the left hand would play a note two keys under the right hand's chord (Fur Elise 112)
+    ns = [dict(id='a', pitch=62, on=0.0, off=0.3), dict(id='b', pitch=66, on=0.3, off=0.65),
+          dict(id='c', pitch=71, on=0.62, off=0.9), dict(id='d', pitch=65, on=0.66, off=0.9), dict(id='e', pitch=68, on=0.66, off=1.2),
+          dict(id='lo', pitch=45, on=0.0, off=1.2)]
+    for n in ns:
+        n.update(velocity=0.6, channel=0)
+    a = fingering.plan_fingering(ns)['assignments']
+    sim = [a[k]['hand'] for k in ('d', 'e')]
+    assert sim[0] == sim[1], a                                      # F4 goes with G#4 in one hand, not beside it in the other
+
+
+def test_wide_chord_is_rolled():
+    # a right-hand 10th (59-66-74, 15 semitones) struck as a block is rolled from the bottom; an octave stays a block
+    mk = lambda ps, t: [dict(pitch=p, start=t, end=t + 1.0, velocity=80, lockedHand='R') for p in ps]
+    notes, _, _ = og.finger_notes(mk([59, 66, 74], 0.0) + mk([60, 67, 72], 2.0))
+    on = {(n['pitch'], round(n['start'], 3)) for n in notes}
+    snd = {(n['pitch'], round(n['soundStart'], 3)) for n in notes}
+    assert {(59, 0.0), (66, 0.04), (74, 0.08)} <= on, on
+    assert {(59, 0.0), (66, 0.0), (74, 0.0)} <= snd, snd
+    assert {(60, 2.0), (67, 2.0), (72, 2.0)} <= on, on
+
+
+def test_wide_chord_roll_never_reverses_next_note():
+    # Chord at 1.000 s followed closely by 67 at 1.090 s must compress roll so all chord presses precede 1.090 s
+    mk = lambda ps, t: [dict(pitch=p, start=t, end=t + 0.5, soundStart=t, soundEnd=t + 0.5, velocity=80, lockedHand='L') for p in ps]
+    advisories = []
+    notes, _, _ = og.finger_notes(mk([48, 55, 60, 64], 1.0) + mk([67], 1.09), advisories=advisories)
+    chord = sorted([n for n in notes if n['pitch'] in (48, 55, 60, 64)], key=lambda n: n['pitch'])
+    nxt = [n for n in notes if n['pitch'] == 67][0]
+    assert all(abs(n['soundStart'] - 1.0) < 1e-6 for n in chord), chord
+    assert abs(nxt['soundStart'] - 1.09) < 1e-6, nxt
+    presses = [n['press'] for n in chord]
+    assert presses == sorted(presses) and len(set(presses)) == len(presses), presses
+    assert presses[-1] < nxt['press'], (presses, nxt['press'])
+    assert any(a['code'] == 'ROLLED_CHORD_TIMING' and a['compressed'] for a in advisories), advisories
+
+
+def test_explicit_locked_hand_never_auto_moved():
+    # LH wide chord [48, 55, 64] (16 st) while RH is free MUST preserve explicit L locks and emit an advisory
+    mk_l = lambda ps, t: [dict(pitch=p, on=t, off=t + 1.0, velocity=0.7, channel=0, track=1, lockedHand='L') for p in ps]
+    raw_2tr = mk_l([48, 55, 64], 0.0) + [dict(pitch=72, on=2.0, off=3.0, velocity=0.7, channel=0, track=0, lockedHand='R')]
+    adv1 = []
+    src_notes = og.source_notes(raw_2tr, advisories=adv1)
+    assert [n['lockedHand'] for n in src_notes] == ['L', 'L', 'L', 'R'], src_notes
+    assert any(a['code'] == 'LOCKED_HAND_WIDE_CHORD' and a['hand'] == 'L' for a in adv1), adv1
+    adv2 = []
+    planned, _, _ = og.finger_notes([dict(n) for n in src_notes], advisories=adv2)
+    assert [n['hand'] for n in planned[:3]] == ['L', 'L', 'L'], planned
+    # Direct finger_notes call with lockedHand='L' only
+    direct = [dict(pitch=p, start=0.0, end=1.0, velocity=80, lockedHand='L') for p in (48, 55, 64)]
+    adv3 = []
+    planned_d, _, _ = og.finger_notes(direct, advisories=adv3)
+    assert [n['hand'] for n in planned_d] == ['L', 'L', 'L'], planned_d
+    assert any(a['code'] == 'LOCKED_HAND_WIDE_CHORD' for a in adv3), adv3
+
+
+def test_inferred_two_track_auto_shares_wide_chord():
+    # Two unnamed tracks without explicit lockedHand may still auto-share impossible chords
+    raw = [
+        dict(pitch=48, on=0.0, off=1.0, velocity=0.7, channel=0, track=1),
+        dict(pitch=55, on=0.0, off=1.0, velocity=0.7, channel=0, track=1),
+        dict(pitch=64, on=0.0, off=1.0, velocity=0.7, channel=0, track=1),
+        dict(pitch=72, on=2.0, off=3.0, velocity=0.7, channel=0, track=0),
+    ]
+    out = og.source_notes(raw)
+    by_p = {n['pitch']: n['lockedHand'] for n in out}
+    assert by_p == {48: 'L', 55: 'L', 64: 'R', 72: 'R'}, by_p
+
+
+def test_restrike_preserves_sound_end_titanic():
+    # Titanic excerpt at 3.697917s MIDI 76 overlaps a restrike at 3.813542s:
+    # physical key release must trim so the finger re-articulates, while soundEnd keeps original 4.375s.
+    from pathlib import Path
+    import midi_io
+    mid = Path(__file__).resolve().parents[2] / 'external/runs/natural-round3-check/titanic-excerpt.mid'
+    raw, _, _ = midi_io.read_midi(str(mid))
+    src_notes = og.source_notes(midi_io.trim_restrikes(raw))
+    planned, warns, _ = og.finger_notes([dict(n) for n in src_notes])
+    assert len(planned) == len(raw), (len(planned), len(raw))
+    assert not warns, warns
+    cands = [n for n in planned if n['pitch'] == 76 and abs(n['soundStart'] - 3.697917) < 0.002]
+    assert len(cands) == 1, cands
+    n = cands[0]
+    assert abs(n['soundEnd'] - 4.375) < 1e-4, n
+    assert n['release'] <= 3.79, n
+
+
+def test_chopin_0449_no_same_finger_same_frame():
+    # (a) Exact synthetic Chopin 04:49.6 RH rolled chord [69, 71, 73, 78, 83] where 78 & 83 fell 9.57 ms apart
+    # in the same 60-fps frame: both must get distinct fingers (R4 and R5) with zero warnings and exact audio times.
+    from pathlib import Path
+    import numpy as np
+    import midi_io
+    import solver
+    from calibrate import load_overlay
+    from keyboard import Keyboard
+    from rig import load_hands
+
+    syn_raw = [
+        (73, 0.5350, 0.5657),
+        (69, 0.5924, 0.6365),
+        (71, 0.5844, 0.6805),
+        (73, 0.5857, 0.9289),
+        (78, 0.5897, 0.7540),
+        (83, 0.6071, 0.6498),
+        (81, 0.6351, 0.6658),
+        (69, 0.9450, 1.0865),
+        (81, 0.9463, 1.0318),
+    ]
+    syn_in = [
+        dict(pitch=p, start=on, end=off, soundStart=on, soundEnd=off, velocity=80, lockedHand='R')
+        for p, on, off in syn_raw
+    ]
+    planned_syn, warns_syn, _ = og.finger_notes([dict(n) for n in syn_in])
+    assert not warns_syn, warns_syn
+    f_by_p = {n['pitch']: n['finger'] for n in planned_syn if 0.58 <= n['soundStart'] <= 0.62}
+    assert f_by_p[78] != f_by_p[83], f_by_p
+    assert (f_by_p[78], f_by_p[83]) == (4, 5), f_by_p
+    for a, b in zip(sorted(planned_syn, key=lambda x: x['press']), sorted(planned_syn, key=lambda x: x['press'])[1:]):
+        if a['finger'] == b['finger'] and a['pitch'] != b['pitch']:
+            assert b['press'] - a['press'] >= 0.020 and round(b['press'] * 60.0) != round(a['press'] * 60.0), (a, b)
+    for n, (p, on, off) in zip(planned_syn, syn_raw):
+        assert n['pitch'] == p and abs(n['soundStart'] - on) < 1e-6 and abs(n['soundEnd'] - off) < 1e-6, (n, p, on, off)
+
+    # (b) Real Chopin excerpt [287.0, 291.5]: verify zero warnings, zero same-frame clashes, and L1 choreograph miss < 2 mm.
+    mid = Path(__file__).resolve().parents[2] / 'external/corpus/dev/dev01_chopin_ballade1_perf.mid'
+    raw, _, _ = midi_io.read_midi(str(mid))
+    sub = [dict(n, on=n['on'] - 287.0, off=n['off'] - 287.0) for n in raw if 287.0 <= n['on'] <= 291.5]
+    in_notes = og.source_notes(midi_io.trim_restrikes(sub))
+    planned, warns, _ = og.finger_notes([dict(n) for n in in_notes])
+    assert not warns, warns
+    pair_r = {n['pitch']: n['finger'] for n in planned if n['hand'] == 'R' and n['pitch'] in (78, 83) and 2.55 <= n['soundStart'] <= 2.65}
+    assert pair_r.get(78) != pair_r.get(83), pair_r
+    kb = Keyboard()
+    hands, *_ = load_hands(kb.layout, 'v8')
+    overlay = load_overlay(hands)
+    end_s = 5.0
+    times = np.arange(int(round(end_s * og.FPS)) + 1) / og.FPS
+    t_end = times[-1]
+    def mk_sch():
+        sn, assign = [], {}
+        for k, n in enumerate(planned):
+            nid = f'h{k:05d}'
+            sn.append({'id': nid, 'pitch': n['pitch'], 'on': n['start'], 'off': max(n['start'] + 0.03, min(n['release'], n['end'], t_end - 0.05)), 'velocity': n['velocity'] / 127, 'channel': n.get('channel', 0)})
+            assign[nid] = {'hand': n['hand'], 'finger': n['finger'], 'status': 'ok'}
+        return sn, solver.Schedule(sn, assign, kb)
+    sn, sch = mk_sch()
+    H = {}
+    for s in 'LR':
+        hs = solver.HandSolver(hands[s], kb, sch, overlay)
+        hs.home = hs.home.copy()
+        hs.home[3] = og.PLAY_YAW_DEG[s]*og.DEG; hs.home[4] += og.PLAY_PITCH_DEG*og.DEG; hs.home[5] += (og.PLAY_ROLL_DEG if s=='L' else -og.PLAY_ROLL_DEG)*og.DEG
+        hs.home[6] = og.PLAY_WFLEX_DEG*og.DEG; hs.home[7] = og.PLAY_DEV_DEG[s]*og.DEG
+        hs.home[8:13] = np.array(og.PLAY_ABD_DEG[s])*og.DEG; hs.home[28] = (8.0 if s=='L' else -8.0)*og.DEG
+        for fi in range(1, 6):
+            hs.home[13 + 3 * (fi - 1):16 + 3 * (fi - 1)] = np.array(og.PLAY_FLEX_DEG[fi]) * og.DEG
+        fk = hands[s].fk(hs.home)
+        pc = np.array([(fk['p'][fi, 2] + hs.tips[fi] @ fk['R'][fi, 2].T).mean(0) for fi in range(5)])
+        low = np.array([(fk['p'][fi, 2] + hs.tips[fi] @ fk['R'][fi, 2].T)[:, 1].min() for fi in range(5)])
+        xs = np.concatenate([hs.geometry(hs.home)[3][:, 0]] + [(fk['p'][fi, 2] + hs.tips[fi] @ fk['R'][fi, 2].T)[:, 0] for fi in range(5)]) - hs.home[0]
+        H[s] = {'off': pc - hs.home[:3], 'pad_c': pc[:, 1] - low, 'ext': xs.max() if s == 'L' else xs.min()}
+    og.early_release(planned, kb, {s: H[s]['off'] for s in 'LR'}, og.pedal_down_fn([]))
+    sn, sch = mk_sch()
+    vel = {n['id']: n['velocity'] for n in sn}
+    W = {}
+    for s in 'LR':
+        ry, wy = og.rest_height(kb, H[s]['off'], H[s]['pad_c'])
+        SP = og.choose_spots(sch, kb, s, H[s]['off'])
+        W[s], _, _ = og.plan_wrist(sch, kb, s, H[s]['off'], wy, times, SP, vel=vel)
+        H[s]['ry'] = ry; H[s]['wy'] = wy; H[s]['SP'] = SP
+    W['L'], W['R'], _ = og.separate(W['L'], W['R'], H['L']['ext'], H['R']['ext'])
+    for s in 'LR':
+        _, _, w = og.choreograph(sch, kb, s, H[s]['off'], H[s]['pad_c'], times, W[s], H[s]['ry'], H[s]['wy'], H[s]['SP'], vel)
+        assert w < 0.002, (s, w)
+
+    # (c) Unresolvable 7-note overlap within < 20 ms / same frame 61 must report conflict explicitly
+    adv_unres = []
+    unres_t = [(60, 0.980), (62, 1.000), (64, 1.002), (65, 1.004), (67, 1.006), (71, 1.016), (72, 1.018)]
+    unres = [dict(pitch=p, start=t_p, end=1.4, velocity=80, lockedHand='R') for p, t_p in unres_t]
+    _, warns_unres, _ = og.finger_notes(unres, advisories=adv_unres)
+    assert warns_unres and any(a['code'] == 'SAME_FINGER_FRAME_CONFLICT' for a in adv_unres), (warns_unres, adv_unres)
+
+
+def _plan_dev_window(rel_midi, t0, t1):
+    """Plan a time-shifted MIDI window and verify zero warnings plus exact note count and audio boundaries."""
+    from pathlib import Path
+    import midi_io
+
+    mid = Path(__file__).resolve().parents[2] / rel_midi
+    raw, _, _ = midi_io.read_midi(str(mid))
+    sub = [dict(n, on=n['on'] - t0, off=n['off'] - t0) for n in raw if t0 <= n['on'] <= t1]
+    in_notes = og.source_notes(midi_io.trim_restrikes(sub))
+    planned, warns, _ = og.finger_notes([dict(n) for n in in_notes])
+    assert not warns, (rel_midi, warns)
+    assert len(planned) == len(in_notes), (len(planned), len(in_notes))
+    for inp, outp in zip(in_notes, planned):
+        assert inp['pitch'] == outp['pitch']
+        assert abs(inp['soundStart'] - outp['soundStart']) < 1e-6
+        assert abs(inp['soundEnd'] - outp['soundEnd']) < 1e-6
+    return planned
+
+
+def test_hand_share_bach_39s_and_schubert_166s():
+    # Bach 39.000s (20-st span L40+L60): move inferred MIDI 60 -> RH and leave L5=40 unrolled
+    bach = _plan_dev_window('external/corpus/dev/dev02_bach_fugue846_score.mid', 37.5, 41.0)
+    b60 = [n for n in bach if n['pitch'] == 60 and abs(n['soundStart'] - 1.500) < 0.02]
+    b40 = [n for n in bach if n['pitch'] == 40 and abs(n['soundStart'] - 1.500) < 0.02]
+    assert len(b60) == 1 and b60[0]['hand'] == 'R', b60
+    assert len(b40) == 1 and b40[0]['hand'] == 'L' and abs(b40[0]['press'] - b40[0]['soundStart']) < 1e-6, b40
+
+    # Schubert 152.598s & 166.785s rapid broken leaps (33 -> 51): move unlocked MIDI 51 -> RH
+    for t0, t_51, t_33 in ((151.5, 1.1445, 1.0977), (165.5, 1.3333, 1.2852)):
+        sch = _plan_dev_window('external/corpus/dev/dev04_schubert_impromptu90_3_perf.mid', t0, t0 + 2.5 if t0 < 160 else 168.5)
+        s51 = [n for n in sch if n['pitch'] == 51 and abs(n['soundStart'] - t_51) < 0.02]
+        s33 = [n for n in sch if n['pitch'] == 33 and abs(n['soundStart'] - t_33) < 0.02]
+        assert len(s51) == 1 and s51[0]['hand'] == 'R', (t0, s51)
+        assert len(s33) == 1 and s33[0]['hand'] == 'L', (t0, s33)
+
+    # Explicit user hand lock must NEVER be auto-moved on a rapid broken leap
+    locked_leap = [
+        dict(pitch=33, start=1.000, end=1.400, soundStart=1.000, soundEnd=1.400, velocity=80, lockedHand='L', handLockSource='explicit'),
+        dict(pitch=51, start=1.048, end=1.200, soundStart=1.048, soundEnd=1.200, velocity=80, lockedHand='L', handLockSource='explicit'),
+    ]
+    pl_lk, _, _ = og.finger_notes(locked_leap)
+    assert [n['hand'] for n in pl_lk] == ['L', 'L'], pl_lk
+
+
+def test_chopin_0439_travel_time_prevents_r2_teleport():
+    # Chopin 279.17-279.22s: p=74 and p=84 must not teleport with the same finger (nor R2 on 84)
+    chop = _plan_dev_window('external/corpus/dev/dev01_chopin_ballade1_perf.mid', 277.0, 281.0)
+    rh_win = [n for n in chop if n['hand'] == 'R' and 2.16 <= n['soundStart'] <= 2.24]
+    p74 = [n for n in rh_win if n['pitch'] == 74]
+    p84 = [n for n in rh_win if n['pitch'] == 84]
+    assert len(p74) == 1 and len(p84) == 1, rh_win
+    assert p84[0]['finger'] != p74[0]['finger'] and p84[0]['finger'] != 2, (p74[0], p84[0])
+
+    rh_band = sorted([n for n in chop if n['hand'] == 'R' and 2.0 <= n['press'] <= 2.5], key=lambda n: n['press'])
+    last_by_f = {}
+    for n in rh_band:
+        fg = n['finger']
+        if fg in last_by_f:
+            prev = last_by_f[fg]
+            if abs(n['pitch'] - prev['pitch']) >= 5:
+                assert n['press'] - prev['release'] >= 0.020, (prev, n)
+        last_by_f[fg] = n
+
+
+def test_debussy_127s_l5_and_135s_r34_separated():
+    # Sub-test A: Debussy 127.051s keeps staggered top dyad [47, 48] together as L2+L1 and trims L5(35) before strike
+    deb_a = _plan_dev_window('external/corpus/dev/dev03_debussy_reflets_perf.mid', 126.0, 128.5)
+    l35 = [n for n in deb_a if n['hand'] == 'L' and n['pitch'] == 35 and abs(n['soundStart'] - 1.0508) < 0.02][0]
+    l47 = [n for n in deb_a if n['hand'] == 'L' and n['pitch'] == 47 and abs(n['soundStart'] - 1.0729) < 0.02][0]
+    l48 = [n for n in deb_a if n['hand'] == 'L' and n['pitch'] == 48 and abs(n['soundStart'] - 1.0742) < 0.02][0]
+    assert abs(l47['press'] - l48['press']) < 1e-4, (l47, l48)
+    assert l47['finger'] > l48['finger'], (l47, l48)
+    assert l35['release'] <= l47['press'] - 0.010, (l35, l47)
+
+    # Sub-test B: Debussy 135.600s has zero non-thumb crossing over a held RH note in [0.9, 1.5]
+    deb_b = _plan_dev_window('external/corpus/dev/dev03_debussy_reflets_perf.mid', 134.5, 137.0)
+    rh = sorted([n for n in deb_b if n['hand'] == 'R' and 0.8 <= n['press'] <= 1.6], key=lambda n: n['press'])
+    for b in rh:
+        if not (0.9 <= b['press'] <= 1.5):
+            continue
+        for a in rh:
+            if a is b or not (a['press'] <= b['press'] < a['release'] - 0.010):
+                continue
+            fa, fb = a['finger'], b['finger']
+            if 1 not in (fa, fb):
+                assert (a['pitch'] - b['pitch']) * (fa - fb) >= 0, (a, b)
+
+
+def test_wide_dyad_releases_thumb_blocking_hold():
+    # Lingering C#4 hold (1.425 s) must release before D#4+B4 and D#4+C#5 so RH uses thumb+pinky (1, 5), not (2, 5)
+    seq = [
+        dict(pitch=61, start=1.000, end=2.425, soundStart=1.000, soundEnd=2.425, velocity=80, lockedHand='R'),
+        dict(pitch=68, start=1.000, end=1.475, soundStart=1.000, soundEnd=1.475, velocity=80, lockedHand='R'),
+        dict(pitch=63, start=1.500, end=1.975, soundStart=1.500, soundEnd=1.975, velocity=80, lockedHand='R'),
+        dict(pitch=71, start=1.500, end=1.975, soundStart=1.500, soundEnd=1.975, velocity=80, lockedHand='R'),
+        dict(pitch=63, start=2.000, end=2.475, soundStart=2.000, soundEnd=2.475, velocity=80, lockedHand='R'),
+        dict(pitch=73, start=2.000, end=2.475, soundStart=2.000, soundEnd=2.475, velocity=80, lockedHand='R'),
+    ]
+    planned, warns, _ = og.finger_notes(seq)
+    assert not warns, warns
+    f15 = sorted([(n['pitch'], n['finger']) for n in planned if abs(n['soundStart'] - 1.500) < 0.02])
+    f20 = sorted([(n['pitch'], n['finger']) for n in planned if abs(n['soundStart'] - 2.000) < 0.02])
+    assert f15 == [(63, 1), (71, 5)], f15
+    assert f20 == [(63, 1), (73, 5)], f20
+
+
+if __name__ == '__main__':
+    test_pedal_and_travel(); test_split_keeps_hands_apart(); test_wide_chord_is_rolled()
+    test_wide_chord_roll_never_reverses_next_note()
+    test_explicit_locked_hand_never_auto_moved()
+    test_inferred_two_track_auto_shares_wide_chord()
+    test_restrike_preserves_sound_end_titanic()
+    test_chopin_0449_no_same_finger_same_frame()
+    test_hand_share_bach_39s_and_schubert_166s()
+    test_chopin_0439_travel_time_prevents_r2_teleport()
+    test_debussy_127s_l5_and_135s_r34_separated()
+    test_wide_dyad_releases_thumb_blocking_hold()
+    print('own_gen travel ok')

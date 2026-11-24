@@ -1,0 +1,676 @@
+{
+  "version": 1,
+  "revision": "authored-hands-v1",
+  "authored": true,
+  "units": "metres",
+  "coordinates": {
+    "X": "bass to treble",
+    "Y": "up",
+    "Z": "toward player"
+  },
+  "status": "first authored geometry and skinning prototype; limits are design seeds, not measured anatomy",
+  "hands": {
+    "R": {
+      "forearm": "Piano_R_Forearm",
+      "wrist": "Piano_R_Wrist",
+      "restWristPosition": [
+        0.105,
+        0,
+        0
+      ],
+      "fingers": {
+        "1": {
+          "name": "Thumb",
+          "jointNames": [
+            "Piano_R_Thumb_CMC",
+            "Piano_R_Thumb_MCP",
+            "Piano_R_Thumb_IP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.7071067811865476,
+              0.0,
+              0.7071067811865475
+            ],
+            [
+              -0.6866235329637164,
+              0.0,
+              0.7270131525498175
+            ],
+            [
+              -0.6804510993672778,
+              0.0,
+              0.7327934916262993
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.038196858509568554,
+            0.024839484696748446,
+            0.019339079605813714
+          ],
+          "padOffsetDistalLocal": [
+            -0.013999999999999999,
+            -0.0098,
+            -0.012999999999999998
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.012,
+            0.01,
+            0.008
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -20,
+              55
+            ],
+            [
+              -5,
+              65
+            ],
+            [
+              0,
+              70
+            ]
+          ]
+        },
+        "2": {
+          "name": "Index",
+          "jointNames": [
+            "Piano_R_Index_MCP",
+            "Piano_R_Index_PIP",
+            "Piano_R_Index_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9984603532054125,
+              0.0,
+              0.05547001962252298
+            ],
+            [
+              -0.9990561583550596,
+              0.0,
+              0.04343722427630696
+            ],
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.036110940170535566,
+            0.023216373532487806,
+            0.01811077027627482
+          ],
+          "padOffsetDistalLocal": [
+            0.0,
+            -0.008119999999999999,
+            -0.017999999999999988
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.0094,
+            0.0084,
+            0.0072
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "3": {
+          "name": "Middle",
+          "jointNames": [
+            "Piano_R_Middle_MCP",
+            "Piano_R_Middle_PIP",
+            "Piano_R_Middle_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ],
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ],
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.041109609582188934,
+            0.027166155414412235,
+            0.020223748416156703
+          ],
+          "padOffsetDistalLocal": [
+            0.0,
+            -0.009375,
+            -0.020000000000000018
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.01,
+            0.0088,
+            0.0075
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "4": {
+          "name": "Ring",
+          "jointNames": [
+            "Piano_R_Ring_MCP",
+            "Piano_R_Ring_PIP",
+            "Piano_R_Ring_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9996539193528471,
+              -0.0,
+              -0.02630668208823285
+            ],
+            [
+              -0.9992009587217894,
+              -0.0,
+              -0.039968038348871596
+            ],
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.038065732621348554,
+            0.025199206336708316,
+            0.019235384061671336
+          ],
+          "padOffsetDistalLocal": [
+            0.0,
+            -0.00895,
+            -0.01899999999999999
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.0093,
+            0.008,
+            0.007
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "5": {
+          "name": "Little",
+          "jointNames": [
+            "Piano_R_Little_MCP",
+            "Piano_R_Little_PIP",
+            "Piano_R_Little_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9906211292434748,
+              -0.0,
+              -0.13663739713703116
+            ],
+            [
+              -0.9945054529214061,
+              -0.0,
+              -0.10468478451804139
+            ],
+            [
+              -0.9980525784828885,
+              -0.0,
+              -0.06237828615518059
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.029342801502242413,
+            0.019339079605813717,
+            0.016155494421403512
+          ],
+          "padOffsetDistalLocal": [
+            0.0010000000000000009,
+            -0.007185,
+            -0.016
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.008,
+            0.0069,
+            0.0061
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        }
+      }
+    },
+    "L": {
+      "forearm": "Piano_L_Forearm",
+      "wrist": "Piano_L_Wrist",
+      "restWristPosition": [
+        -0.105,
+        0,
+        0
+      ],
+      "fingers": {
+        "1": {
+          "name": "Thumb",
+          "jointNames": [
+            "Piano_L_Thumb_CMC",
+            "Piano_L_Thumb_MCP",
+            "Piano_L_Thumb_IP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.7071067811865476,
+              -0.0,
+              -0.7071067811865475
+            ],
+            [
+              -0.6866235329637164,
+              -0.0,
+              -0.7270131525498175
+            ],
+            [
+              -0.6804510993672778,
+              -0.0,
+              -0.7327934916262993
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.038196858509568554,
+            0.024839484696748446,
+            0.019339079605813714
+          ],
+          "padOffsetDistalLocal": [
+            0.013999999999999999,
+            -0.0098,
+            -0.012999999999999998
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.012,
+            0.01,
+            0.008
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -20,
+              55
+            ],
+            [
+              -5,
+              65
+            ],
+            [
+              0,
+              70
+            ]
+          ]
+        },
+        "2": {
+          "name": "Index",
+          "jointNames": [
+            "Piano_L_Index_MCP",
+            "Piano_L_Index_PIP",
+            "Piano_L_Index_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9984603532054125,
+              -0.0,
+              -0.05547001962252298
+            ],
+            [
+              -0.9990561583550596,
+              -0.0,
+              -0.04343722427630696
+            ],
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.036110940170535566,
+            0.023216373532487806,
+            0.01811077027627482
+          ],
+          "padOffsetDistalLocal": [
+            0.0,
+            -0.008119999999999999,
+            -0.017999999999999988
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.0094,
+            0.0084,
+            0.0072
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "3": {
+          "name": "Middle",
+          "jointNames": [
+            "Piano_L_Middle_MCP",
+            "Piano_L_Middle_PIP",
+            "Piano_L_Middle_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ],
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ],
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.041109609582188934,
+            0.027166155414412235,
+            0.020223748416156703
+          ],
+          "padOffsetDistalLocal": [
+            0.0,
+            -0.009375,
+            -0.020000000000000018
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.01,
+            0.0088,
+            0.0075
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "4": {
+          "name": "Ring",
+          "jointNames": [
+            "Piano_L_Ring_MCP",
+            "Piano_L_Ring_PIP",
+            "Piano_L_Ring_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9996539193528471,
+              0.0,
+              0.02630668208823285
+            ],
+            [
+              -0.9992009587217894,
+              0.0,
+              0.039968038348871596
+            ],
+            [
+              -1.0,
+              -0.0,
+              0.0
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.038065732621348554,
+            0.025199206336708316,
+            0.019235384061671336
+          ],
+          "padOffsetDistalLocal": [
+            0.0,
+            -0.00895,
+            -0.01899999999999999
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.0093,
+            0.008,
+            0.007
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        },
+        "5": {
+          "name": "Little",
+          "jointNames": [
+            "Piano_L_Little_MCP",
+            "Piano_L_Little_PIP",
+            "Piano_L_Little_DIP"
+          ],
+          "flexAxesLocal": [
+            [
+              -0.9906211292434748,
+              0.0,
+              0.13663739713703116
+            ],
+            [
+              -0.9945054529214061,
+              0.0,
+              0.10468478451804139
+            ],
+            [
+              -0.9980525784828885,
+              0.0,
+              0.06237828615518059
+            ]
+          ],
+          "abductionAxisLocal": [
+            0,
+            1,
+            0
+          ],
+          "segmentLengthsM": [
+            0.029342801502242413,
+            0.019339079605813717,
+            0.016155494421403512
+          ],
+          "padOffsetDistalLocal": [
+            -0.0010000000000000009,
+            -0.007185,
+            -0.016
+          ],
+          "padNormalDistalLocal": [
+            0,
+            -1,
+            0
+          ],
+          "collisionRadiiM": [
+            0.008,
+            0.0069,
+            0.0061
+          ],
+          "flexLimitDesignDeg": [
+            [
+              -8,
+              65
+            ],
+            [
+              0,
+              95
+            ],
+            [
+              0,
+              75
+            ]
+          ]
+        }
+      }
+    }
+  }
+}

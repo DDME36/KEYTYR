@@ -1,0 +1,7798 @@
+{
+ "version": 1,
+ "revision": "workshop-keyboard-v1+trial-black-offsets",
+ "units": "metres",
+ "matrixOrder": "column-major",
+ "coordinates": {
+  "X": "bass to treble",
+  "Y": "up",
+  "Z": "toward player"
+ },
+ "provenance": "Authored workshop box keyboard; no Concert Creator geometry is used. Trial variant written by hand-solver/trial_keyboard.py: black keys at standard offsets.",
+ "handSceneTranslationM": [
+  0,
+  0.052,
+  0.06
+ ],
+ "limitations": [
+  "Travel and hinge positions are design values for this prototype, not measurements of a real piano.",
+  "White keys are full boxes, without rear notches. Collision matches this preview geometry only.",
+  "The physical model does not include hammer escapement or dynamic forces."
+ ],
+ "keys": [
+  {
+   "id": "Key21",
+   "pitch": 21,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.59925,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.59925,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.59925,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key22",
+   "pitch": 22,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.5841428571428572,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.5841428571428572,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.5841428571428572,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key23",
+   "pitch": 23,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.57575,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.57575,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.57575,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key24",
+   "pitch": 24,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.55225,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.55225,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.55225,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key25",
+   "pitch": 25,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.5428499999999999,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.5428499999999999,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.5428499999999999,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key26",
+   "pitch": 26,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.52875,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.52875,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.52875,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key27",
+   "pitch": 27,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.51465,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.51465,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.51465,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key28",
+   "pitch": 28,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.50525,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.50525,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.50525,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key29",
+   "pitch": 29,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.48175,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.48175,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.48175,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key30",
+   "pitch": 30,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.4733571428571428,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.4733571428571428,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.4733571428571428,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key31",
+   "pitch": 31,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.45825,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.45825,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.45825,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key32",
+   "pitch": 32,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.4465,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.4465,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.4465,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key33",
+   "pitch": 33,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.43475,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.43475,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.43475,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key34",
+   "pitch": 34,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.41964285714285715,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.41964285714285715,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.41964285714285715,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key35",
+   "pitch": 35,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.41125,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.41125,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.41125,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key36",
+   "pitch": 36,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.38775,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.38775,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.38775,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key37",
+   "pitch": 37,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.37835,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.37835,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.37835,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key38",
+   "pitch": 38,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.36425,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.36425,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.36425,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key39",
+   "pitch": 39,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.35014999999999996,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.35014999999999996,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.35014999999999996,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key40",
+   "pitch": 40,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.34075,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.34075,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.34075,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key41",
+   "pitch": 41,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.31725,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.31725,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.31725,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key42",
+   "pitch": 42,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.30885714285714283,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.30885714285714283,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.30885714285714283,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key43",
+   "pitch": 43,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.29375,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.29375,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.29375,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key44",
+   "pitch": 44,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.28200000000000003,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.28200000000000003,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.28200000000000003,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key45",
+   "pitch": 45,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.27025,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.27025,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.27025,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key46",
+   "pitch": 46,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.25514285714285717,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.25514285714285717,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.25514285714285717,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key47",
+   "pitch": 47,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.24675,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.24675,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.24675,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key48",
+   "pitch": 48,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.22325,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.22325,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.22325,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key49",
+   "pitch": 49,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.21384999999999998,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.21384999999999998,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.21384999999999998,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key50",
+   "pitch": 50,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.19975,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.19975,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.19975,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key51",
+   "pitch": 51,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.18565,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.18565,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.18565,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key52",
+   "pitch": 52,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.17625,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.17625,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.17625,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key53",
+   "pitch": 53,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.15275,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.15275,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.15275,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key54",
+   "pitch": 54,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.14435714285714288,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.14435714285714288,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.14435714285714288,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key55",
+   "pitch": 55,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.12925,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.12925,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.12925,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key56",
+   "pitch": 56,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.1175,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.1175,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.1175,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key57",
+   "pitch": 57,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.10575,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.10575,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.10575,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key58",
+   "pitch": 58,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.09064285714285715,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.09064285714285715,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.09064285714285715,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key59",
+   "pitch": 59,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.08225,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.08225,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.08225,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key60",
+   "pitch": 60,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.05875,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.05875,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.05875,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key61",
+   "pitch": 61,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.049350000000000005,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.049350000000000005,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.049350000000000005,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key62",
+   "pitch": 62,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.035250000000000004,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.035250000000000004,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.035250000000000004,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key63",
+   "pitch": 63,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    -0.021150000000000002,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.021150000000000002,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    -0.021150000000000002,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key64",
+   "pitch": 64,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    -0.01175,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    -0.01175,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    -0.01175,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key65",
+   "pitch": 65,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.01175,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.01175,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.01175,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key66",
+   "pitch": 66,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.020142857142857146,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.020142857142857146,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.020142857142857146,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key67",
+   "pitch": 67,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.035250000000000004,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.035250000000000004,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.035250000000000004,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key68",
+   "pitch": 68,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.047,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.047,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.047,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key69",
+   "pitch": 69,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.05875,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.05875,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.05875,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key70",
+   "pitch": 70,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.07385714285714286,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.07385714285714286,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.07385714285714286,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key71",
+   "pitch": 71,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.08225,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.08225,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.08225,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key72",
+   "pitch": 72,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.10575,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.10575,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.10575,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key73",
+   "pitch": 73,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.11514999999999999,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.11514999999999999,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.11514999999999999,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key74",
+   "pitch": 74,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.12925,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.12925,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.12925,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key75",
+   "pitch": 75,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.14335,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.14335,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.14335,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key76",
+   "pitch": 76,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.15275,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.15275,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.15275,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key77",
+   "pitch": 77,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.17625,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.17625,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.17625,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key78",
+   "pitch": 78,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.18464285714285714,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.18464285714285714,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.18464285714285714,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key79",
+   "pitch": 79,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.19975,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.19975,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.19975,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key80",
+   "pitch": 80,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.2115,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.2115,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.2115,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key81",
+   "pitch": 81,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.22325,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.22325,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.22325,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key82",
+   "pitch": 82,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.23835714285714282,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.23835714285714282,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.23835714285714282,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key83",
+   "pitch": 83,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.24675,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.24675,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.24675,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key84",
+   "pitch": 84,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.27025,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.27025,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.27025,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key85",
+   "pitch": 85,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.27965,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.27965,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.27965,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key86",
+   "pitch": 86,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.29375,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.29375,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.29375,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key87",
+   "pitch": 87,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.30785,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.30785,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.30785,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key88",
+   "pitch": 88,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.31725,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.31725,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.31725,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key89",
+   "pitch": 89,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.34075,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.34075,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.34075,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key90",
+   "pitch": 90,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.34914285714285714,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.34914285714285714,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.34914285714285714,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key91",
+   "pitch": 91,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.36425,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.36425,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.36425,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key92",
+   "pitch": 92,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.376,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.376,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.376,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key93",
+   "pitch": 93,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.38775,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.38775,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.38775,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key94",
+   "pitch": 94,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.40285714285714286,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.40285714285714286,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.40285714285714286,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key95",
+   "pitch": 95,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.41125,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.41125,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.41125,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key96",
+   "pitch": 96,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.43475,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.43475,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.43475,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key97",
+   "pitch": 97,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.44415,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.44415,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.44415,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key98",
+   "pitch": 98,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.45825,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.45825,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.45825,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key99",
+   "pitch": 99,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.47235,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.47235,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.47235,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key100",
+   "pitch": 100,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.48175,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.48175,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.48175,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key101",
+   "pitch": 101,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.50525,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.50525,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.50525,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key102",
+   "pitch": 102,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.5136428571428572,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.5136428571428572,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.5136428571428572,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key103",
+   "pitch": 103,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.52875,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.52875,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.52875,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key104",
+   "pitch": 104,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.5405,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.5405,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.5405,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key105",
+   "pitch": 105,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.55225,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.55225,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.55225,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key106",
+   "pitch": 106,
+   "white": false,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0133,
+     0.0125,
+     0.092
+    ]
+   },
+   "restPositionM": [
+    0.5673571428571429,
+    0.00625,
+    -0.104
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.5673571428571429,
+    0.00625,
+    -0.104,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9971308564716641,
+    0.07569712723799786,
+    0,
+    0,
+    -0.07569712723799786,
+    0.9971308564716641,
+    0,
+    0.5673571428571429,
+    0.002749999999999999,
+    -0.10365887355706596,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.00625,
+     -0.046
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.07576960573287983,
+    "frontTopTravelM": 0.007,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.00625,
+    "xMin": -0.00532,
+    "xMax": 0.00532,
+    "zMin": -0.02,
+    "zMax": 0.034
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.00665,
+     0.00625,
+     0.046
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key107",
+   "pitch": 107,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.57575,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.57575,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.57575,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  },
+  {
+   "id": "Key108",
+   "pitch": 108,
+   "white": true,
+   "geometry": {
+    "type": "box",
+    "sizeM": [
+     0.0228,
+     0.016,
+     0.15
+    ]
+   },
+   "restPositionM": [
+    0.59925,
+    -0.008,
+    -0.075
+   ],
+   "restMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1.0,
+    0.0,
+    0,
+    0,
+    -0.0,
+    1.0,
+    0,
+    0.59925,
+    -0.008,
+    -0.075,
+    1
+   ],
+   "fullyDepressedMatrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0.9982098364727477,
+    0.05980904922375982,
+    0,
+    0,
+    -0.05980904922375982,
+    0.9982098364727477,
+    0,
+    0.59925,
+    -0.012500000000000004,
+    -0.07465578987075383,
+    1
+   ],
+   "motion": {
+    "type": "hinge",
+    "pivotLocalM": [
+     0,
+     -0.008,
+     -0.075
+    ],
+    "axisLocal": [
+     1,
+     0,
+     0
+    ],
+    "maxAngleRad": 0.05984476412544759,
+    "frontTopTravelM": 0.009,
+    "status": "authored design values"
+   },
+   "contactRegion": {
+    "frame": "moving-key-local",
+    "surfaceY": 0.008,
+    "xMin": -0.009120000000000001,
+    "xMax": 0.009120000000000001,
+    "zMin": 0.025,
+    "zMax": 0.063
+   },
+   "collision": {
+    "type": "box",
+    "halfExtentsM": [
+     0.0114,
+     0.008,
+     0.075
+    ],
+    "frame": "moving-key-local",
+    "exactForCurrentPreviewBox": true
+   }
+  }
+ ],
+ "bodyColliders": [
+  {
+   "id": "keyboard-case",
+   "sizeM": [
+    1.26,
+    0.05,
+    0.185
+   ],
+   "positionM": [
+    0,
+    -0.043,
+    -0.074
+   ]
+  }
+ ],
+ "decorations": [
+  {
+   "id": "felt",
+   "sizeM": [
+    1.23,
+    0.002,
+    0.003
+   ],
+   "positionM": [
+    0,
+    0.001,
+    -0.153
+   ]
+  }
+ ]
+}

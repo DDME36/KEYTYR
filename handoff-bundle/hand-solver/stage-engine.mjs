@@ -1,0 +1,1511 @@
+import { palettes } from './studio-catalog.mjs';
+// Cinema 3D Render Engine for KEYTYR (Tauri-ready, offline Three.js r170)
+import * as THREE from 'three';
+import { createKeyFinishes } from './key-finishes.mjs';
+import { createKeyModels } from './key-models.mjs';
+import { GLTFLoader } from '../character-viewer/vendor/loaders/GLTFLoader.js';
+import { setupCorrectives } from '../hand-workshop/correctives.mjs';
+import { createHandAppearance } from './hand-appearance.mjs';
+import { sampleMotion } from './motion-player.mjs?v=2';
+import { createFallingNotes, NOTE_COLORS } from './falling-notes.mjs?v=labels-1';
+import { formatNoteName } from './studio-media.mjs?v=labels-1';
+import { presetOptions } from './effect-presets.mjs';
+import { sampleEffectTimeline } from './effect-timeline.mjs';
+
+// key light starts where it always was: 36 deg to the left, 68 deg up; shadow full, medium-soft; every light at 100%
+export const LIGHT_DEFAULTS = Object.freeze({ shadow: 1, contact: 0.6, soft: 0.4, angle: -36, height: 68, key: 1, rim: 1, fill: 1, ambient: 1 });
+export const LIGHTING_MOODS = {
+  recital: {
+    label: 'ห้องซ้อม',
+    bg: '#000000',   // the default look starts pitch black above the piano (user 2026-11-23); was #111111
+    keyColor: 0xffecdc, keyIntensity: 1.20,
+    rimColor: 0xfff4ea, rimIntensity: 0.36,
+    fillColor: 0xf2f4ff, fillIntensity: 0.55,
+    hemiSky: 0xfff5ea, hemiGround: 0x4c3c32, hemiIntensity: 0.66,
+    envIntensity: 0.25,
+  },
+  'concert-noir': {
+    label: 'Concert Noir',
+    bg: '#05070a',
+    keyColor: 0xffdeb4, keyIntensity: 2.8,
+    rimColor: 0x7cb0ff, rimIntensity: 1.10,
+    fillColor: 0xdce7ff, fillIntensity: 0.42,
+    hemiSky: 0x9bb7df, hemiGround: 0x261d17, hemiIntensity: 0.55,
+    envIntensity: 0.56,
+  },
+  'warm-recital': {
+    label: 'Warm Recital',
+    bg: '#0c0806',
+    keyColor: 0xffcca0, keyIntensity: 3.3,
+    rimColor: 0xffa46b, rimIntensity: 1.15,
+    fillColor: 0xffe8d2, fillIntensity: 0.50,
+    hemiSky: 0xffdbb8, hemiGround: 0x3b2416, hemiIntensity: 0.62,
+    envIntensity: 0.68,
+  },
+  'midnight-neon': {
+    label: 'Midnight Neon',
+    bg: '#04060d',
+    keyColor: 0xd9e8ff, keyIntensity: 2.35,
+    rimColor: 0x558bff, rimIntensity: 2.05,
+    fillColor: 0x89a9e6, fillIntensity: 0.36,
+    hemiSky: 0x6c90e8, hemiGround: 0x161224, hemiIntensity: 0.48,
+    envIntensity: 0.46,
+  },
+  'studio-clean': {
+    label: 'Clean Studio',
+    bg: '#10161c',
+    keyColor: 0xfff5e8, keyIntensity: 2.6,
+    rimColor: 0xb7d4ff, rimIntensity: 1.05,
+    fillColor: 0xf4f7fc, fillIntensity: 0.82,
+    hemiSky: 0xe6effc, hemiGround: 0x3a322d, hemiIntensity: 0.85,
+    envIntensity: 0.78,
+  },
+};
+
+export const CAMERA_PRESETS = {
+  grand: {label:'เต็มตัวเปียโน',target:[0,-.09,-.34],distance:1.85,yaw:.28,pitch:.60,fov:39},
+  concert22:   { label: 'คอนเสิร์ต (22°)', target: [0, 0.01, -0.22], distance: 2.15, yaw: 0.0, pitch: 1.48, fov: 22 },
+  concert45:   { label: 'คอนเสิร์ต 45°', target: [0, 0.01, -0.09], distance: 1.08, yaw: 0.0, pitch: 0.72, fov: 36 },
+  top:         { label: 'เหนือคีย์',     target: [0, 0.008, -0.225], distance: 0.85, yaw: 0, pitch: 1.54, fov: 36 },
+  vertical916: { label: 'แนวตั้ง 9:16',  target: [0, 0.015, -0.22], distance: 1.18, yaw: 0.0, pitch: 0.92, fov: 44 },
+  sideCinema:  { label: 'มุมข้าง',      target: [0.04, 0.018, -0.04], distance: 0.62, yaw: 1.05, pitch: 0.30, fov: 34 },
+  closeup:     { label: 'โคลสอัพ',      target: [0.06, 0.015, -0.05], distance: 0.36, yaw: 0.42, pitch: 0.56, fov: 34 },
+  overlayMatch:{ label: 'ทับเปียโนจริง', target: [0, 0.01, -0.14], distance: 1.04, yaw: 0.0, pitch: 1.48, fov: 34 },
+};
+
+function createStudioEnvironment(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x000000);
+  const addPanel = (hex, power, w, h, pos, look = [0, 0, -0.1]) => {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(power), side: THREE.DoubleSide })
+    );
+    mesh.position.set(...pos);
+    mesh.lookAt(...look);
+    envScene.add(mesh);
+  };
+  addPanel(0xffe1ba, 12.0, 3.4, 2.0, [1.8, 3.2, 1.4]);
+  addPanel(0xffffff, 11.0, 4.6, 0.22, [0.1, 3.8, -0.35]);
+  addPanel(0x7aa8ff, 8.0, 4.2, 0.85, [-2.2, 2.4, -1.8]);
+  addPanel(0x443528, 2.2, 5.0, 5.0, [0, -2.0, 0.4]);
+  const rt = pmrem.fromScene(envScene, 0.04);
+  envScene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+  return { texture: rt.texture, dispose: () => { rt.dispose(); pmrem.dispose(); } };
+}
+
+function createStageFloor() {
+  const geo = new THREE.CircleGeometry(3.2, 64);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x090d12, roughness: 0.45, metalness: 0.12 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(0, -0.075, -0.2);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function buildPianoCaseGroup() {
+  const group = new THREE.Group();
+  const ebonyLacquer = new THREE.MeshPhysicalMaterial({
+    color: 0x07090c, roughness: 0.06, metalness: 0.04,
+    clearcoat: 1.0, clearcoatRoughness: 0.035, envMapIntensity: 1.8,
+  });
+  const soundboardDeck = new THREE.MeshPhysicalMaterial({
+    color: 0x05070a, roughness: 0.16, metalness: 0.03,
+    clearcoat: 0.72, clearcoatRoughness: 0.14, envMapIntensity: 0.85,
+  });
+  const brass = new THREE.MeshStandardMaterial({
+    color: 0xc9a362, metalness: 0.88, roughness: 0.24, envMapIntensity: 1.3,
+  });
+  const crimsonFelt = new THREE.MeshStandardMaterial({
+    color: 0x73111f, roughness: 0.95, metalness: 0.0,
+  });
+  const part = (w, h, d, mat, pos, shadow = true) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(...pos);
+    m.castShadow = shadow;
+    m.receiveShadow = true;
+    group.add(m);
+    return m;
+  };
+  // Strictly clear of white keys (Y=[-0.016,0], Z=[-0.15,0]) and barY (Y=0.013)
+  part(1.36, 0.052, 0.28, ebonyLacquer, [0, -0.054, -0.125], false);     // Keybed top at Y=-0.028
+  part(1.236, 0.020, 0.014, ebonyLacquer, [0, -0.020, 0.011], true);     // Keyslip top at Y=-0.010, Z in [0.004,0.018]
+  part(1.234, 0.0016, 0.0015, brass, [0, -0.012, 0.0182], false);        // Front brass reveal
+  for (const s of [-1, 1]) {
+    part(0.062, 0.052, 0.28, ebonyLacquer, [s * 0.646, -0.004, -0.125], true); // Cheek blocks |X|>=0.615
+    part(0.0018, 0.002, 0.27, brass, [s * 0.614, 0.006, -0.122], false);
+  }
+  part(1.228, 0.011, 0.005, crimsonFelt, [0, 0.0055, -0.153], false).name = 'key-felt';
+  part(1.232, 0.030, 0.026, ebonyLacquer, [0, -0.006, -0.169], true);    // Fallboard lip (top Y=+0.009)
+  part(1.224, 0.0018, 0.003, brass, [0, 0.0095, -0.158], false);         // Fallboard brass line (Y=+0.0104)
+  part(1.354, 0.032, 0.88, soundboardDeck, [0, -0.009, -0.622], true);   // Deep satin-lacquer soundboard deck (top Y=+0.007)
+  return group;
+}
+
+function createStageBloom(renderer, scene) {
+  const maxSamples = renderer.capabilities.isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples || 0) : 0;
+  const makeTarget = (msaa = false) => new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.HalfFloatType,
+    depthBuffer: msaa,
+    samples: msaa ? maxSamples : 0,
+  });
+  const source = makeTarget(true);
+  const emission = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: true });
+  const levels = Array.from({ length: 3 }, () => [makeTarget(false), makeTarget(false)]);
+  const blackMat = new THREE.MeshBasicMaterial({ color: 0, side: THREE.DoubleSide });
+  const darkCol = new THREE.Color(0x000000);
+  const quadScene = new THREE.Scene(), quadCamera = new THREE.Camera();
+  const vertexShader = 'varying vec2 uvOut; void main(){ uvOut = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+  const filter = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false, toneMapped: false, vertexShader,
+    uniforms: { inputMap: { value: null }, stepSize: { value: new THREE.Vector2() }, threshold: { value: 1.0 }, extract: { value: false } },
+    fragmentShader: `varying vec2 uvOut; uniform sampler2D inputMap; uniform vec2 stepSize; uniform float threshold; uniform bool extract;
+    vec3 sampleLight(vec2 uv){ vec3 c = texture2D(inputMap, uv).rgb; if (extract){ float b = max(c.r, max(c.g, c.b)); c *= smoothstep(threshold * 0.7, threshold + 0.3, b); } return c; }
+    void main(){ vec3 c = sampleLight(uvOut) * 0.227027;
+      c += (sampleLight(uvOut + stepSize * 1.384615) + sampleLight(uvOut - stepSize * 1.384615)) * 0.316216;
+      c += (sampleLight(uvOut + stepSize * 3.230769) + sampleLight(uvOut - stepSize * 3.230769)) * 0.070270;
+      gl_FragColor = vec4(c, 1.); }`,
+  });
+  const composite = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false, transparent: false, vertexShader,
+    uniforms: {
+      base: { value: source.texture }, nearGlow: { value: levels[0][1].texture },
+      midGlow: { value: levels[1][1].texture }, farGlow: { value: levels[2][1].texture },
+      gain: { value: 0.45 }, alphaMode: { value: false },
+    },
+    fragmentShader: `varying vec2 uvOut;
+    uniform sampler2D base, nearGlow, midGlow, farGlow;
+    uniform float gain;
+    uniform bool alphaMode;
+    void main() {
+      vec4 baseTex = texture2D(base, uvOut);
+      vec3 light = gain > 0.0
+        ? (texture2D(nearGlow, uvOut).rgb * 0.50 + texture2D(midGlow, uvOut).rgb * 0.32 + texture2D(farGlow, uvOut).rgb * 0.18) * gain
+        : vec3(0.0);
+      vec3 col = max(baseTex.rgb + light, vec3(0.0));
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      if (alphaMode) {
+        float lum = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
+        float a = clamp(max(baseTex.a, max(lum, smoothstep(0.012, 0.50, lum))), 0.0, 1.0);
+        if (a < 0.004) {
+          gl_FragColor = vec4(0.0);
+        } else {
+          gl_FragColor = vec4(min(gl_FragColor.rgb, vec3(a)), a);
+        }
+      }
+    }`,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), filter);
+  quad.frustumCulled = false;
+  quadScene.add(quad);
+  const size = new THREE.Vector2();
+
+  return {
+    render(options, bgHex, alphaMode, camera) {
+      const wantBloom = !!(options.bloom && (options.bloomGain ?? 0.45) > 0);
+      if (!wantBloom && !alphaMode) {
+        renderer.setClearColor(bgHex, 1);
+        renderer.render(scene, camera);
+        return;
+      }
+      renderer.getDrawingBufferSize(size);
+      const w = Math.max(1, size.x), h = Math.max(1, size.y);
+      if (source.width !== w || source.height !== h) {
+        source.setSize(w, h);
+        emission.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+        levels.forEach((pair, i) => pair.forEach(t => t.setSize(Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)))));
+      }
+      const oldTarget = renderer.getRenderTarget();
+      const oldTone = renderer.toneMapping;
+      const oldBg = scene.background;
+      const oldShadowAuto = renderer.shadowMap.autoUpdate;
+      const hidden = [];
+      try {
+        renderer.toneMapping = THREE.NoToneMapping;
+        renderer.setRenderTarget(source);
+        if (alphaMode) renderer.setClearColor(0x000000, 0);
+        else renderer.setClearColor(bgHex, 1);
+        renderer.clear(true, true, false);
+        renderer.render(scene, camera);
+
+        if (wantBloom) {
+          scene.traverse(obj => {
+            if (obj.isMesh && !obj.userData.bloomSource) {
+              hidden.push([obj, obj.material]);
+              obj.material = blackMat;
+            }
+          });
+          scene.background = darkCol;
+          renderer.shadowMap.autoUpdate = false;
+          renderer.setRenderTarget(emission);
+          renderer.setClearColor(0x000000, 1);
+          renderer.clear(true, true, false);
+          renderer.render(scene, camera);
+          for (const [obj, mat] of hidden) obj.material = mat;
+          hidden.length = 0;
+          scene.background = oldBg;
+          renderer.shadowMap.autoUpdate = oldShadowAuto;
+
+          quad.material = filter;
+          let input = emission;
+          for (const [a, b] of levels) {
+            filter.uniforms.inputMap.value = input.texture;
+            filter.uniforms.extract.value = input === emission;
+            filter.uniforms.threshold.value = options.bloomThreshold ?? 1.05;
+            filter.uniforms.stepSize.value.set((options.bloomRadius ?? 1.5) / a.width, 0);
+            renderer.setRenderTarget(a);
+            renderer.render(quadScene, quadCamera);
+            filter.uniforms.inputMap.value = a.texture;
+            filter.uniforms.extract.value = false;
+            filter.uniforms.stepSize.value.set(0, (options.bloomRadius ?? 1.5) / a.height);
+            renderer.setRenderTarget(b);
+            renderer.render(quadScene, quadCamera);
+            input = b;
+          }
+        }
+        renderer.toneMapping = oldTone;
+        renderer.setRenderTarget(oldTarget);
+        renderer.setClearColor(0x000000, alphaMode ? 0 : 1);
+        renderer.clear(true, true, false);
+        quad.material = composite;
+        composite.uniforms.gain.value = wantBloom ? (options.bloomGain ?? 0.45) : 0.0;
+        composite.uniforms.alphaMode.value = !!alphaMode;
+        renderer.render(quadScene, quadCamera);
+      } finally {
+        for (const [obj, mat] of hidden) obj.material = mat;
+        scene.background = oldBg;
+        renderer.shadowMap.autoUpdate = oldShadowAuto;
+        renderer.toneMapping = oldTone;
+        renderer.setRenderTarget(oldTarget);
+      }
+    },
+    dispose() {
+      source.dispose(); emission.dispose();
+      levels.forEach(p => p.forEach(t => t.dispose()));
+      quad.geometry.dispose(); filter.dispose(); composite.dispose(); blackMat.dispose();
+    },
+  };
+}
+
+export async function createStageEngine(container, opts = {}) {
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance',
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;   // PCF (not PCFSoft) so the shadow softness slider (shadow.radius) works
+  container.prepend(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const envRig = createStudioEnvironment(renderer);
+  scene.environment = envRig.texture;
+  scene.environmentIntensity = 0.56;
+
+  // 3-Point Cinema Lighting Rig
+  const hemi = new THREE.HemisphereLight(0x9bb7df, 0x261d17, 0.55);
+  scene.add(hemi);
+
+  const keyLight = new THREE.SpotLight(0xffdeb4, 2.8, 4.5, 0.72, 0.68, 1.4);
+  keyLight.position.set(-0.32, 1.35, 0.36);
+  keyLight.target.position.set(0, 0, -0.08);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.camera.near = 0.25;
+  keyLight.shadow.camera.far = 3.2;
+  keyLight.shadow.bias = -0.00025;
+  keyLight.shadow.normalBias = 0.003;
+  scene.add(keyLight, keyLight.target);
+
+  const rimLight = new THREE.DirectionalLight(0x7cb0ff, 1.10);
+  rimLight.position.set(0.85, 0.72, -0.55);
+  scene.add(rimLight);
+
+  const fillLight = new THREE.DirectionalLight(0xdce7ff, 0.42);
+  fillLight.position.set(0.0, 0.65, 0.95);
+  scene.add(fillLight);
+
+  // studio light controls (user 2026-11-23): shadow darkness/softness/off, key light direction and height, each light's level
+  let lighting = { ...LIGHT_DEFAULTS };
+  function placeKeyLight() {
+    const az = THREE.MathUtils.degToRad(lighting.angle), el = THREE.MathUtils.degToRad(lighting.height), r = 1.456;
+    const t = keyLight.target.position;
+    keyLight.position.set(t.x + r * Math.cos(el) * Math.sin(az), t.y + r * Math.sin(el), t.z + r * Math.cos(el) * Math.cos(az));
+    keyLight.castShadow = lighting.shadow > 0;
+    keyLight.shadow.intensity = lighting.shadow;
+    keyLight.shadow.radius = 1 + lighting.soft * 5;
+    keyLight.shadow.blurSamples = 8 + Math.round(lighting.soft * 12);
+  }
+
+  const camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.01, 20);
+  const overhead = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 20);
+  let overheadView = false;
+  const bloom = createStageBloom(renderer, scene);
+
+  // Stage Floor & Piano Case
+  const stageFloor = createStageFloor();
+  scene.add(stageFloor);
+  const pianoCaseGroup = buildPianoCaseGroup();
+  scene.add(pianoCaseGroup);
+
+  // Load 88-Key Physical Layout (workshop v2)
+  const layout = await fetch('../hand-workshop/keyboard-layout-v2.json').then(r => r.json());
+  const keysGroup = new THREE.Group();
+  keysGroup.add(pianoCaseGroup.getObjectByName('key-felt'));
+  scene.add(keysGroup);
+  const keyboardWidth = Math.max(...layout.keys.map(k => k.restPositionM[0] + k.geometry.sizeM[0]/2))
+    - Math.min(...layout.keys.map(k => k.restPositionM[0] - k.geometry.sizeM[0]/2));
+
+  const whiteMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf1ede4, roughness: 0.18, metalness: 0.0,
+    clearcoat: 0.85, clearcoatRoughness: 0.10, envMapIntensity: 1.1,
+  });
+  const blackMat = new THREE.MeshPhysicalMaterial({
+    color: 0x121519, roughness: 0.24, metalness: 0.04,
+    clearcoat: 0.65, clearcoatRoughness: 0.16, envMapIntensity: 1.35,
+  });
+  const pressedMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd8b272, roughness: 0.22, clearcoat: 0.75, clearcoatRoughness: 0.12,
+  });
+  const glowMats = NOTE_COLORS.map(c => new THREE.MeshStandardMaterial({
+    color: c, emissive: c, emissiveIntensity: 1.25, roughness: 0.3,
+  }));
+
+  // the same key light that falls on the hands (keyEmitters in the skin shader) also falls on the piano around the pressed
+  // key, so it reads as one light source (user, 2026-11-21: "it only lights the hands"). 0-4 left fingers, 5-9 right.
+  const spillEmitters = Array.from({ length: 10 }, () => new THREE.Vector4(0, 0, 0, 0));
+  const spillTints = Array.from({ length: 10 }, () => new THREE.Color());
+  const spillPatched = new WeakSet();
+  function addKeySpill(material) {
+    if (!material || spillPatched.has(material) || !(material.isMeshStandardMaterial || material.isMeshPhysicalMaterial)) return;
+    spillPatched.add(material);
+    const before = material.onBeforeCompile, prevKey = material.customProgramCacheKey.bind(material);
+    material.customProgramCacheKey = () => prevKey() + '-key-spill';
+    material.onBeforeCompile = (shader, renderer) => {
+      before?.call(material, shader, renderer);
+      shader.uniforms.spillEmitters = { value: spillEmitters };
+      shader.uniforms.spillTints = { value: spillTints };
+      shader.fragmentShader = 'uniform vec4 spillEmitters[10];\nuniform vec3 spillTints[10];\n' +
+        shader.fragmentShader.replace('#include <lights_fragment_begin>', `
+          #include <lights_fragment_begin>
+          for (int i = 0; i < 10; i++) {
+            if (spillEmitters[i].w <= 0.0) continue;
+            vec3 ray = (viewMatrix * vec4(spillEmitters[i].xyz, 1.0)).xyz - geometryPosition;
+            float d = length(ray);
+            float falloff = 1.0 - smoothstep(0.02, 0.13, d);
+            IncidentLight spill;
+            spill.visible = true;
+            spill.direction = ray / max(d, .0001);
+            spill.color = spillTints[i] * (spillEmitters[i].w * falloff * falloff);
+            // diffuse only: a point source this close to glossy clear-coated keys drew a hard white specular dot
+            // next to the fingertip (user report 2026-11-23); the coloured glow on the key and case stays
+            reflectedLight.directDiffuse += saturate(dot(geometryNormal, spill.direction)) * spill.color * BRDF_Lambert(material.diffuseColor);
+          }`);
+    };
+    material.needsUpdate = true;
+  }
+  for (const mat of [whiteMat, blackMat, ...glowMats]) addKeySpill(mat);
+  pianoCaseGroup.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(addKeySpill); });
+
+  const SPILL_GAIN = 0.8;              // the "key light" slider scales hands and piano together
+
+  // contact shadow: a soft dark pool on the keys under each hand. The key light's own shadow is faint under the studio
+  // environment light, so this is what reads as "the shadow under the hands" (user 2026-11-23). It darkens as the palm
+  // nears the keys and slides away from the key light (direction/height sliders).
+  const contactTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(.45, 'rgba(0,0,0,.62)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+  })();
+  const contactShadows = ['L', 'R'].map(() => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      map: contactTex, color: 0x000000, transparent: true, depthWrite: false, toneMapped: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
+    m.rotation.x = -Math.PI / 2; m.renderOrder = 1; m.visible = false;
+    scene.add(m);
+    return m;
+  });
+  let contactY = null;
+  const palmPos = new THREE.Vector3(), tipPos = new THREE.Vector3();
+  function placeContactShadows(show) {
+    if (contactY === null) {   // top of the white keys, measured once from a white key mesh
+      const white = Object.values(keyMesh).find(k => k.isWhite);
+      contactY = white ? new THREE.Box3().setFromObject(white.mesh).max.y + .0004 : .02;
+    }
+    const strength = lighting.contact * (lighting.shadowOn === false ? 0 : 1);
+    ['L', 'R'].forEach((s, n) => {
+      const m = contactShadows[n], side = activeRig?.keyLights?.[s];
+      m.visible = Boolean(show && side && strength > 0);
+      if (!m.visible) return;
+      palmPos.set(0, 0, 0);
+      for (const tip of side.tips) palmPos.add(tipPos.copy(tip.offset).applyMatrix4(tip.bone.matrixWorld));
+      palmPos.multiplyScalar(1 / side.tips.length);
+      const lift = Math.max(0, palmPos.y - contactY);
+      // the pool slides away from the light: further when the light is low
+      const az = THREE.MathUtils.degToRad(lighting.angle), el = THREE.MathUtils.degToRad(Math.max(15, lighting.height));
+      const slide = Math.min(.06, (lift + .02) / Math.tan(el));
+      m.position.set(palmPos.x - Math.sin(az) * slide, contactY, palmPos.z + .018 - Math.cos(az) * slide);
+      const spread = (.11 + lift * .9) * (0.85 + lighting.soft * .5);
+      m.scale.set(spread, spread * 1.25, 1);
+      m.material.opacity = THREE.MathUtils.clamp(strength * .55 * (1 - lift / .12), 0, .9);
+    });
+  }
+  const keyFinishes = createKeyFinishes(layout, renderer);
+  for (const mat of [whiteMat,blackMat]) keyFinishes.shade(mat);
+  for (const mat of [pressedMat,...glowMats]) keyFinishes.shade(mat,true);
+  const keyMesh = {};
+  const keyMetaByPitch = new Map();
+  const keyRayMeshes = [];
+  const keyLabelGeos = [];
+  const KEY_ATLAS_COLS = 22;
+  const KEY_CELL_W = 92;
+  const KEY_CELL_H = 128;
+  const KEY_ATLAS_W = 2048;
+  const KEY_ATLAS_H = 512;
+  const keyAtlasScale = renderer.capabilities.maxTextureSize >= 4096 ? 2 : 1;
+  const keyLabelCanvas = document.createElement('canvas');
+  keyLabelCanvas.width = KEY_ATLAS_W * keyAtlasScale;
+  keyLabelCanvas.height = KEY_ATLAS_H * keyAtlasScale;
+  const keyLabelCtx = keyLabelCanvas.getContext('2d');
+  const keyLabelTex = new THREE.CanvasTexture(keyLabelCanvas);
+  keyLabelTex.colorSpace = THREE.SRGBColorSpace;
+  keyLabelTex.anisotropy = 4;
+  const keyLabelMat = new THREE.MeshBasicMaterial({
+    map: keyLabelTex,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    toneMapped: false,
+  });
+  let barY = 0.013;
+  for (const b of layout.bodyColliders || []) {
+    barY = Math.max(barY, b.positionM[1] + b.sizeM[1] / 2 + 0.004);
+  }
+  for (const k of layout.keys) {
+    const pivot = new THREE.Group();
+    pivot.position.set(...k.restPositionM).add(new THREE.Vector3(...k.motion.pivotLocalM));
+    let geo;
+    if (k.geometry.verticesLocalM) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(k.geometry.verticesLocalM.flat(), 3));
+      g.setIndex(k.geometry.faces.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]));
+      geo = g.toNonIndexed();
+      geo.computeVertexNormals();
+    } else {
+      geo = new THREE.BoxGeometry(...k.geometry.sizeM);
+    }
+    if (k.white) {
+      const vertices = geo.getAttribute('position'), colors = [];
+      for (let i = 0; i < vertices.count; i++) {
+        const depth = vertices.getZ(i) / k.geometry.sizeM[2] + .5;
+        const value = .70 + .30 * THREE.MathUtils.clamp(depth * 1.7, 0, 1);
+        colors.push(value, value, value);
+      }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    }
+    keyFinishes.mapGeometry(geo,k);
+    const baseMat = k.white ? whiteMat : blackMat;
+    const m = new THREE.Mesh(geo, baseMat);
+    m.position.set(...k.motion.pivotLocalM).multiplyScalar(-1);
+    m.castShadow = m.receiveShadow = true;
+    pivot.add(m);
+    const pitchNum = Number(String(k.id).replace(/^Key/, ''));
+    let labelMesh = null;
+    if (Number.isInteger(pitchNum) && pitchNum >= 21 && pitchNum <= 108) {
+      const idx = pitchNum - 21;
+      const col = idx % KEY_ATLAS_COLS;
+      const row = Math.floor(idx / KEY_ATLAS_COLS);
+      const u0 = (col * KEY_CELL_W + 1) / KEY_ATLAS_W;
+      const u1 = ((col + 1) * KEY_CELL_W - 1) / KEY_ATLAS_W;
+      const v0 = 1 - ((row + 1) * KEY_CELL_H - 1) / KEY_ATLAS_H;
+      const v1 = 1 - (row * KEY_CELL_H + 1) / KEY_ATLAS_H;
+      const lw = k.geometry.sizeM[0] * (k.white ? 0.88 : 0.90);
+      const lh = k.white ? 0.034 : 0.022;
+      const lGeo = new THREE.PlaneGeometry(lw, lh).rotateX(-Math.PI / 2);
+      const uvAttr = lGeo.attributes.uv;
+      for (let vi = 0; vi < uvAttr.count; vi++) {
+        const u = uvAttr.getX(vi), v = uvAttr.getY(vi);
+        uvAttr.setXY(vi, u0 + u * (u1 - u0), v0 + v * (v1 - v0));
+      }
+      uvAttr.needsUpdate = true;
+      keyLabelGeos.push(lGeo);
+      const cx = -k.motion.pivotLocalM[0];
+      const topY = -k.motion.pivotLocalM[1] + k.geometry.sizeM[1] * 0.5 + 0.00035;
+      const frontZ = -k.motion.pivotLocalM[2] + k.geometry.sizeM[2] * 0.5;
+      labelMesh = new THREE.Mesh(lGeo, keyLabelMat);
+      labelMesh.position.set(cx, topY, frontZ - (k.white ? 0.023 : 0.016));
+      labelMesh.renderOrder = 3;
+      labelMesh.visible = false;
+      pivot.add(labelMesh);
+    }
+    keysGroup.add(pivot);
+    const entry = {
+      id: k.id,
+      pivot,
+      mesh: m,
+      base: baseMat,
+      litMaterial: (() => { const lm = pressedMat.clone(); addKeySpill(lm); keyFinishes.shade(lm,true); return lm; })(),
+      labelMesh,
+      isWhite: !!k.white,
+      pitch: Number.isInteger(pitchNum) ? pitchNum : null,
+      x: k.restPositionM[0],
+      w: k.white ? 0.019 : 0.011,
+      maxAngle: k.motion?.maxAngleRad || (k.white ? 0.06 : 0.075),
+      pressed: false,
+      pressLevel: 0,
+    };
+    keyMesh[k.id] = entry;
+    if (Number.isInteger(pitchNum)) {
+      m.userData.pitch = pitchNum;
+      keyMetaByPitch.set(pitchNum, entry);
+      keyRayMeshes.push(m);
+    }
+  }
+
+  // Opaque matte keybed seal below keysGroup so custom/chroma backdrops never bleed through inter-key gaps.
+  const keybedBacker = new THREE.Mesh(
+    new THREE.BoxGeometry(1.220, 0.008, 0.146),
+    new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.92, metalness: 0.04 }),
+  );
+  keybedBacker.position.set(0, -0.022, -0.075);
+  keybedBacker.receiveShadow = true;
+  keybedBacker.name = 'keybed-backer';
+  keysGroup.add(keybedBacker);
+
+  const keyModels = createKeyModels(layout, keysGroup, keyMesh, addKeySpill);
+  let lastKeyLabelSig = '';
+  function setKeyLabels({ mode = 'off', format = 'sharp', keycaps = null, helperNotes = false } = {}) {
+    const kcEntries = keycaps instanceof Map ? [...keycaps.entries()].sort((a, b) => a[0] - b[0]) : [];
+    const sig = `${mode}|${format}|${helperNotes ? 1 : 0}|${kcEntries.map(([p, v]) => `${p}:${v.label}:${v.hand}`).join(',')}`;
+    if (sig === lastKeyLabelSig) return;
+    lastKeyLabelSig = sig;
+    keyLabelCtx.setTransform(1, 0, 0, 1, 0, 0);
+    keyLabelCtx.clearRect(0, 0, keyLabelCanvas.width, keyLabelCanvas.height);
+    keyLabelCtx.setTransform(keyAtlasScale, 0, 0, keyAtlasScale, 0, 0);
+    keyLabelCtx.textAlign = 'center';
+    keyLabelCtx.textBaseline = 'middle';
+    keyLabelCtx.lineJoin = 'round';
+    keyLabelCtx.lineCap = 'round';
+    const roundRect = (ctx, x, y, w, h, r) => {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+      else ctx.rect(x, y, w, h);
+    };
+    for (const entry of keyMetaByPitch.values()) {
+      const pitch = entry.pitch;
+      if (pitch == null || pitch < 21 || pitch > 108 || !entry.labelMesh) continue;
+      const cap = keycaps instanceof Map ? keycaps.get(pitch) : null;
+      const showNote = mode === 'all' || (mode === 'white' && entry.isWhite) || (mode === 'c' && pitch % 12 === 0) || (helperNotes && Boolean(cap));
+      entry.labelMesh.visible = Boolean(showNote || cap);
+      if (!entry.labelMesh.visible) continue;
+      const idx = pitch - 21;
+      const col = idx % KEY_ATLAS_COLS;
+      const row = Math.floor(idx / KEY_ATLAS_COLS);
+      const cx = col * KEY_CELL_W + KEY_CELL_W * 0.5;
+      const cyTop = row * KEY_CELL_H;
+
+      if (cap?.label) {
+        const boxW = entry.isWhite ? 62 : 70;
+        const boxH = showNote ? 42 : 52;
+        const by = cyTop + (showNote ? 18 : 38);
+        roundRect(keyLabelCtx, cx - boxW * 0.5, by, boxW, boxH, 11);
+        if (entry.isWhite) {
+          keyLabelCtx.fillStyle = 'rgba(18, 24, 34, 0.90)';
+          keyLabelCtx.fill();
+          keyLabelCtx.lineWidth = 3.5;
+          keyLabelCtx.strokeStyle = cap.hand === 'L' ? '#5ec2ff' : '#f0c674';
+          keyLabelCtx.stroke();
+          keyLabelCtx.fillStyle = '#fff8e8';
+        } else {
+          keyLabelCtx.fillStyle = cap.hand === 'L' ? '#6fd0ff' : '#f2c777';
+          keyLabelCtx.fill();
+          keyLabelCtx.fillStyle = '#11161f';
+        }
+        const kSz = cap.label.length > 2 ? 22 : 28;
+        keyLabelCtx.font = `700 ${kSz}px "Segoe UI", "Inter", system-ui, sans-serif`;
+        keyLabelCtx.fillText(cap.label, cx, by + boxH * 0.52);
+      }
+
+      if (showNote) {
+        const text = formatNoteName(pitch, format);
+        const isC = pitch % 12 === 0;
+        const ny = cyTop + (cap?.label ? 92 : 66);
+        const fSz = entry.isWhite ? (text.length >= 4 ? 22 : 26) : (text.length >= 4 ? 21 : 24);
+        keyLabelCtx.font = `700 ${fSz}px "Segoe UI", "Inter", system-ui, sans-serif`;
+        if (entry.isWhite) {
+          keyLabelCtx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          keyLabelCtx.lineWidth = 4;
+          keyLabelCtx.strokeText(text, cx, ny);
+          keyLabelCtx.fillStyle = isC ? '#9c5a10' : '#18202c';
+          keyLabelCtx.fillText(text, cx, ny);
+        } else {
+          keyLabelCtx.strokeStyle = 'rgba(6, 10, 16, 0.92)';
+          keyLabelCtx.lineWidth = 5;
+          keyLabelCtx.strokeText(text, cx, ny);
+          keyLabelCtx.fillStyle = '#f8f5ef';
+          keyLabelCtx.fillText(text, cx, ny);
+        }
+      }
+    }
+    keyLabelTex.needsUpdate = true;
+    needsDraw = true;
+    draw();
+  }
+
+  // Falling Notes & Live/Song Unified VFX Engine
+  const vfxRoot = new THREE.Group();
+  scene.add(vfxRoot);
+  const NOTE_LINE = -0.15;
+  const fallingNotes = createFallingNotes(vfxRoot, keyMesh, NOTE_LINE, barY);
+  // Note lane length (m) from the strike line to where the picture's height `top` (1 = top edge, centre column) meets
+  // the lane: flat on the keys, or standing up at the strike line when upright. A fixed 0.572 m lane ended at 31-72 %
+  // of a 9:16 frame (user 2026-11-24); this keeps the notes starting at the same place in the picture in any view.
+  let laneNow = 0.572;
+  function laneReach(top = 1, upright = false) {
+    // the camera that draws the picture: the overhead view ('top') is orthographic, so a ray through the picture's
+    // top edge is built by unprojecting it, which fits both kinds
+    const cam = overheadView ? overhead : camera;
+    cam.updateMatrixWorld();
+    const pos = new THREE.Vector3(0, 2 * top - 1, -1).unproject(cam);
+    const dir = new THREE.Vector3(0, 2 * top - 1, 1).unproject(cam).sub(pos);
+    const MAX = 3.0, MIN = 0.12;
+    const hit = upright ? (NOTE_LINE - pos.z) / dir.z : (barY - pos.y) / dir.y;
+    if (!(hit > 0) || !Number.isFinite(hit)) return MAX;   // the edge looks away from the lane (above the horizon)
+    const reach = upright ? pos.y + dir.y * hit - barY : NOTE_LINE - (pos.z + dir.z * hit);
+    return Math.min(MAX, Math.max(MIN, reach));
+  }
+
+  // Live Note State (rendered through fallingNotes.updateLive for full studio VFX parity)
+  const liveActive = new Map();
+  const liveReleased = [];
+  let strikeIndex = 0;
+  let livePedalDown = false;
+  let liveClock = 0;
+
+  // Rig Management (Blender v7 / v8 Hands)
+  const rigCache = new Map();
+  let activeRig = null;
+  async function loadRig(variant) {
+    const version = 'v8';
+    const ASSET = `../hand-workshop/blender-v8/hands-${variant}`;
+    const [gltf, rig] = await Promise.all([
+      new GLTFLoader().loadAsync(ASSET + '.glb'),
+      fetch(ASSET + '.rig.json').then(r => r.json()),
+    ]);
+    const model = gltf.scene;
+    const bones = {};
+    const restQ = {};
+    model.traverse(o => {
+      if (o.isBone) { bones[o.name] = o; restQ[o.name] = o.quaternion.clone(); }
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.frustumCulled = false;
+        if (o.material) o.material.envMapIntensity = 0.62;
+      }
+    });
+    const updateCorrectives = await setupCorrectives(THREE, model, rig, bones, restQ, new URL(ASSET + '.glb', location.href));
+    const keyLights = {};
+    for (const [side, spec] of Object.entries(rig.surfaceCorrectives.hands)) {
+      const material = model.getObjectByName(spec.meshName).material;
+      const emitters = Array.from({length:5}, () => new THREE.Vector4(0,0,0,0));
+      const colors = Array.from({length:5}, () => new THREE.Color());
+      const tips = Object.values(rig.hands[side].fingers).map(f => ({
+        bone:bones[f.jointNames.at(-1)], offset:new THREE.Vector3(...f.padOffsetDistalLocal),
+      }));
+      keyLights[side] = {emitters, colors, tips};
+      const wrinkleShader = material.onBeforeCompile;
+      const previousKey = material.customProgramCacheKey();
+      material.customProgramCacheKey = () => previousKey + '-key-bounce';
+      material.onBeforeCompile = shader => {
+        wrinkleShader(shader);
+        shader.uniforms.keyEmitters = {value:emitters};
+        shader.uniforms.keyTints = {value:colors};
+        shader.fragmentShader = 'uniform vec4 keyEmitters[5];\nuniform vec3 keyTints[5];\n' +
+          shader.fragmentShader.replace('#include <lights_fragment_begin>', `
+            #include <lights_fragment_begin>
+            for (int i = 0; i < 5; i++) {
+              if (keyEmitters[i].w <= 0.0) continue;
+              vec3 ray = (viewMatrix * vec4(keyEmitters[i].xyz,1.0)).xyz - geometryPosition;
+              float d = length(ray);
+              float falloff = 1.0 - smoothstep(0.026, 0.090, d);
+              IncidentLight bounce;
+              bounce.visible = true;
+              bounce.direction = ray / max(d,.0001);
+              bounce.color = keyTints[i] * (keyEmitters[i].w * falloff * falloff);
+              RE_Direct(bounce, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+            }`);
+      };
+    }
+    const helper = new THREE.SkeletonHelper(model);
+    helper.visible = false;
+    helper.material.depthTest = false;
+    const appearance = createHandAppearance(model, rig, addKeySpill);
+    return { version, variant, model, bones, helper, updateCorrectives, keyLights, appearance };
+  }
+  const wantedRig = () => layers.handStyle === 'natural2' ? 'natural2' : 'v8';
+  async function showRig() {
+    let variant, next;
+    do {
+      variant = wantedRig();
+      if (!rigCache.has(variant)) {
+        rigCache.set(variant, loadRig(variant).catch(error => {
+          rigCache.delete(variant);
+          throw error;
+        }));
+      }
+      next = await rigCache.get(variant);
+    } while (variant !== wantedRig());
+    if (activeRig !== next) {
+      if (activeRig) scene.remove(activeRig.model, activeRig.helper);
+      activeRig = next;
+      if (motion?.rootTranslationM) next.model.position.set(...motion.rootTranslationM);
+      scene.add(next.model, next.helper);
+    }
+    return next;
+  }
+
+  // Mutable Studio State
+  let motion = null;
+  let songTime = 0;
+  let needsDraw = true;
+  // backdrop: null = the lighting mood's colour; a THREE.Color (green/blue screen, custom) or a THREE.Texture (image)
+  let backdrop = null;
+  let rawBgImg = null;
+  let rawBgUrl = null;
+  let bgAdjust = { brightness: 0.55, blur: 4, saturation: 0.85, tintStrength: 0.25, tintColor: '#0a101a' };
+  function renderBackdropImage() {
+    if (!rawBgImg) return;
+    const nw = rawBgImg.naturalWidth || rawBgImg.width || 1280;
+    const nh = rawBgImg.naturalHeight || rawBgImg.height || 720;
+    const scale = Math.min(1, 1920 / Math.max(nw, nh, 1));
+    const w = Math.max(2, Math.round(nw * scale));
+    const h = Math.max(2, Math.round(nh * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#050608';
+    ctx.fillRect(0, 0, w, h);
+    const bright = Math.max(0, Number(bgAdjust.brightness ?? 0.55));
+    const sat = Math.max(0, Number(bgAdjust.saturation ?? 0.85));
+    const blur = Math.max(0, Number(bgAdjust.blur ?? 4));
+    const pad = Math.ceil(blur * 2);
+    ctx.save();
+    ctx.filter = `brightness(${bright}) saturate(${sat}) blur(${blur}px)`;
+    ctx.drawImage(rawBgImg, -pad, -pad, w + pad * 2, h + pad * 2);
+    ctx.restore();
+    const tint = Math.max(0, Math.min(1, Number(bgAdjust.tintStrength ?? 0)));
+    if (tint > 0) {
+      ctx.save();
+      ctx.globalAlpha = tint;
+      ctx.fillStyle = bgAdjust.tintColor || '#0a101a';
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+    if (backdrop?.isTexture) backdrop.dispose();
+    backdrop = new THREE.CanvasTexture(canvas);
+    backdrop.colorSpace = THREE.SRGBColorSpace;
+    backdrop.needsUpdate = true;
+    updateVisibility();
+    needsDraw = true;
+    draw();
+  }
+  let moodId = 'concert-noir';
+  let moodBgColor = new THREE.Color(LIGHTING_MOODS[moodId].bg);
+  let fxOptions = presetOptions('cinema');
+  const layers = {
+    hands: true,
+    handStyle: 'natural', keyFinish: 'classic',
+    pianoCase: false,
+    keys: true,
+    fallingNotes: true,
+    alphaBg: false,
+    skeleton: false,
+    handUnderGlow: true,
+    handLightGain: 1,
+  };
+  const camState = {
+    target: new THREE.Vector3(...CAMERA_PRESETS.concert45.target),
+    distance: CAMERA_PRESETS.concert45.distance,
+    yaw: CAMERA_PRESETS.concert45.yaw,
+    pitch: CAMERA_PRESETS.concert45.pitch,
+    fov: CAMERA_PRESETS.concert45.fov,
+  };
+
+  // Alpha Blend Guard for Additive VFX Materials
+  const originalBlendProps = new WeakMap();
+  function syncBlendModeForAlpha(isAlpha) {
+    const visit = obj => {
+      if (!obj.isMesh && !obj.isPoints) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        if (!originalBlendProps.has(mat) && mat.blending === THREE.AdditiveBlending) {
+          originalBlendProps.set(mat, {
+            blending: mat.blending,
+            blendSrc: mat.blendSrc,
+            blendDst: mat.blendDst,
+            blendEquation: mat.blendEquation,
+            blendSrcAlpha: mat.blendSrcAlpha,
+            blendDstAlpha: mat.blendDstAlpha,
+          });
+        }
+        const orig = originalBlendProps.get(mat);
+        if (!orig) continue;
+        if (isAlpha) {
+          if (mat.blending !== THREE.CustomBlending) {
+            mat.blending = THREE.CustomBlending;
+            mat.blendSrc = THREE.SrcAlphaFactor;
+            mat.blendDst = THREE.OneFactor;
+            mat.blendEquation = THREE.AddEquation;
+            mat.blendSrcAlpha = THREE.ZeroFactor;
+            mat.blendDstAlpha = THREE.OneFactor;
+          }
+        } else if (mat.blending !== orig.blending) {
+          mat.blending = orig.blending;
+          mat.blendSrc = orig.blendSrc;
+          mat.blendDst = orig.blendDst;
+          mat.blendEquation = orig.blendEquation;
+          mat.blendSrcAlpha = orig.blendSrcAlpha;
+          mat.blendDstAlpha = orig.blendDstAlpha;
+        }
+      }
+    };
+    vfxRoot.traverse(visit);
+  }
+
+  function applyMoodState() {
+    const m = LIGHTING_MOODS[moodId] || LIGHTING_MOODS['concert-noir'];
+    moodBgColor.set(m.bg);
+    keyLight.color.setHex(m.keyColor);
+    keyLight.intensity = m.keyIntensity * lighting.key;
+    rimLight.color.setHex(m.rimColor);
+    rimLight.intensity = m.rimIntensity * lighting.rim;
+    fillLight.color.setHex(m.fillColor);
+    fillLight.intensity = m.fillIntensity * lighting.fill;
+    hemi.color.setHex(m.hemiSky);
+    hemi.groundColor.setHex(m.hemiGround);
+    hemi.intensity = m.hemiIntensity * lighting.ambient;
+    placeKeyLight();
+    scene.environmentIntensity = m.envIntensity * (fxOptions.reflectionGain ?? 1);
+    whiteMat.color.setHex(moodId === 'recital' ? 0x82868a : 0xf1ede4);
+    if (whiteMat.vertexColors !== (moodId === 'recital')) {
+      whiteMat.vertexColors = moodId === 'recital';
+      whiteMat.needsUpdate = true;
+    }
+    keysGroup.getObjectByName('key-felt').material.color.setHex(moodId === 'recital' ? 0x4c2227 : 0x73111f);
+    whiteMat.roughness = moodId === 'recital' ? .48 : .18;
+    whiteMat.clearcoat = moodId === 'recital' ? .20 : .85;
+  }
+
+  function applyCamera() {
+    const { target, distance, yaw, pitch, fov } = camState;
+    camera.position.set(
+      target.x + distance * Math.sin(yaw) * Math.cos(pitch),
+      target.y + distance * Math.sin(pitch),
+      target.z + distance * Math.cos(yaw) * Math.cos(pitch)
+    );
+    camera.lookAt(target);
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    if (overheadView) {
+      const p = CAMERA_PRESETS.top;
+      const height = keyboardWidth / camera.aspect * distance / p.distance
+        * Math.tan(THREE.MathUtils.degToRad(fov/2)) / Math.tan(THREE.MathUtils.degToRad(p.fov/2));
+      overhead.top = height/2;
+      overhead.bottom = -height/2;
+      overhead.right = height * camera.aspect/2;
+      overhead.left = -overhead.right;
+      overhead.updateProjectionMatrix();
+      overhead.position.copy(camera.position);
+      overhead.quaternion.copy(camera.quaternion);
+      overhead.position.z += -.15 - .205 * height - p.target[2];
+    }
+  }
+
+  // Orbit + Pan + Zoom Interaction (plus optional direct 3D key picking in live mode)
+  const cv = renderer.domElement;
+  const raycaster = new THREE.Raycaster();
+  const rayNdc = new THREE.Vector2();
+  let liveKeyPointer = null;
+  const liveKeyDrags = new Map();
+  function pickKeyPitch(clientX, clientY) {
+    if (!layers.keys || !keyRayMeshes.length) return null;
+    const rect = cv.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    rayNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    rayNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(rayNdc, overheadView ? overhead : camera);
+    const hits = raycaster.intersectObjects(keyRayMeshes, false);
+    const p = hits.length ? hits[0].object.userData?.pitch : null;
+    return Number.isInteger(p) ? p : null;
+  }
+  function setLiveKeyPointer(handlers) {
+    if (liveKeyPointer && liveKeyDrags.size) {
+      for (const [pid, pitch] of liveKeyDrags) {
+        if (pitch != null) liveKeyPointer.onNoteOff?.(pid, pitch);
+      }
+      liveKeyDrags.clear();
+    }
+    liveKeyPointer = handlers || null;
+    if (!liveKeyPointer) cv.style.cursor = '';
+  }
+  let drag = null;
+  cv.onpointerdown = e => {
+    if (liveKeyPointer && e.button === 0 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      const pitch = pickKeyPitch(e.clientX, e.clientY);
+      if (pitch != null) {
+        liveKeyDrags.set(e.pointerId, pitch);
+        try { cv.setPointerCapture(e.pointerId); } catch {}
+        liveKeyPointer.onNoteOn?.(e.pointerId, pitch);
+        return;
+      }
+    }
+    drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 };
+    cv.setPointerCapture(e.pointerId);
+  };
+  cv.onpointerup = cv.onpointercancel = e => {
+    if (liveKeyDrags.has(e.pointerId)) {
+      const prev = liveKeyDrags.get(e.pointerId);
+      liveKeyDrags.delete(e.pointerId);
+      if (prev != null) liveKeyPointer?.onNoteOff?.(e.pointerId, prev);
+      return;
+    }
+    drag = null;
+  };
+  cv.oncontextmenu = e => e.preventDefault();
+  cv.onpointermove = e => {
+    if (liveKeyDrags.has(e.pointerId)) {
+      const prev = liveKeyDrags.get(e.pointerId);
+      const next = pickKeyPitch(e.clientX, e.clientY);
+      if (next !== prev) {
+        if (prev != null) liveKeyPointer?.onNoteOff?.(e.pointerId, prev);
+        if (next != null) liveKeyPointer?.onNoteOn?.(e.pointerId, next);
+        liveKeyDrags.set(e.pointerId, next);
+      }
+      return;
+    }
+    if (!drag) {
+      if (liveKeyPointer) cv.style.cursor = pickKeyPitch(e.clientX, e.clientY) != null ? 'pointer' : '';
+      return;
+    }
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (drag.pan) {
+      const scale = camState.distance * 0.0014;
+      camState.target.x = THREE.MathUtils.clamp(camState.target.x - dx * scale, -0.75, 0.75);
+      camState.target.z = THREE.MathUtils.clamp(camState.target.z - dy * scale, -0.75, 0.45);
+    } else {
+      camState.yaw = THREE.MathUtils.clamp(camState.yaw - dx * 0.006, -Math.PI, Math.PI);
+      camState.pitch = THREE.MathUtils.clamp(camState.pitch + dy * 0.006, -0.15, 1.54);
+    }
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    needsDraw = true;
+    opts.onCameraChange?.(getCameraState());
+  };
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    camState.distance = THREE.MathUtils.clamp(camState.distance * Math.exp(e.deltaY * 0.001), 0.16, 5.0);
+    needsDraw = true;
+    opts.onCameraChange?.(getCameraState());
+  }, { passive: false });
+
+  window.addEventListener('piano-vfx-video-ready', () => { needsDraw = true; });
+
+  function updateVisibility() {
+    if (activeRig) {
+      activeRig.model.visible = Boolean(layers.hands && motion?.hands);
+      if (activeRig.model.visible) activeRig.appearance.set(layers.handStyle === 'natural2' ? 'natural' : layers.handStyle);
+      activeRig.helper.visible = Boolean(layers.hands && motion?.hands && layers.skeleton);
+    }
+    pianoCaseGroup.visible = layers.pianoCase;
+    keysGroup.visible = layers.keys;
+    stageFloor.visible = !layers.alphaBg && layers.pianoCase;
+    vfxRoot.visible = layers.fallingNotes;
+    scene.background = layers.alphaBg ? null : (backdrop || moodBgColor);
+    syncBlendModeForAlpha(layers.alphaBg);
+  }
+
+  const padPosition = new THREE.Vector3();
+  const keyWhite = new THREE.Color(0xffffff);
+  function applyBakedAt(t) {
+    songTime = t;
+    needsDraw = true;
+    const useSong = Boolean(motion && layers.songNotes !== false);
+    const pose = motion ? sampleMotion(motion, t) : null;
+    if (useSong && activeRig && motion.hands) {
+      for (const s of ['L', 'R']) {
+        const names = motion.hands[s].bones;
+        activeRig.bones[names[0]].position.set(...pose[s].t);
+        names.forEach((name, b) => {
+          activeRig.bones[name].quaternion.set(
+            pose[s].q[4 * b], pose[s].q[4 * b + 1], pose[s].q[4 * b + 2], pose[s].q[4 * b + 3]
+          );
+        });
+      }
+      activeRig.updateCorrectives();
+      activeRig.appearance.sample(motion, t);
+      activeRig.model.updateMatrixWorld(true);
+    }
+    placeContactShadows(useSong && activeRig?.model.visible && motion?.hands);
+    const sampledFx = sampleEffectTimeline(fxOptions, t);
+    glowMats[5].emissive.set(sampledFx.left);
+    glowMats[6].emissive.set(sampledFx.right);
+    glowMats[5].color.copy(glowMats[5].emissive);
+    glowMats[6].color.copy(glowMats[6].emissive);
+
+    let lit = {};
+    laneNow = laneReach(sampledFx.laneTop ?? 1, !!sampledFx.upright);
+    const laneFx = { ...sampledFx, laneLength: laneNow };
+    if (useSong) {
+      lit = fallingNotes.update(t, layers.fallingNotes, laneFx);
+    } else {
+      liveClock = performance.now() / 1000;
+      const liveItems = [...liveActive.values(), ...liveReleased.slice().reverse()];
+      lit = fallingNotes.updateLive(liveClock, layers.fallingNotes, laneFx, liveItems);
+      for (const item of liveActive.values()) item.keyRef.liveColor = item.color;
+    }
+    for (const [id, k] of Object.entries(keyMesh)) {
+      const songAng = useSong ? (pose.keys[id] || 0) : 0;
+      const liveBoost = k.pressLevel > 0.01 ? k.pressLevel * k.maxAngle : 0;
+      const ang = Math.max(songAng, liveBoost);
+      k.pivot.rotation.x = ang;
+      const litId = lit[id] || 0;
+      const kc = litId ? fallingNotes.keyColor(id) : null;
+      if (sampledFx.highlightKeys === false) {
+        k.mesh.material = k.base;
+      } else if (ang > 1e-4 && k.pressLevel > 0.01) {
+        k.litMaterial.color.copy(k.liveColor || new THREE.Color(sampledFx.right));
+        k.litMaterial.emissive.copy(k.litMaterial.color);
+        k.litMaterial.emissiveIntensity = 0.95 * (sampledFx.intensity ?? 0.9);
+        k.mesh.material = k.litMaterial;
+      } else if (ang > 1e-4 && kc) {
+        k.litMaterial.color.copy(kc);
+        k.litMaterial.emissive.copy(k.litMaterial.color);
+        k.litMaterial.emissiveIntensity = 0.85 * (sampledFx.intensity ?? 0.8);
+        k.mesh.material = k.litMaterial;
+      } else if (ang > 1e-4) {
+        k.mesh.material = litId ? glowMats[litId - 1] : pressedMat;
+      } else {
+        k.mesh.material = k.base;
+      }
+    }
+
+    keyFinishes.sample(useSong ? t : liveClock);
+    keyModels.sample(useSong ? t : liveClock,useSong ? motion : null);
+    const active = [];
+    if (activeRig) for (const side of Object.values(activeRig.keyLights)) {
+      for (const light of side.emitters) light.w = 0;
+    }
+    for (const light of spillEmitters) light.w = 0;
+    if (useSong) {
+      for (const c of motion.contacts || []) {
+        if (t < c.phases.press[0] || t > c.phases.release[1]) continue;
+        active.push(`${c.hand}${c.finger}->${c.keyId}`);
+        if (!layers.handUnderGlow || !layers.hands || !motion.hands || !activeRig) continue;
+        const key = keyMesh[c.keyId], side = activeRig.keyLights[c.hand], i = c.finger-1;
+        const depth = THREE.MathUtils.clamp((pose.keys[c.keyId] || 0)/key.maxAngle,0,1);
+        const power = 13 * depth * (sampledFx.intensity ?? .8) * layers.handLightGain;
+        if (power <= side.emitters[i].w) continue;
+        const tip = side.tips[i];
+        padPosition.copy(tip.offset).applyMatrix4(tip.bone.matrixWorld);
+        const tint = lit[c.keyId] && fallingNotes.keyColor(c.keyId);
+        if (tint) side.colors[i].copy(tint);
+        else side.colors[i].set(c.hand === 'L' ? sampledFx.left : sampledFx.right);
+        const color = side.colors[i];
+        const peak = Math.max(color.r,color.g,color.b);
+        if (peak > .001) color.multiplyScalar(1/Math.max(.2,peak)).lerp(keyWhite, .12);
+        side.emitters[i].set(key.x-.008, .047, THREE.MathUtils.clamp(padPosition.z,-.14,-.005)-.014, power);
+        const j = (c.hand === 'L' ? 0 : 5) + i;           // the same light on the keys and case, a little softer than on skin
+        spillEmitters[j].copy(side.emitters[i]); spillEmitters[j].w = power * SPILL_GAIN;
+        spillTints[j].copy(color);
+      }
+    } else if (layers.handUnderGlow && liveActive.size > 0) {
+      let spillIdx = 0;
+      for (const item of liveActive.values()) {
+        if (spillIdx >= spillEmitters.length) break;
+        const k = item.keyRef;
+        const depth = THREE.MathUtils.clamp(k.pressLevel, 0, 1);
+        const power = 13 * depth * (sampledFx.intensity ?? .8) * layers.handLightGain;
+        if (power <= 0) continue;
+        const color = spillTints[spillIdx].copy(item.color);
+        const peak = Math.max(color.r, color.g, color.b);
+        if (peak > .001) color.multiplyScalar(1 / Math.max(.2, peak)).lerp(keyWhite, .12);
+        spillEmitters[spillIdx].set(k.x - .008, .047, -.055, power * SPILL_GAIN);
+        spillIdx++;
+      }
+    }
+    const pedalDown = (useSong && fallingNotes.sustainAt(t)) || livePedalDown;
+    return { active, pedalDown };
+  }
+
+  function hasAmbientLiveVfx() {
+    return Boolean(
+      layers.fallingNotes && layers.songNotes === false && (
+        fxOptions.nebula || fxOptions.stars || fxOptions.ambientRings || fxOptions.blackhole ||
+        fxOptions.flare || fxOptions.electric || fxOptions.flame || fxOptions.waterLight ||
+        (fxOptions.saberStyle && fxOptions.saberStyle !== 'none') || fxOptions.saberMode === 'video'
+      )
+    );
+  }
+
+  function updateLiveGeometry(dt = 0) {
+    liveClock = performance.now() / 1000;
+    const maxTail = Math.max((fxOptions.fallSeconds ?? 2.6) * laneNow / 0.572, 3.0) + 0.6;   // a released live note rises the whole lane
+    const hadLive = liveReleased.length > 0 || liveActive.size > 0;
+    for (const item of liveActive.values()) {
+      if (item.keyRef && dt > 0) item.keyRef.pressLevel = Math.min(1, item.keyRef.pressLevel + dt * 28);
+    }
+    for (let i = liveReleased.length - 1; i >= 0; i--) {
+      const item = liveReleased[i];
+      const sinceOff = Math.max(0, liveClock - item.off);
+      if (sinceOff > maxTail) {
+        if (!liveActive.has(item.pitch) && item.keyRef) item.keyRef.pressLevel = 0;
+        liveReleased.splice(i, 1);
+        continue;
+      }
+      if (item.keyRef && dt > 0 && !liveActive.has(item.pitch)) {
+        item.keyRef.pressLevel = Math.max(0, item.keyRef.pressLevel - dt * 16);
+      }
+    }
+    return hadLive;
+  }
+
+  function stepLiveVfx(dt) {
+    const hasLive = updateLiveGeometry(dt);
+    if (hasLive || hasAmbientLiveVfx()) {
+      syncBlendModeForAlpha(layers.alphaBg);
+      applyBakedAt(songTime);
+      needsDraw = true;
+      return true;
+    }
+    return false;
+  }
+
+  function triggerLiveNoteOn(pitch, velocity = 0.82) {
+    const keyRef = keyMetaByPitch.get(pitch);
+    if (!keyRef) return;
+    if (liveActive.has(pitch)) triggerLiveNoteOff(pitch);
+    liveClock = performance.now() / 1000;
+    const idx = strikeIndex++;
+    keyModels.strike(pitch,liveClock,velocity);
+    const item = {
+      pitch,
+      keyId: keyRef.id,
+      keyRef,
+      x: keyRef.x,
+      w: keyRef.w,
+      on: liveClock,
+      off: liveClock,
+      released: false,
+      velocity,
+      handIndex: pitch < 60 ? 0 : 1,
+      index: idx,
+      noteHue: ((Math.sin(idx * 91.7 + pitch * 12.9) * 43758.5453) % 1 + 1) % 1,
+      color: new THREE.Color(pitch < 60 ? fxOptions.left : fxOptions.right),
+    };
+    keyRef.liveColor = item.color;
+    keyRef.pressLevel = 1.0;
+    liveActive.set(pitch, item);
+    syncBlendModeForAlpha(layers.alphaBg);
+    applyBakedAt(songTime);
+    needsDraw = true;
+  }
+
+  function triggerLiveNoteOff(pitch) {
+    const item = liveActive.get(pitch);
+    if (!item) return;
+    liveClock = performance.now() / 1000;
+    item.released = true;
+    item.off = liveClock;
+    liveActive.delete(pitch);
+    liveReleased.push(item);
+    needsDraw = true;
+  }
+
+  function draw() {
+    applyCamera();
+    // a camera moved without a seek (drag, preset): the note lane follows it
+    const sfx = sampleEffectTimeline(fxOptions, songTime);
+    if (Math.abs(laneReach(sfx.laneTop ?? 1, !!sfx.upright) - laneNow) > 1e-3) applyBakedAt(songTime);
+    updateVisibility();
+    updateLiveGeometry(0);
+    const sampledFx = sampleEffectTimeline(fxOptions, songTime);
+    bloom.render(
+      { ...sampledFx, bloom: Boolean(layers.fallingNotes && sampledFx.bloom) },
+      moodBgColor,
+      layers.alphaBg,
+      overheadView ? overhead : camera
+    );
+    needsDraw = false;
+  }
+
+  async function loadMotion(m) {
+    motion = m;
+    const rig = await showRig();
+    if (m.hands && m.rootTranslationM) {
+      rig.model.position.set(...m.rootTranslationM);
+      for (const s of ['L', 'R']) {
+        if (m.hands[s].bones.some(b => !rig.bones[b])) {
+          throw Error(`Bone missing in hands-${rig.version}.glb`);
+        }
+      }
+    }
+    fallingNotes.load(m);
+    updateVisibility();
+    const info = applyBakedAt(m.t0 || 0);
+    draw();
+    return { rigVersion: rig.version, hasHands: Boolean(m.hands), info };
+  }
+
+  function setBackdrop(spec) {
+    if (backdrop?.isTexture && !(spec?.image && rawBgUrl === spec.image && rawBgImg)) backdrop.dispose();
+    if (!spec?.image) backdrop = null;
+    if (spec?.color) {
+      rawBgUrl = null;
+      rawBgImg = null;
+      backdrop = new THREE.Color(spec.color);
+    } else if (spec?.image) {
+      bgAdjust = { ...bgAdjust, ...(spec.adjust || {}) };
+      if (rawBgUrl === spec.image && rawBgImg) {
+        renderBackdropImage();
+        return;
+      }
+      if (backdrop?.isTexture) backdrop.dispose();
+      backdrop = null;
+      const targetUrl = spec.image;
+      rawBgUrl = targetUrl;
+      rawBgImg = null;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (rawBgUrl !== targetUrl) return;
+        rawBgImg = img;
+        renderBackdropImage();
+      };
+      img.src = targetUrl;
+    } else {
+      rawBgUrl = null;
+      rawBgImg = null;
+    }
+    updateVisibility();
+    needsDraw = true;
+    draw();
+  }
+  function setLayerState(patch) {
+    if (patch.keyFinish && patch.keyFinish !== layers.keyFinish) {
+      keyFinishes.set(patch.keyFinish);
+      keyModels.set(patch.keyFinish);
+    }
+    Object.assign(layers, patch);
+    if (motion?.hands && activeRig && activeRig.variant !== wantedRig()) {
+      return showRig().then(() => {
+        updateVisibility();
+        applyBakedAt(songTime);
+        draw();
+      });
+    }
+    updateVisibility();
+    applyBakedAt(songTime);
+    draw();
+  }
+
+  function setCameraPreset(presetId) {
+    const p = CAMERA_PRESETS[presetId];
+    if (!p) return;
+    overheadView = presetId === 'top';
+    camState.target.set(...p.target);
+    camState.distance = presetId==='grand' ? Math.max(p.distance,2.60/camera.aspect) : p.distance;
+    camState.yaw = p.yaw;
+    camState.pitch = p.pitch;
+    camState.fov = p.fov;
+    needsDraw = true;
+    draw();
+    opts.onCameraChange?.(getCameraState());
+  }
+
+  function setCameraState(patch, redraw = true) {    // redraw false: the caller draws this frame anyway (auto camera)
+    let changed = false;
+    const eps = 1e-6;
+    if (patch.overhead !== undefined && overheadView !== !!patch.overhead) { overheadView = !!patch.overhead; changed = true; }
+    if (patch.target) {
+      if (Math.abs(camState.target.x - patch.target[0]) > eps || Math.abs(camState.target.y - patch.target[1]) > eps || Math.abs(camState.target.z - patch.target[2]) > eps) {
+        camState.target.set(...patch.target); changed = true;
+      }
+    }
+    if (patch.panX !== undefined && Math.abs(camState.target.x - patch.panX) > eps) { camState.target.x = patch.panX; changed = true; }
+    if (patch.panZ !== undefined && Math.abs(camState.target.z - patch.panZ) > eps) { camState.target.z = patch.panZ; changed = true; }
+    if (patch.distance !== undefined && Math.abs(camState.distance - patch.distance) > eps) { camState.distance = patch.distance; changed = true; }
+    if (patch.yaw !== undefined && Math.abs(camState.yaw - patch.yaw) > eps) { camState.yaw = patch.yaw; changed = true; }
+    if (patch.pitch !== undefined && Math.abs(camState.pitch - patch.pitch) > eps) { camState.pitch = patch.pitch; changed = true; }
+    if (patch.fov !== undefined && Math.abs(camState.fov - patch.fov) > eps) { camState.fov = patch.fov; changed = true; }
+    if (changed) needsDraw = true;
+    if (redraw && changed) draw();
+    return changed;
+  }
+
+  function getCameraState() {
+    return {
+      target: camState.target.toArray(),
+      panX: camState.target.x,
+      panZ: camState.target.z,
+      distance: camState.distance,
+      yaw: camState.yaw,
+      pitch: camState.pitch,
+      fov: camState.fov,
+    };
+  }
+
+  // while a video is exported the picture is drawn at the export size (1920x1080, 3840x2160...), whatever the window does
+  let exportSize = null;
+  function setExportSize(size) {
+    exportSize = size && size.w >= 2 && size.h >= 2 ? { w: Math.round(size.w), h: Math.round(size.h) } : null;
+    renderer.setPixelRatio(exportSize ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    if (exportSize) {
+      renderer.setSize(exportSize.w, exportSize.h, false);
+      camera.aspect = exportSize.w / exportSize.h;
+      camera.updateProjectionMatrix();
+    }
+    needsDraw = true;
+    draw();
+  }
+  function resize(w, h) {
+    if (w < 2 || h < 2 || exportSize) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    needsDraw = true;
+    draw();
+  }
+
+  // Video Recorder (WebM)
+  let mediaRecorder = null;
+  let recordedChunks = [];
+  function startRecording(fps = 60, audioStream = null) {
+    // the piano sound can ride along in the same file (audioStream: a MediaStream from the sound output)
+    const stream = new MediaStream([...cv.captureStream(fps).getVideoTracks(), ...(audioStream?.getAudioTracks() || [])]);
+    const withAudio = stream.getAudioTracks().length > 0;
+    // MP4 (H.264 + AAC) first: it opens in every editor and phone; WebM only where the browser cannot make MP4
+    const mime = (withAudio ? ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2'] : ['video/mp4;codecs=avc1.640033', 'video/mp4;codecs=avc1.42E01E'])
+      .concat(withAudio ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus'] : [])
+      .concat(['video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']).find(m => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+    // bitrate by picture size and frame rate (~0.13 bit per pixel per frame: 1080p60 16 Mbit/s, 4K60 65 Mbit/s)
+    const bits = Math.round(Math.min(80e6, Math.max(8e6, cv.width * cv.height * fps * 0.13)));
+    recordedChunks = [];
+    mediaRecorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bits });
+    mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
+    mediaRecorder.start(200);
+    return mime;
+  }
+  function stopRecording() {
+    return new Promise((resolve, reject) => {
+      if (!mediaRecorder) return reject(Error('ยังไม่ได้เริ่มอัดวิดีโอ'));
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || 'video/webm' });
+        mediaRecorder = null;
+        recordedChunks = [];
+        resolve(blob);
+      };
+      mediaRecorder.stop();
+    });
+  }
+
+  applyMoodState();
+  updateVisibility();
+
+  return {
+    canvas: cv,
+    loadMotion,
+    seek(t, dt = 0) {
+      if (dt > 0) updateLiveGeometry(dt);
+      const info = applyBakedAt(t);
+      draw();
+      return info;
+    },
+    tick(dt) {
+      const liveDirty = stepLiveVfx(dt);
+      if (needsDraw || liveDirty) draw();
+    },
+    draw,
+    resize,
+    setMood(id) {
+      if (!LIGHTING_MOODS[id]) return;
+      moodId = id;
+      applyMoodState();
+      updateVisibility();
+      draw();
+    },
+    setLighting(next) {
+      lighting = { ...LIGHT_DEFAULTS, ...lighting, ...next };
+      applyMoodState();
+      placeContactShadows(Boolean(motion?.hands && activeRig?.model.visible && layers.songNotes !== false));
+      needsDraw = true;
+      draw();
+    },
+    getLighting() { return { ...lighting }; },
+    setExposure(val) {
+      renderer.toneMappingExposure = THREE.MathUtils.clamp(Number(val) || 1.08, 0.4, 2.2);
+      draw();
+    },
+    setEffects(next) {
+      fxOptions = { ...fxOptions, ...next };
+      applyMoodState();
+      applyBakedAt(songTime);
+      draw();
+    },
+    getEffects() { return { ...fxOptions }; },
+    setLayers: setLayerState,
+    setBackdrop,
+    setExportSize,
+    keyX: id => keyMesh[id]?.x,
+    getLayers() { return { ...layers }; },
+    setCameraPreset,
+    setCameraState,
+    getCameraState,
+    triggerLiveNoteOn,
+    triggerLiveNoteOff,
+    setLiveKeyPointer,
+    setKeyLabels,
+    setLivePedal(down) { livePedalDown = !!down; needsDraw = true; },
+    exportPngDataUrl() {
+      draw();
+      return cv.toDataURL('image/png');
+    },
+    startRecording,
+    stopRecording,
+    dispose() {
+      if (backdrop?.isTexture) backdrop.dispose();
+      backdrop = null;
+      rawBgImg = null;
+      rawBgUrl = null;
+      keybedBacker.geometry.dispose();
+      keybedBacker.material.dispose();
+      for (const pending of rigCache.values()) pending.then(rig => rig.appearance.dispose(), () => {});
+      for (const g of keyLabelGeos) g.dispose();
+      keyLabelMat.dispose();
+      keyLabelTex.dispose();
+      keyFinishes.dispose();
+      keyModels.dispose();
+      bloom.dispose();
+      envRig.dispose();
+      renderer.dispose();
+    },
+  };
+}

@@ -1,0 +1,28 @@
+# Python virtualenvs & bytecode
+.venv-audio/
+.venv-gpu/
+.venv*/
+__pycache__/
+*.pyc
+*.pyo
+
+# External data, corpus, runs, and Drive backup (strictly untracked)
+external/
+KEYTYR-v1.0-Drive-Backup/
+.claude/
+
+# Large generated motion outputs, audio FLACs & caches
+handoff-bundle/hand-solver/runs-generator/
+handoff-bundle/piano-audio/salamander/*.flac
+*.motion.json
+*.report.json
+*.fastcheck.json
+*.meta.json
+*.npz
+*.bak*
+*.log
+
+# Temporary benchmark output dumps
+tasks/variant-bench-*.json
+tasks/standard-bench-*.json
+tasks/technique-measure.json

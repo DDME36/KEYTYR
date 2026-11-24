@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Character + finger solver</title>
+<link rel="icon" href="data:,">
+<style>
+body{font:14px system-ui;margin:0;background:#101216;color:#e8e8e8;display:flex;flex-wrap:wrap}
+#view{flex:1 1 640px;height:100vh;min-height:520px}
+#ui{flex:0 0 330px;padding:12px 16px;overflow:auto;max-height:100vh;box-sizing:border-box}
+fieldset{border:1px solid #333;border-radius:8px;padding:10px 14px 12px;margin:0 0 12px}
+label{display:block;margin:3px 0}input[type=range]{width:150px;vertical-align:middle}
+select,button{padding:6px 10px;border-radius:6px;border:1px solid #555;background:#222730;color:#f2f2f2;margin:2px 4px 2px 0}
+legend{color:#f2f2f2}
+#msg{color:#c8d0d6}
+</style>
+<div id="view"></div>
+<div id="ui">
+  <p id="msg">กำลังโหลดตัวละคร…</p>
+  <fieldset><legend>กดนิ้ว (curl 0–1, ใช้กับทั้งสองมือ)</legend><div id="press"></div>
+    <button id="demo">เล่นสเกล 1-2-3-4-5</button><button id="hands">ซูมที่มือ</button><button id="body">เห็นทั้งตัว</button></fieldset>
+  <fieldset><legend>ปรับแกนให้ตรงกับโมเดล (ลองจนนิ้วงอเข้าฝ่ามือ)</legend>
+    <label>แกนงอ <select id="fa"><option>x</option><option>y</option><option selected>z</option></select>
+      <select id="fs"><option value="1" selected>+</option><option value="-1">−</option></select></label>
+    <label>แกนกาง <select id="sa"><option>x</option><option selected>y</option><option>z</option></select>
+      <select id="ss"><option value="1" selected>+</option><option value="-1">−</option></select></label>
+    <label><input type="checkbox" id="invL" checked> กลับทิศมือซ้าย (กระดูกสองข้างเป็นภาพสะท้อน)</label>
+    <label><input type="checkbox" id="smooth" checked> ทำให้นุ่ม</label>
+  </fieldset>
+  <p>ลากเมาส์หมุนมุมมอง, ล้อเมาส์ซูม. เปิดผ่านเซิร์ฟเวอร์ในเครื่อง (ดู README)</p>
+</div>
+<script>if (location.protocol === "file:") document.getElementById("msg").textContent = "เปิด start-viewer.bat แล้วเข้า http://127.0.0.1:8000/handoff-bundle/character-viewer/";</script>
+<script src="../finger-sim/solver.js"></script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
+const $ = id => document.getElementById(id), q = new URLSearchParams(location.search);
+const MODEL = q.get('model') || '../../extracted/Characters/4315_CC_Base_Body.glb';
+const FN = ['Thumb', 'Index', 'Mid', 'Ring', 'Pinky'], press = [0, 0, 0, 0, 0];
+FN.forEach((n, i) => $('press').insertAdjacentHTML('beforeend', `<label>${n} <input type=range min=0 max=1 step=.01 value=0 data-p=${i}></label>`));
+document.addEventListener('input', e => { if (e.target.dataset.p !== undefined) press[e.target.dataset.p] = +e.target.value; });
+if (q.get('press')) q.get('press').split(',').forEach((v, i) => press[i] = +v);
+for (const k of ['fa', 'fs', 'sa', 'ss']) if (q.get(k)) $(k).value = q.get(k);
+
+const view = $('view'), renderer = new THREE.WebGLRenderer({ antialias: true }); view.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x14171c);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.6)); const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(2, 3, 4); scene.add(sun);
+const cam = new THREE.PerspectiveCamera(35, 1, .01, 50);
+let target = new THREE.Vector3(0, 1.1, 0), dist = 3.2, yaw = 0.3, pitch = 0.1;
+let modelCenter = target.clone(), modelDistance = dist;
+function placeCam() { cam.position.set(target.x + dist * Math.sin(yaw) * Math.cos(pitch), target.y + dist * Math.sin(pitch), target.z + dist * Math.cos(yaw) * Math.cos(pitch)); cam.lookAt(target); }
+function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+let drag = null; renderer.domElement.onpointerdown = e => drag = [e.clientX, e.clientY]; addEventListener('pointerup', () => drag = null);
+addEventListener('pointermove', e => { if (!drag) return; yaw -= (e.clientX - drag[0]) * .006; pitch = Math.max(-1.2, Math.min(1.2, pitch + (e.clientY - drag[1]) * .006)); drag = [e.clientX, e.clientY]; });
+renderer.domElement.onwheel = e => { dist = Math.max(.15, dist * (e.deltaY > 0 ? 1.1 : .9)); e.preventDefault(); };
+
+const bones = {}, rest = {}, hands = ['R', 'L'].map(h => ({ h, sm: new Fingers.Smoother(16) }));
+new GLTFLoader().load(MODEL, gltf => {
+  const m = gltf.scene; scene.add(m); m.traverse(o => { if (o.isBone) { bones[o.name] = o; rest[o.name] = o.quaternion.clone(); } });
+  m.traverse(o => { if (o.isSkinnedMesh) { o.frustumCulled = false; o.material = new THREE.MeshStandardMaterial({ color: 0xd9b89c, roughness: .8 }); } });
+  const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3()); target.copy(c); dist = box.getSize(new THREE.Vector3()).length() * 1.6;
+  modelCenter.copy(c); modelDistance = dist;
+  $('msg').textContent = `โหลดแล้ว · ${Object.keys(bones).length} กระดูก`;
+  if (bones.joint1 && bones.joint24) {
+    document.title = 'โมเดลมือแยก Concert Creator';
+    $('msg').textContent = 'มือแยกต้นฉบับ · 24 กระดูก · ลากเมาส์หมุนดูได้';
+    $('body').textContent = 'จัดกลางโมเดล'; $('msg').after($('body'));
+    document.querySelectorAll('fieldset').forEach(fieldset => { fieldset.hidden = true; });
+    new THREE.TextureLoader().load('../../extracted/Texture2D/sharedassets1.assets/242_HandAlbedo.png', texture => {
+      texture.flipY = false; texture.colorSpace = THREE.SRGBColorSpace;
+      m.traverse(mesh => { if (mesh.isSkinnedMesh) { mesh.material.map = texture; mesh.material.color.set(0xffffff); mesh.material.needsUpdate = true; } });
+    }, undefined, () => { $('msg').textContent += ' · โหลดภาพผิวมือไม่ได้'; });
+  }
+  if (q.has('zoom')) zoomHands();
+}, undefined, e => $('msg').textContent = 'โหลดไม่ได้: ' + (e.message || e) + ' (ต้องเปิดผ่านเซิร์ฟเวอร์ ไม่ใช่ file://)');
+function zoomHands() { const b = bones['CC_Base_' + (q.get('zoom') === 'L' ? 'L' : 'R') + '_Hand']; if (!b) return; m4(); target.copy(b.getWorldPosition(new THREE.Vector3())); dist = .55; }
+function m4() { scene.updateMatrixWorld(true); }
+$('hands').onclick = zoomHands;
+$('body').onclick = () => { target.copy(modelCenter); dist = modelDistance; };
+let demoT = -1; $('demo').onclick = () => demoT = 0;
+
+const AX = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) }, rad = Math.PI / 180, tmp = new THREE.Quaternion();
+let last = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; let pr = [...press];
+  if (demoT >= 0) { demoT += dt; pr = pr.map((_, i) => { const t = demoT - i * .5; return t > 0 && t < .4 ? Math.sin(Math.PI * t / .4) : 0; }); if (demoT > 3.2) demoT = -1; }
+  const fa = AX[$('fa').value], fs = +$('fs').value, sa = AX[$('sa').value], ss = +$('ss').value;
+  for (const { h, sm } of hands) {
+    const inv = h === 'L' && $('invL').checked ? -1 : 1;
+    const raw = Fingers.solve([pr[0], pr[1], pr[2], pr[3], pr[4]], Fingers.REST), pose = $('smooth').checked ? sm.step(raw, dt) : raw;
+    FN.forEach((n, f) => [pose[f].mcp, pose[f].pip, pose[f].dip].forEach((flex, j) => {
+      const b = bones[`CC_Base_${h}_${n}${j + 1}`]; if (!b) return;
+      b.quaternion.copy(rest[b.name]).multiply(tmp.setFromAxisAngle(fa, flex * rad * fs * inv));
+      if (j === 0) b.quaternion.multiply(tmp.setFromAxisAngle(sa, (pose[f].side - Fingers.REST[f]) * rad * ss * inv));
+    }));
+  }
+  placeCam(); renderer.render(scene, cam);
+});
+</script>
+</html>

@@ -1,0 +1,1046 @@
+"""Our own hand-motion generator: choreograph the wrist and the five fingertips, then fit the hand to them.
+Design: tasks/OWN-GENERATOR-DESIGN-2026-11-17.md. No motion from outside projects is used.
+
+  python own_gen.py <notes source .json> <name> [start s] [end s]
+
+The notes source is any JSON with notes [{pitch, start, end, velocity 0..127}] (an export file works; only the notes are
+read). Hand and finger come from our fingering.py. Steps: hand positions -> wrist path -> fingertip choreography ->
+GPU fit -> gpu_refine (contact, collisions, smoothness) through retarget_hthesia.retarget_file.
+"""
+import json
+import os
+import sys
+import time
+
+import numpy as np
+import torch
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import fingering  # noqa: E402
+from midi_note_plan import CHORD_S, REPEAT_GAP_S, ROLL_SPAN, ROLL_STEP_S, finger_notes, source_notes
+import gpu_refine as g  # noqa: E402
+import hand_path  # noqa: E402
+import retarget_hthesia as rt  # noqa: E402
+import solver  # noqa: E402
+from calibrate import load_overlay  # noqa: E402
+from keyboard import Keyboard  # noqa: E402
+from rig import load_hands  # noqa: E402
+
+FPS = 60.0
+REACH_X_M, REACH_Z_M = 0.011, 0.010   # a finger plays its key with the hand close to its comfortable place (prevents >15 deg slant)
+HELD_X_M = 0.018                # a finger already holding its key stays compact without dragging/twisting sideways
+COMFORT = 4.0                   # pull of the hand toward the comfortable place (against 1/gap^3 between strikes)
+HOLD_KEY_S = 0.3                # a note held this long also pins the hand at its release (the hand left early before)
+LEAD_MIN_S, LEAD_MAX_S = 0.10, 0.60   # a finger starts gliding to its next key this long before the touch (0.35 looked unprepared)
+READY_S = 0.10                  # ... and waits over the key, already at its lift height, this long before it falls
+RELEASE_S = 0.12                # and goes back to rest this long after the note ends (0.25 kept the hand stretched
+                                # across a leap: R5 F#5 -> R1 E4 at 15.3 s spanned 20 cm)
+REST_H_M = 0.0130               # resting pad clearance baseline above white keys (keeps idle arch clear of black keys)
+WRIST_BASE_Y_M = 0.0272 + 0.008           # grounded pianist wrist baseline above white key tops (sinks to 20-25 mm on strikes/chords)
+TRAVEL_M = 0.009                # key dip at the contact spot
+WHITE_IN_M = {1: 0.028, 2: 0.044, 3: 0.046, 4: 0.044, 5: 0.034}   # deeper inside reg1 [-50,-12]mm without wedging narrow black slots
+BLACK_IN_M = 0.012              # ... near front of black keys so black-vs-white depth matches Concert Creator (~13-25mm)
+SPOT_FOLLOW, SPOT_WIN_S = 0.85, 0.65    # a white-key spot slides smoothly toward where the hand already is in depth
+LIFT_SOFT_M, LIFT_LOUD_M = 0.009, 0.022   # pad height above the key before a soft ... loud strike (was 4 mm for every note;
+                                # gpu3 lifts 9-30 mm, median 18; pianists 0-30, median 5.5)
+LIFT_VARIETY = 0.18             # note-to-note variation of the lift (fixed per note, the same on every run)
+DOWN_S = 0.12                   # the pad falls onto its key over this long, speeding up (gpu3 0.2 s, pianists 0.08 s)
+VEL_SOFT, VEL_LOUD = 0.35, 0.85 # MIDI velocity (0..1) that counts as soft / loud
+BUSY_S = 0.6                    # strikes of one hand closer than this lift less (down to BUSY_MIN): fast passages stay near the keys
+BUSY_MIN = 0.45
+W_REST, W_ON = 0.06, 4.0        # light hover guide for free fingers so natural dome/tendon coupling governs without twisting into neighbours
+W_PRIOR_WRIST, W_PRIOR_FINGER, W_ACC, W_JERK, LR = 0.35, 0.015, 0.08, 0.18, 0.5
+ITERS = int(os.environ.get('OWN_FIT_ITERS', 350))
+# 2026-11-17 eye check vs gpu3: fingers fanned to the +-25 deg limit and curled into a claw (knuckle -8 deg, middle joint
+# 50-57 deg) while the hand did not turn. Spreading costs more now, turning the hand less, a backward knuckle a lot.
+W_PRIOR_ABD, W_PRIOR_TURN, W_HYPER = 0.14, 0.08, 1.4
+# playing posture: forearm nearly horizontal/parallel to the hand (~0 to +3 deg), hand gently level over keys.
+# Keep in step with gpu_refine.ARM_PITCH_DEG / WRIST_FLEX_DEG / WRIST_Y_LIFT_M.
+PLAY_PITCH_DEG, PLAY_ROLL_DEG = -18.5, 9.5
+PLAY_WFLEX_DEG = -12.0                       # flat/parallel wrist angle matching level forearm (-18.5 deg)
+PLAY_YAW_DEG = {'L': -3.5, 'R': 3.5}         # mirror-symmetric natural elbow-outward forearm yaw
+PLAY_DEV_DEG = {'L': -5.5, 'R': 5.5}         # mirror-symmetric gentle wrist alignment matching level Concert Creator hand
+PLAY_FLEX_DEG = {                            # calm relaxed pianist arch
+    1: [4.5, 9.0, 5.8], 2: [11.5, 19.5, 12.7], 3: [11.5, 20.0, 13.0], 4: [12.5, 20.5, 13.3], 5: [13.0, 20.0, 13.0]}
+# fingers 2-5 rest near-parallel like a relaxed pianist hand over the keys
+PLAY_ABD_DEG = {'L': [3.0, 2.0, 0.0, -1.5, -3.0], 'R': [3.0, -2.0, 0.0, 1.5, 3.0]}
+# 'close' (default since 2026-11-23; KEYTYR_EXP=noclose restores the old): the v8 rig's straight fingers fan out (index-middle tips 36-38 mm apart at 0 deg,
+# middle-ring 28-29), so the old near-zero spreads left every idle hand looking splayed (index-to-little 84 mm). These
+# fold index, ring and little toward the middle: tip gaps 24/22/20 mm, index-to-little 66 mm (gpu_refine.rest_abd_deg).
+# 5 song windows: idle index-to-little 91 -> 79 mm, octave index-to-ring 70 -> 56 mm, notes on key equal or better
+# (tasks/standard-bench-close-compare.json)
+if 'noclose' not in os.environ.get('KEYTYR_EXP', ''):
+    PLAY_ABD_DEG = {'L': [3.0, -12.0, 0.0, 6.0, 4.0], 'R': [3.0, 12.0, 0.0, -6.0, -4.0]}
+# 'compact' (experiment, 2026-11-23; user: close white-key notes should be played with the hand drawn in, fingers curled,
+# near the front of the keys): white keys struck 12 mm nearer the front (finger 3 was 46 mm in, at the black keys' front
+# edge, for every note) and fingers 2-5 curled 5 deg more at the knuckle and 6 deg at the middle joint. choose_spots
+# still slides a strike deeper when the hand is already in among the black keys.
+if 'compact' in os.environ.get('KEYTYR_EXP', ''):
+    WHITE_IN_M = {1: 0.020, 2: 0.032, 3: 0.034, 4: 0.032, 5: 0.024}
+    PLAY_FLEX_DEG = {f: ([a + 5.0, b + 6.0, c] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
+# milder halves of 'compact' (it cost notes on key: 0.95 -> 0.91 Spirited, 0.97 -> 0.92 technique piece)
+if 'shallow' in os.environ.get('KEYTYR_EXP', ''):
+    WHITE_IN_M = {f: v - 0.007 for f, v in WHITE_IN_M.items()}
+# 'curl' is the default since 2026-11-23 (5 windows: keys max lower on 4, finger overlap 0.17 -> 0 on the technique piece,
+# notes on key equal on 3, Big Ass 0.98 -> 0.99, Spirited 0.95 -> 0.93; tasks/variant-bench-curl.json). KEYTYR_EXP=nocurl.
+if 'nocurl' not in os.environ.get('KEYTYR_EXP', '') and 'compact' not in os.environ.get('KEYTYR_EXP', ''):
+    PLAY_FLEX_DEG = {f: ([a + 4.0, b + 4.0, c] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
+# 'flat1' / 'flat2' (experiment, 2026-11-24; user: our fingers curl like claws next to Concert Creator's): fingers 2-5 rest
+# with the middle joint 8 / 14 deg flatter and the end joint half that. Keep in step with gpu_refine.FLAT_PIP.
+_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
+FLAT_PIP = 14.0 if 'flat2' in _TOKENS else 8.0 if 'flat1' in _TOKENS else 0.0
+if FLAT_PIP:
+    PLAY_FLEX_DEG = {f: ([a, b - FLAT_PIP, c - FLAT_PIP / 2] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
+# 'lowhand' (experiment, 2026-11-24): the wrist rides LOW_HAND_M lower (baseline and floor), so pressing fingers need less
+# knuckle bend to reach (Fujii 70.27 s left index: knuckle 42 deg from a wrist 28-37 mm over the white keys; Concert
+# Creator's hands lie lower and flatter). Keep in step with gpu_refine.LOW_HAND_MM.
+LOW_HAND_M = 0.008 if 'lowhand' in _TOKENS else 0.004 if 'lowhand1' in _TOKENS else 0.0   # lowhand1: milder (tech within 0.96 -> 0.89 with 8 mm)
+WRIST_BASE_Y_M -= LOW_HAND_M
+# Keep 'steep' and 'wristh' ON in gpu_refine so fingers never hook/stab straight down; only 'lift' is set by choreography.
+STYLE_RULES_OFF = ('lift',)
+NEIGHBOUR = 0.30               # modest resting neighbour following without pulling idle fingers into chatter
+# opt-in experiments (2026-11-23, user: octave hops shoot straight, idle fingers sit spread / sunk between black keys).
+# KEYTYR_EXP=arc,... ; empty = the standard engine unchanged. Compared with tasks/technique-measure.py before adoption.
+EXP = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',') if x.strip()}
+PEDAL_MOVE_M = 0.030            # under the pedal a hand move this wide already gets a calm, early trip
+HOLD_REACH_M = 0.055            # a held finger lets go (pedal keeps the sound) when a new strike needs the hand this much further
+HANDS_CLEAR_M = 0.020           # planned gap between the two hands' home-pose outlines (sideways)
+DEG = np.pi / 180
+S_ = solver.smoothstep
+
+
+def load_source(path):
+    """Read either a .mid/.midi file (via midi_io) or an export .json file."""
+    if str(path).lower().endswith(('.mid', '.midi')):
+        import midi_io
+        ns, ps, info = midi_io.read_midi(path)
+        advisories = []
+        out_notes = source_notes(midi_io.trim_restrikes(ns), advisories=advisories)
+        dur = info['durationS'] + 2.0
+        return {'t0': 0.0, 'fps': FPS, 'frames': int(round(dur * FPS)), 'notes': out_notes,
+                'advisories': advisories,
+                'pedals': [[p['t'], p['controller'], p['value'], p['channel']] for p in ps]}
+    raw = json.load(open(path))
+    # Support .motion.json strictly as a note-only source (discarding ALL hand frames and finger assignments)
+    if 'frameCount' in raw and raw.get('notes') and 'on' in raw['notes'][0]:
+        assign = raw.get('assignments', {})
+        t0 = float(raw.get('t0', 0.0))
+        out_notes = []
+        for n in raw['notes']:
+            vel = n.get('velocity', 0.7)
+            vel_127 = int(round(vel * 127)) if vel <= 1.0 else int(round(vel))
+            item = {'pitch': int(n['pitch']), 'channel': n.get('channel', 0), 'start': float(n['on']), 'end': float(n['off']), 'velocity': max(1, min(127, vel_127))}
+            hand_l = assign.get(n.get('id', ''), {}).get('hand')
+            if hand_l in ('L', 'R'):
+                item['lockedHand'] = hand_l
+            out_notes.append(item)
+        pedals = [[float(p['t']), int(p.get('controller', 64)), int(p.get('value', 0)), p.get('channel', 0)] for p in raw.get('pedals', []) if isinstance(p, dict)]
+        fps_in = round(1.0 / raw['step']) if raw.get('step') else FPS
+        return {'t0': t0, 'fps': fps_in, 'frames': int(raw['frameCount']), 'notes': out_notes, 'pedals': pedals}
+    return raw
+
+
+def read_notes(src, start, end):
+    d = load_source(src) if isinstance(src, str) else src
+    t0 = d.get('t0', 0.0) + start
+    min_s = 0.0 if start == 0.0 else 0.15
+    out = []
+    for n in sorted(d['notes'], key=lambda n: (n['start'], n['pitch'])):
+        s = n['start'] - t0
+        if min_s <= s < end - start - 0.05:
+            item = {
+                'pitch': n['pitch'], 'channel': n.get('channel', 0),
+                'start': s, 'end': min(n['end'] - t0, end - start - 0.05),
+                'soundStart': float(n.get('soundStart', n['start'])) - t0,
+                'soundEnd': min(float(n.get('soundEnd', n['end'])) - t0, end - start - 0.05),
+                'velocity': n['velocity'],
+            }
+            if n.get('lockedHand') in ('L', 'R'):
+                item['lockedHand'] = n['lockedHand']
+            if 'handLockSource' in n:
+                item['handLockSource'] = n['handLockSource']
+            out.append(item)
+    return out
+
+
+def is_black(k):
+    return (k + 9) % 12 in (1, 3, 6, 8, 10)
+
+
+def spot(kb, k, f, world_z=None):
+    """World contact spot (pad's lowest point) on key k for finger f, key at rest. world_z: wanted depth (clipped to the
+    key's front or rear contact region); default = the finger's usual spot."""
+    lo, hi = kb.region_lo[k], kb.region_hi[k]
+    R, o = kb.frame(k, 0.0)
+    if world_z is None:
+        front = o[2] + hi[2] + 0.012                       # the contact region ends 12 mm inside the key's front edge
+        world_z = front - (BLACK_IN_M if is_black(k) else WHITE_IN_M[f])
+    z_loc = world_z - o[2]
+    if f >= 2 and kb.two[k] and z_loc < lo[2] - 0.004:
+        lo2, hi2 = kb.region2_lo[k], kb.region2_hi[k]
+        z = np.clip(z_loc, max(lo2[2] + 0.004, hi2[2] - 0.028), hi2[2] - 0.004)
+        return o + R @ np.array([0.5 * (lo2[0] + hi2[0]), lo2[1], z])
+    z = np.clip(z_loc, lo[2] + 0.004, hi[2] - 0.004)
+    return o + R @ np.array([0.5 * (lo[0] + hi[0]), lo[1], z])
+
+
+def choose_spots(sch, kb, side, off):
+    """-> {note id: world spot}. A key is played along a range of its length, not at one point: a white key is struck
+    further in when the hand is already in among the black keys, so the hand does not pump in and out."""
+    ev = [(e, f) for f in range(1, 6) for e in sch.finger[side][f]]
+    if not ev:
+        return {}
+    t = np.array([e['on'] for e, _ in ev])
+    base = np.array([spot(kb, e['key'], f) for e, f in ev])
+    need = base[:, 2] - np.array([off[f - 1, 2] for _, f in ev])                      # wrist depth each strike asks for
+    w = np.array([2.0 if is_black(e['key']) else 1.0 for e, _ in ev])                 # black keys have little freedom
+    a = np.exp(-((t[:, None] - t[None]) / SPOT_WIN_S) ** 2) * w[None]
+    hand = (a @ need) / a.sum(1)                                                      # where the hand is in depth around then
+    out = {}
+    for i, (e, f) in enumerate(ev):
+        want = spot(kb, e['key'], f, hand[i] + off[f - 1, 2])
+        blended_z = float(base[i, 2] + SPOT_FOLLOW * (want[2] - base[i, 2]))
+        out[e['id']] = spot(kb, e['key'], f, blended_z)
+    return out
+
+
+def pianist_travel_s(d):
+    """Time a pianist takes to move the hand d metres along the keys: 0.61 s for 89 mm (FurElise median, ruler/leaps.py)."""
+    return float(np.clip(0.38 + 2.6 * d, 0.30, 0.90))
+
+
+def pedal_down_fn(pedals):
+    """Return whether sustain stays down on the given channel over the whole interval."""
+    events = {}
+    for t, controller, value, *channel in sorted(pedals, key=lambda p: p[0]):
+        if int(controller) == 64:
+            ch = channel[0] if channel else 0
+            events.setdefault(ch, []).append((float(t), value >= 64))
+
+    def down(t0, t1, channel=0):
+        ev = events.get(channel, ())
+        state = False
+        for t, d in ev:
+            if t > t0:
+                break
+            state = d
+        return state and not any(t0 < t <= t1 and not d for t, d in ev)
+    return down
+
+
+def early_release(notes, kb, offs, pedal_down=None):
+    """A held note lets go of its key (the sound keeps its length) when a later strike of the same hand needs the hand
+    HOLD_REACH_M further than the held finger allows, as a pianist does with the pedal. Sets n['release']; -> count.
+    (Titanic 45.2 s: L5 held E2 while 2 and 1 played B2 and E3, an octave; the hand could not reach and L2 missed by 48 mm.)"""
+    need_x = lambda n: spot(kb, n['pitch'] - 21, n['finger'])[0] - offs[n['hand']][n['finger'] - 1, 0]
+    count = 0
+    # repeated same-key notes must visibly release and re-strike (prevents glued-down keys on fast repeats)
+    by_pitch = {}
+    for n in sorted((n for n in notes if n['hand'] in ('L', 'R') and n['finger']), key=lambda n: n['start']):
+        by_pitch.setdefault(n['pitch'], []).append(n)
+    for p_notes in by_pitch.values():
+        for n, m in zip(p_notes, p_notes[1:]):
+            latest = m['start'] - REPEAT_GAP_S
+            if min(n['release'], n['end']) > latest:
+                n['release'] = max(n['start'] + 0.035, latest); count += 1
+    arp_span = fingering.ARP_SPAN
+    for s in 'LR':
+        hn = sorted((n for n in notes if n['hand'] == s and n['finger']), key=lambda n: n['start'])
+        # Separate sequential multi-note chords cleanly so parallel dyads/chords lift as a unit
+        cgroups = []
+        for n in hn:
+            if cgroups and n['start'] - cgroups[-1][0]['start'] < CHORD_S:
+                cgroups[-1].append(n)
+            else:
+                cgroups.append([n])
+        note_glen = {id(n): len(g) for g in cgroups for n in g}
+        for gp, gn in zip(cgroups, cgroups[1:]):
+            if len(gp) < 2 or len(gn) < 2:
+                continue
+            nxt_on = min(n['start'] for n in gn)
+            dp_mean = abs(np.mean([n['pitch'] for n in gn]) - np.mean([n['pitch'] for n in gp]))
+            want_ch = 0.095 if dp_mean >= 2.0 else 0.070
+            for n in gp:
+                if min(n['release'], n['end']) > nxt_on - want_ch:
+                    n['release'] = max(n['start'] + 0.045, nxt_on - want_ch); count += 1
+        for i, n in enumerate(hn):
+            hold = min(n['release'], n['end'])
+            for m in hn[i + 1:]:
+                if m['start'] >= hold + 0.24:
+                    break
+                dx = abs(need_x(m) - need_x(n))
+                pedalled = pedal_down is not None and pedal_down(max(n['start'] + 0.12, m['start'] - pianist_travel_s(dx)), hold, n.get('channel', 0))
+                span_tbl = fingering.SPAN if pedalled else arp_span
+                if (note_glen.get(id(n), 1) == 1 and note_glen.get(id(m), 1) == 1
+                        and n['finger'] != m['finger']
+                        and abs(m['pitch'] - n['pitch']) <= span_tbl[min(n['finger'], m['finger']) * 10 + max(n['finger'], m['finger'])]):
+                    continue
+                if m['start'] - n['start'] > CHORD_S and dx > (PEDAL_MOVE_M if pedalled else HOLD_REACH_M):
+                    base_travel = float(np.clip(0.09 + 0.95 * max(0.0, dx - HOLD_REACH_M), LEAD_MIN_S, 0.22))
+                    latest = max(n['start'] + 0.045, m['start'] - base_travel)
+                    # under the pedal the sound rings anyway: a pianist lets go earlier and travels calmly over the
+                    # keys, while never holding longer than the physical unpedalled reach limit allows
+                    calm = max(base_travel, pianist_travel_s(dx))
+                    if pedal_down is not None and pedal_down(max(n['start'] + 0.12, m['start'] - calm), hold, n.get('channel', 0)):
+                        latest = min(latest, max(n['start'] + 0.12, m['start'] - calm))
+                    if latest < hold:
+                        n['release'] = hold = latest
+                        count += 1
+        # the same finger's next note: let go early enough to glide there (45.2 s: L2 held B2 to 46.61 and had E3 at
+        # 46.63, 71 mm away; the glide left the held key and the contact error was 46 mm)
+        for f in range(1, 6):
+            fn = [n for n in hn if n['finger'] == f]
+            for n, m in zip(fn, fn[1:]):
+                latest = m['start'] - LEAD_MIN_S - 0.035
+                if min(n['release'], n['end']) > latest:
+                    min_h = 0.020 if (m['start'] - n['start']) < 0.09 else 0.045
+                    n['release'] = max(n['start'] + min_h, min(latest, m['start'] - 0.025)); count += 1
+        # crossed sequential notes: physically release n just before m lands so fingers never tangle mid-hold
+        m_dir = -1.0 if s == 'L' else 1.0
+        for i, n in enumerate(hn):
+            hold_n = min(n['release'], n['end'])
+            for m in hn[i + 1:]:
+                if m['start'] > hold_n + 0.12:
+                    break
+                dt_m = m['start'] - n['start']
+                if dt_m <= CHORD_S or m['finger'] == n['finger']:
+                    continue
+                if (m_dir * (m['pitch'] - n['pitch'])) * (m['finger'] - n['finger']) < 0:
+                    gap_c = 0.055 if (abs(m['pitch'] - n['pitch']) >= 3 or 1 not in (n['finger'], m['finger'])) else 0.025
+                    latest = m['start'] - gap_c
+                    if min(n['release'], n['end']) > latest:
+                        n['release'] = max(n['start'] + 0.045, latest)
+                        hold_n = min(n['release'], n['end'])
+                        count += 1
+                    break
+    return count
+
+
+def _ballistic_arc(n):
+    """Asymmetric C^2-smooth pianist lift envelope: brisk buoyant rise (~43%), silky cushioned descent."""
+    if n < 2:
+        return np.zeros(n)
+    s = np.linspace(0.0, 1.0, n)
+    return 119.0063 * (s ** 3) * ((1.0 - s) ** 4)
+
+
+def _last_held(held_any, i0, i1):
+    """Frames from i0 to the end of the last held frame in [i0, i1] (0 when nothing is held)."""
+    h = np.nonzero(held_any[i0:i1 + 1])[0]
+    return int(h[-1]) + 1 if len(h) else 0
+
+
+def rest_height(kb, off, pad_c):
+    """-> resting pad-centre heights (5,), grounded wrist height that puts the hand in a natural pianist arch."""
+    white_top = float(np.median([spot(kb, k, 3)[1] for k in (39, 41, 43)]))
+    wrist_y = white_top + WRIST_BASE_Y_M
+    rest_y = np.maximum(white_top + pad_c + 0.005, wrist_y + off[:, 1])
+    return rest_y, float(wrist_y)
+
+
+def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
+    """Steps 2-3: hand position per strike group (with the fingers still holding keys) -> minimum-jerk wrist (nf,3), wflex_wave (nf,), stats."""
+    nf = len(times)
+    fr = lambda t: int(np.clip(round((t - times[0]) * FPS), 0, nf - 1))
+    ev = sorted(((e, f) for f in range(1, 6) for e in sch.finger[side][f]), key=lambda a: a[0]['on'])
+    vel = vel or {}
+    base_span = max(abs(off[4, 0] - off[0, 0]), 0.08)
+    def need(e, f, t_ref=None):
+        tr = e['on'] if t_ref is None else t_ref
+        xs_near = [SP[m['id']][0] for m, _ in ev if m['on'] <= tr + 0.18 and m['off'] >= tr - 0.18]
+        span_x = (max(xs_near) - min(xs_near)) if len(xs_near) >= 2 else 0.0
+        sc_x = float(np.clip(span_x / base_span, 1.0, 1.72))
+        return np.array([SP[e['id']][0] - off[f - 1, 0] * sc_x, SP[e['id']][2] - off[f - 1, 2]])
+    G = []
+    for e, f in ev:
+        v_e = float(vel.get(e['id'], 0.6))
+        if G and e['on'] - G[-1]['t'] < CHORD_S:
+            G[-1]['need'].append(need(e, f, G[-1]['t'])); G[-1]['blk'].append(float(is_black(e['key'])))
+            G[-1]['vel'] = max(G[-1]['vel'], v_e); G[-1]['n_strike'] += 1
+        else:
+            G.append({'t': e['on'], 'need': [need(e, f, e['on'])], 'blk': [float(is_black(e['key']))], 'vel': v_e, 'n_strike': 1})
+    for q in G:
+        q['held'] = [False] * len(q['need'])
+    if not G:
+        wrist = np.zeros((nf, 3)); wrist[:, 1] = wrist_y
+        return wrist, np.zeros(nf), {'groups': 0}
+    # the hand must still be there when a long note is let go (Titanic 20 s: the plan left while 5 and 2 were down, and
+    # the hand snapped 47 mm after them at the release)
+    ons = np.array(sorted(e['on'] for e, _ in ev))
+    for e, f in ev:
+        t = e['off'] - 0.02
+        later = ons[ons > e['off']]
+        trip = (later[0] - e['off']) if len(later) else 0.0
+        if (e['off'] - e['on'] > HOLD_KEY_S or trip > 0.25) and all(abs(t - q['t']) > 2 * CHORD_S for q in G):
+            G.append({'t': t, 'need': [], 'held': [], 'blk': [], 'vel': 0.4, 'n_strike': 0})
+    G.sort(key=lambda q: q['t'])
+    for q in G:                                            # fingers still down on their keys count too
+        for e, f in ev:
+            if e['on'] < q['t'] - CHORD_S and e['off'] > q['t']:
+                q['need'].append(need(e, f, q['t'])); q['held'].append(True); q['blk'].append(float(is_black(e['key'])))
+    G = [q for q in G if q['need']]
+    T = np.array([q['t'] for q in G])
+    # Lazy hand: each finger can play with the hand anywhere within REACH of its comfortable place, so a group allows a
+    # range of hand positions. The hand moves as little as the ranges allow and drifts to the comfortable place only
+    # when there is time.
+    R = np.array([REACH_X_M, REACH_Z_M])
+    RH = np.array([HELD_X_M, REACH_Z_M])
+    rr = [np.where(np.array(q['held'])[:, None], RH, R) for q in G]
+    lo = np.array([np.max(np.array(q['need']) - r, 0) for q, r in zip(G, rr)]); hi = np.array([np.min(np.array(q['need']) + r, 0) for q, r in zip(G, rr)])
+    mid = 0.5 * (lo + hi); bad = lo > hi
+    lo = np.where(bad, mid, lo); hi = np.where(bad, mid, hi)
+    own = np.clip(np.array([np.mean(q['need'], 0) for q in G]), lo, hi)
+    pos = own.copy()
+    wgt = 1.0 / np.maximum(np.diff(T), 0.05) ** 3
+    for _ in range(400):
+        for k in range(len(G)):
+            wl = wgt[k - 1] if k else 0.0
+            wr = wgt[k] if k < len(G) - 1 else 0.0
+            tg_ = (wl * pos[k - 1] + (wr * pos[k + 1] if wr else 0.0) + COMFORT * own[k]) / (wl + wr + COMFORT)
+            pos[k] = np.clip(tg_, lo[k], hi[k])
+    # 3. wrist path: minimum jerk through the group positions (x, z) + concert breathing vertical & flexion trajectory
+    kf = np.array([fr(t) for t in T])
+    wrist = np.zeros((nf, 3))
+    w_key_sm = 0.15 * hand_path.W_KEY
+    for ax, col in ((0, 0), (1, 2)):
+        tg = np.interp(np.arange(nf), kf, pos[:, ax] * 1000)
+        w = np.full(nf, hand_path.W_FREE); w[kf] = w_key_sm; w[0] = w[-1] = hand_path.W_KEY
+        wrist[:, col] = hand_path._solve(tg, w) / 1000
+    pos_y = np.array([
+        wrist_y
+        + (-0.0032 + 0.0030 * (float(np.mean(q['blk'])) if q['blk'] else 0.0))
+        + (-0.0014 if q['n_strike'] >= 2 else (-0.0005 if q['n_strike'] == 1 else -0.0008))
+        for q in G
+    ])
+    tg_y = np.interp(np.arange(nf), kf, pos_y * 1000)
+    w_y = np.full(nf, hand_path.W_FREE); w_y[kf] = w_key_sm; w_y[0] = w_y[-1] = hand_path.W_KEY
+    wy = hand_path._solve(tg_y, w_y) / 1000
+    wflex_wave = np.zeros(nf)
+    arcs = np.zeros(nf)                                    # leap lift, kept out of the resting-height clip below
+    # Check active holds separately from release tails so rapid jumps between detached notes get buoyant arcs too
+    busy_any = np.zeros(nf, bool)
+    held_any = np.zeros(nf, bool)
+    for e, _ in ev:
+        busy_any[fr(e['touch']):fr(e['end']) + 1] = True
+        a_h, b_h = fr(e['on'] + 0.02), fr(e['off'] - 0.02)
+        if b_h > a_h:
+            held_any[a_h:b_h] = True
+    for k in range(len(G) - 1):
+        i0, i1 = kf[k], kf[k + 1]
+        if i1 - i0 > 5:
+            dt = T[k + 1] - T[k]
+            dx = abs(pos[k + 1, 0] - pos[k, 0])
+            gap_free = not busy_any[min(nf - 1, i0 + 4):max(i0 + 5, i1 - 4)].any()
+            mid_free = not held_any[min(nf - 1, i0 + 2):max(i0 + 3, i1 - 2)].any()
+            u = np.linspace(0.0, 1.0, i1 - i0 + 1)
+            shape_b = _ballistic_arc(i1 - i0 + 1)
+            if mid_free and dx > 0.032:
+                # Buoyant asymmetric leap arc + soft wrist-float lead (+wrist_flex relaxes fingers beneath rising wrist)
+                if gap_free:
+                    arc_h = min(0.052, 0.12 * dx + 0.16 * max(0.0, dx - 0.14))
+                else:
+                    arc_h = min(0.032, (0.09 * dx + 0.08 * max(0.0, dx - 0.12)) * float(np.clip(dt / 0.22, 0.45, 1.0)))
+                arcs[i0:i1 + 1] = np.maximum(arcs[i0:i1 + 1], arc_h * shape_b)
+                wflex_wave[i0:i1 + 1] += (min(11.0, 2.5 + 180.0 * arc_h) * DEG) * shape_b
+                if dx > 0.055:
+                    # Smooth Concert-Creator Z-pullback curve so the arch clears black keys while gathering mid-flight
+                    wrist[i0:i1 + 1, 2] += min(0.020, 0.068 * dx) * (np.sin(np.pi * u) ** 2)
+            elif gap_free and dt >= 0.35:
+                # Concert phrase-boundary wrist breath: float up softly after release, retract slightly in Z, settle before entry
+                breath_h = min(0.020, 0.010 + 0.010 * min(1.0, (dt - 0.35) / 0.8))
+                wy[i0:i1 + 1] += breath_h * shape_b
+                wflex_wave[i0:i1 + 1] += (6.5 * DEG) * shape_b
+                wrist[i0:i1 + 1, 2] += min(0.008, 0.40 * breath_h) * shape_b
+            elif 'arc' in EXP and dx > 0.022 and (i1 - (i0 + _last_held(held_any, i0, i1))) >= 3:
+                # detached hop (octaves, chord shifts): the keys are let go before the next group, so the hand rises a
+                # little as it leaves and travels on a curve into the next keys instead of sliding flat (0.0055 m cap)
+                r0 = i0 + _last_held(held_any, i0, i1)
+                win_s = (i1 - r0) / FPS
+                big = 'arc2' in EXP    # arc2: a lift the eye reads (about 15 mm for a 50 mm hop, 35 mm for an octave+)
+                arc_h = (min(0.035, 0.20 * dx + 0.006) if big else min(0.030, 0.11 * dx + 0.004)) * float(np.clip(win_s / 0.12, 0.45, 1.0))
+                sb = _ballistic_arc(i1 - r0 + 1)
+                arcs[r0:i1 + 1] = np.maximum(arcs[r0:i1 + 1], arc_h * sb)
+                wflex_wave[r0:i1 + 1] += (min(8.0, 2.0 + 150.0 * arc_h) * DEG) * sb
+            elif dx > 0.025:
+                arc_h = min(0.0055, 0.045 * dx)
+                wy[i0:i1 + 1] += arc_h * shape_b
+    from scipy.ndimage import gaussian_filter1d
+    held_env = gaussian_filter1d(held_any.astype(float), sigma=1.8, mode='nearest')
+    lift_free = 1.0 - 0.75 * np.clip(held_env, 0.0, 1.0)
+    drop_free = 1.0 - 0.65 * np.clip(held_env, 0.0, 1.0)
+    strike_groups = [q for q in G if q['n_strike'] > 0]
+    # 'weight3': loudness judged against this hand's own range in the song (most songs sit in the middle velocities, so a
+    # fixed 0.35-0.85 scale made every note "medium" and the weight never showed)
+    g_vel = np.array([q['vel'] for q in strike_groups]) if strike_groups else np.zeros(1)
+    v_lo, v_hi = np.percentile(g_vel, 20), np.percentile(g_vel, 90)
+    strike_pos_x = [float(np.mean(q['need'], 0)[0]) for q in strike_groups]
+    for idx_s, q in enumerate(strike_groups):
+        ts = q['t']
+        gap_prev = (ts - strike_groups[idx_s - 1]['t']) if idx_s else 0.6
+        dx_prev = abs(strike_pos_x[idx_s] - strike_pos_x[idx_s - 1]) if idx_s else 0.0
+        loud = float(np.clip((q['vel'] - VEL_SOFT) / (VEL_LOUD - VEL_SOFT), 0.0, 1.0))
+        is_phrase = (idx_s == 0) or (gap_prev >= 0.35)
+        chord_boost = 0.0032 * min(2, q['n_strike'] - 1)
+        leap_fac = float(np.clip((dx_prev - 0.035) / 0.14, 0.0, 1.0))
+        leap_boost = 0.0044 * leap_fac
+        phrase_boost = 0.0035 if is_phrase else 0.0
+        gap_sc = float(np.clip(gap_prev / 0.28, 0.22, 1.0))
+        amp = (0.0036 + 0.0056 * loud + chord_boost + leap_boost + phrase_boost) * gap_sc
+        if any(q['held']):
+            amp *= 0.20
+        dt_s = times - ts
+        # Pre-strike buoyant lift + subtle Z pull-back followed by weighted wrist drop into the keybed
+        lift_env = np.exp(-0.5 * ((dt_s + 0.13) / 0.062) ** 2) * lift_free
+        if 'weight3' in EXP:
+            lr = float(np.clip((q['vel'] - v_lo) / max(v_hi - v_lo, 0.05), 0.0, 1.0))
+            drop_env = np.exp(-0.5 * ((dt_s - (0.040 + 0.030 * lr)) / (0.050 + 0.070 * lr)) ** 2) * drop_free
+            amp_drop = (0.0020 + 0.0160 * lr ** 1.5 + 1.4 * chord_boost + 0.5 * leap_boost) * gap_sc * (0.20 if any(q['held']) else 1.0)
+            wy += amp * (0.55 + 0.45 * lr) * lift_env - amp_drop * drop_env
+        elif 'weight' in EXP:
+            # arm weight follows the dynamics: a loud strike or chord sinks deeper and settles longer, a soft one floats
+            # (the old drop was nearly the same 4-9 mm for every note, so loud and quiet passages looked alike)
+            drop_env = np.exp(-0.5 * ((dt_s - (0.042 + 0.025 * loud)) / (0.056 + 0.055 * loud)) ** 2) * drop_free
+            amp_drop = (0.0015 + 0.0115 * loud ** 1.3 + 1.4 * chord_boost + 0.5 * leap_boost) * gap_sc * (0.20 if any(q['held']) else 1.0)
+            wy += amp * 1.00 * lift_env - amp_drop * drop_env
+        else:
+            drop_env = np.exp(-0.5 * ((dt_s - 0.042) / 0.056) ** 2) * drop_free
+            wy += amp * (1.00 * lift_env - 0.80 * drop_env)
+        if not any(q['held']) and gap_prev >= 0.22:
+            wrist[:, 2] += min(0.011, 0.52 * amp) * lift_env
+        flex_amp = (3.2 + 4.2 * loud + 2.0 * min(2, q['n_strike'] - 1) + 3.5 * leap_fac + (2.4 if is_phrase else 0.0)) * gap_sc * DEG
+        if any(q['held']):
+            flex_amp *= 0.20
+        wflex_wave += flex_amp * (1.00 * lift_env - 0.70 * drop_env)
+    wy = np.clip(wy, (0.011 if EXP & {'weight', 'weight3'} else 0.017) + 0.011 - LOW_HAND_M, 0.052 + 0.011) + arcs   # 'weight': room to sink
+    wrist[:, 1] = wy
+    step = np.abs(np.diff(wrist[:, 0])) * 1000
+    reach = np.abs(pos - own) * 1000
+    return wrist, wflex_wave, {'groups': len(G), 'wristStepP99Mm': round(float(np.percentile(step, 99)), 1), 'wristStepMaxMm': round(float(step.max()), 1),
+                               'coverShiftMaxMm': [round(float(reach[:, 0].max()), 1), round(float(reach[:, 1].max()), 1)]}
+
+
+def separate(wL, wR, extL, extR):
+    """3D smart two-hand coordination: smooth lateral + depth stagger when hands crowd the middle register,
+    and graceful vertical over-hand elevation (+24 mm) if hands genuinely cross."""
+    gap_x = wR[:, 0] - wL[:, 0]
+    v = np.maximum(0.0, extL - extR + HANDS_CLEAR_M - gap_x)
+    if not v.any():
+        return wL, wR, 0.0
+    h = int(0.15 * FPS)
+    k = np.exp(-0.5 * (np.arange(-2 * h, 2 * h + 1) / (h / 1.5)) ** 2); k /= k.sum()
+    def smooth_env(arr):
+        mx = np.array([arr[max(0, i - h):i + h + 1].max() for i in range(len(arr))])
+        return np.maximum(np.convolve(np.pad(mx, 2 * h, mode='edge'), k, 'valid'), arr)
+    wL, wR = wL.copy(), wR.copy()
+    crossing = np.clip((0.030 - gap_x) / 0.045, 0.0, 1.0)
+    if crossing.any():
+        # Assign one consistent over-hand per connected crossing interval (bridging gaps <= 15 frames)
+        # and extend its polarity onto the smooth_env wings so the over/under split never mid-crosses at 0.5/0.5.
+        idx_c = np.flatnonzero(crossing > 0.01)
+        intervals = []
+        if len(idx_c):
+            a0 = b0 = int(idx_c[0])
+            for idx_k in idx_c[1:]:
+                idx_k = int(idx_k)
+                if idx_k - b0 <= 15:
+                    b0 = idx_k
+                else:
+                    intervals.append((a0, b0))
+                    a0 = b0 = idx_k
+            intervals.append((a0, b0))
+        n_f = len(gap_x)
+        over_L = np.zeros(n_f, dtype=float)
+        pad_w = 3 * h
+        for idx_iv, (a, b) in enumerate(intervals):
+            exc_L = float(np.mean(wL[a:b + 1, 0] + 0.12))
+            exc_R = float(np.mean(0.12 - wR[a:b + 1, 0]))
+            val = 1.0 if exc_L >= exc_R - 0.01 else 0.0
+            lo_w = max(0, a - pad_w) if idx_iv == 0 else max((intervals[idx_iv - 1][1] + a) // 2 + 1, a - pad_w)
+            hi_w = min(n_f - 1, b + pad_w) if idx_iv + 1 == len(intervals) else min((b + intervals[idx_iv + 1][0]) // 2, b + pad_w)
+            over_L[lo_w:hi_w + 1] = val
+        c_env = smooth_env(crossing)
+        over_R = 1.0 - over_L
+        wL[:, 1] += (0.042 * over_L - 0.004 * over_R) * c_env
+        wR[:, 1] += (0.042 * over_R - 0.004 * over_L) * c_env
+        wL[:, 2] += (-0.012 * over_L + 0.014 * over_R) * c_env
+        wR[:, 2] += (-0.012 * over_R + 0.014 * over_L) * c_env
+    lat = v * (1.0 - crossing)
+    vs = smooth_env(lat)
+    wL[:, 0] -= vs / 2; wR[:, 0] += vs / 2
+    # Gentle depth stagger when hands crowd without crossing so thumbs pass cleanly
+    crowd = np.clip(vs / 0.025, 0.0, 1.0) * (1.0 - crossing)
+    wL[:, 2] += 0.011 * crowd; wR[:, 2] -= 0.011 * crowd
+    return wL, wR, round(float(v.max()) * 1000, 1)
+
+
+def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, vel):
+    """Step 4: -> tips (nf,5,3) pad-centre targets, weight (nf,5), largest planned pad miss at a strike (m). off: (5,3)
+    comfortable pad-centre offsets from the wrist (our home pose); pad_c: (5,) pad-centre height above the pad's lowest point."""
+    nf = len(times)
+    fr = lambda t: int(np.clip(round((t - times[0]) * FPS), 0, nf - 1))
+    tips = np.zeros((nf, 5, 3)); weight = np.zeros((nf, 5)); worst = 0.0
+    NUM, DEN, W_ACT, REST = np.zeros((5, nf, 3)), np.zeros((5, nf)), np.zeros((5, nf)), np.zeros((5, nf, 3))
+    HT = np.array(sorted(e['on'] for f in range(1, 6) for e in sch.finger[side][f]))     # this hand's strike times
+    white_top = float(np.median([spot(kb, k, 3)[1] for k in (39, 41, 43)]))
+    black_top = float(np.median([spot(kb, k, 3)[1] for k in (40, 42, 45)]))
+    black_front_z = float(np.median([kb.rest_pos[k, 2] + kb.prim_c[k, 0, 2] + kb.prim_h[k, 0, 2] for k in (40, 42, 45)]))
+    all_ev = [(e_, f_) for f_ in range(1, 6) for e_ in sch.finger[side][f_]]
+    ev_wpos = {e_['id']: np.array([SP[e_['id']][0] - off[f_ - 1, 0], SP[e_['id']][2] - off[f_ - 1, 2]]) for e_, f_ in all_ev}
+    hold_any = [np.zeros(nf, bool) for _ in range(5)]
+    for e_, f_ in all_ev:
+        a_h, b_h = fr(e_['touch']), fr(e_['off'])
+        hold_any[f_ - 1][a_h:b_h + 1] = True
+    other_held = [np.zeros(nf, bool) for _ in range(5)]
+    for f_ in range(5):
+        for fo in range(5):
+            if fo != f_:
+                other_held[f_] |= hold_any[fo]
+    for f in range(1, 6):
+        rest = wrist + off[f - 1]
+        rest[:, 1] = np.maximum(white_top + pad_c[f - 1] + 0.004, wrist[:, 1] + off[f - 1, 1])
+        E = sorted(sch.finger[side][f], key=lambda e: (e['on'], e['touch']))
+        A, W_list, Pk = [], [], []
+        for i, e in enumerate(E):
+            prev_end = E[i - 1]['end'] if i else -1e9
+            prev_off = E[i - 1]['off'] if i else -1e9
+            t_prev_guard = max(E[i - 1]['on'], times[fr(E[i - 1]['on'])]) if i else -1e9
+            t_cur_lim = min(e['on'], times[fr(e['on'])])
+            if e['touch'] - prev_off >= 0.025:
+                lead = float(min(e['touch'] - prev_off, np.clip(e['touch'] - prev_end - 0.05, LEAD_MIN_S, LEAD_MAX_S)))
+                t_start = e['touch'] - lead
+                my_w = ev_wpos[e['id']]
+                c_offs = [
+                    o['off'] for o, fo in all_ev
+                    if fo != f and o['on'] < e['touch'] and o['off'] > t_start and o['off'] < e['touch'] + 0.015
+                    and (abs(ev_wpos[o['id']][1] - my_w[1]) > 0.020 or abs(ev_wpos[o['id']][0] - my_w[0]) > 0.035)
+                ]
+                if c_offs:
+                    t_start = max(t_start, min(e['touch'] - 0.10, max(c_offs) - 0.08))
+                    lead = max(0.03, e['touch'] - t_start)
+                    down = min(DOWN_S, 0.55 * lead)
+                    arrive = min(t_cur_lim, e['touch'] - down - min(READY_S, 0.20 * lead))
+                else:
+                    down = min(DOWN_S, 0.5 * lead)             # the fall onto the key; shorter when there is little time
+                    arrive = min(t_cur_lim, e['touch'] - down - min(READY_S, 0.25 * lead))   # over the key and at lift height before the fall starts
+            else:
+                # Tight same-finger roll / fast arpeggio: compress glide after previous strike frame so A[i] never erodes E[i-1] at strike
+                t_avail = max(0.0, t_cur_lim - t_prev_guard)
+                if t_cur_lim - prev_off >= 1.0 / FPS:
+                    t_start = max(t_prev_guard + 1e-4, prev_off)
+                else:
+                    t_start = max(t_prev_guard + 1e-4, min(prev_off, t_prev_guard + 0.35 * t_avail))
+                gap_g = max(1e-4, t_cur_lim - t_start)
+                arrive = t_start + 0.55 * gap_g
+                lead = max(0.010, e['on'] - t_start)
+                down = max(0.008, min(DOWN_S, 0.45 * gap_g))
+            up = S_((times - t_start) / max(arrive - t_start, 1e-6))
+            a_e = np.where(times <= max(e['off'], times[fr(e['on'])]), up, 1 - S_((times - e['off']) / RELEASE_S))
+            # lift: louder notes from higher, a little different for every note, lower when the finger has no time
+            loud = float(np.clip((vel.get(e['id'], 0.5) - VEL_SOFT) / (VEL_LOUD - VEL_SOFT), 0, 1))
+            vary = 1.0 + LIFT_VARIETY * np.sin(12.9898 * (i + 1) + 78.233 * f + (0.0 if side == 'L' else 1.7))
+            before = HT[HT < e['on'] - CHORD_S]
+            busy = float(np.clip((e['on'] - before[-1]) / BUSY_S, BUSY_MIN, 1.0)) if len(before) else 1.0
+            lift = (LIFT_SOFT_M + (LIFT_LOUD_M - LIFT_SOFT_M) * loud) * vary * busy * float(np.clip(lead / 0.35, 0.35, 1.0))
+            t_drop = max(e['touch'], arrive)
+            drop_ramp = S_((times - (t_drop - down)) / max(down, 1e-6))
+            prep_cap = np.where(other_held[f - 1], 0.12, 0.35)
+            w_e = a_e * np.where(times <= e['off'], prep_cap + (1.0 - prep_cap) * drop_ramp, 1.0)
+            u = np.clip((times - (t_drop - down)) / max(down, 1e-6), 0.0, 1.0)
+            v = np.clip((times - t_drop) / max(e['on'] - t_drop, 1e-6), 0.0, 1.0)
+            r = S_((times - e['off']) / max(e['end'] - e['off'] + 0.06, 1e-6))
+            sp = SP[e['id']]
+            p = np.tile(sp, (nf, 1))
+            # falls with growing speed, keeps going into the key and slows at the key bed; after the note: up to 60 % of the lift
+            p[:, 1] = sp[1] + pad_c[f - 1] + np.where(times <= e['off'], lift * (1 - u * u) - TRAVEL_M * (1 - (1 - v) ** 2),
+                                                      -TRAVEL_M * (1 - r) + 0.6 * lift * r)
+            A.append(a_e); W_list.append(w_e); Pk.append(p)
+        # a later note of the same finger takes over cleanly from all earlier notes (partition of unity, no multi-note leak)
+        rem = np.ones(nf)
+        for i in range(len(A) - 1, -1, -1):
+            a_raw = A[i]
+            A[i] = a_raw * rem
+            W_list[i] = W_list[i] * rem
+            rem = rem * (1.0 - a_raw)
+        NUM[f - 1] = sum((a_[:, None] * p_ for a_, p_ in zip(A, Pk)), np.zeros((nf, 3)))
+        DEN[f - 1] = sum(A, np.zeros(nf))
+        W_ACT[f - 1] = sum(W_list, np.zeros(nf))
+        REST[f - 1] = rest
+    # resting fingers follow their neighbours' reach in 3D (tendon coupling) and gather compactly when idle
+    on = np.minimum(1.0, DEN)
+    active_p = np.where(DEN[..., None] > 0, NUM / np.maximum(DEN, 1e-9)[..., None], REST)
+    reach = (active_p - REST) * on[..., None]   # (5,nf,3)
+    sgn = -1.0 if side == 'L' else 1.0
+    mean_rx = (on * reach[:, :, 0]).sum(0) / np.maximum(on.sum(0), 1.0)
+    gather = np.array([0.009, 0.003, 0.0, -0.003, -0.005]) * sgn
+    if 'gather' in EXP:   # idle fingers fold in closer (relaxed hand), the thumb and little finger most
+        gather = np.array([0.014, 0.005, 0.0, -0.005, -0.009]) * sgn
+    # 'hover': while the hand travels sideways (or is about to), idle fingers ride above the black keys instead of
+    # sitting in the gaps between them, so the move never has to pop them out of a groove
+    if 'hover' in EXP:
+        from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+        vx = np.abs(np.gradient(wrist[:, 0]) * FPS)
+        moving = maximum_filter1d((vx > 0.06).astype(float), size=int(0.25 * FPS), origin=-int(0.12 * FPS))
+        moving = np.clip(gaussian_filter1d(moving, 3.0), 0.0, 1.0)
+    else:
+        moving = np.zeros(nf)
+    # 'octave': thumb and little finger both down (octave, wide dyad): the idle 2-3-4 stay folded near the middle of
+    # the hand instead of following the stretch outward like a fan (user 2026-11-23)
+    span_on = np.minimum(on[0], on[4]) if 'octave' in EXP else np.zeros(nf)
+    for f in range(5):
+        share_x = 0.45 * mean_rx + sum((0.30 * NEIGHBOUR ** abs(f - j)) * reach[j, :, 0] for j in range(5) if j != f)
+        fold = span_on * (1.0 if 1 <= f <= 3 else 0.0)
+        REST[f, :, 0] += (np.clip(share_x, -0.018, 0.018) * (1.0 - 0.85 * fold) + gather[f] * (1.0 + 1.5 * fold)) * (1.0 - on[f])
+        REST[f, :, 1] += 0.003 * fold * (1.0 - on[f])
+        if f >= 1:
+            share_z = sum((0.35 * NEIGHBOUR ** abs(f - j)) * reach[j, :, 2] for j in range(1, 5) if j != f)
+            REST[f, :, 2] += np.clip(share_z, -0.010, 0.010) * (1.0 - on[f])
+            blk_hover = np.maximum(S_((black_front_z + 0.016 - REST[f, :, 2]) / 0.024), moving)
+            if 'rest' in EXP:
+                # tendons: an idle finger next to a pressing one goes down with it and may rest ON the key surface
+                # (touch without pressing, never through it); it no longer has to hover 4 mm above white keys and
+                # 5.5 mm above black ones (user 2026-11-23: idle fingers hung stiffly in the air)
+                dip_y = sum(0.55 * np.minimum(0.0, reach[j, :, 1]) for j in (f - 1, f + 1) if 1 <= j < 5)
+                REST[f, :, 1] = np.maximum(rest_y[f] - 0.012, REST[f, :, 1] + np.clip(dip_y, -0.012, 0.0) * (1.0 - on[f]))
+                min_rest_y = white_top + pad_c[f] + 0.0005 + blk_hover * (black_top - white_top)
+            else:
+                dip_y = sum(0.24 * np.minimum(0.0, reach[j, :, 1]) for j in (f - 1, f + 1) if 1 <= j < 5)
+                REST[f, :, 1] = np.maximum(rest_y[f] - 0.0035, REST[f, :, 1] + np.clip(dip_y, -0.0035, 0.0) * (1.0 - blk_hover) * (1.0 - on[f]))
+                min_rest_y = white_top + pad_c[f] + 0.004 + blk_hover * (black_top - white_top + 0.0055)
+            REST[f, :, 1] = np.maximum(REST[f, :, 1], min_rest_y)
+    min_dx = 0.011
+    for _ in range(2):
+        cur_x = (1.0 - on) * REST[:, :, 0] + on * active_p[:, :, 0]
+        for f in range(4):
+            gap = sgn * (cur_x[f + 1] - cur_x[f])
+            need = np.maximum(0.0, min_dx - gap)
+            w0, w1 = 1.0 - on[f], 1.0 - on[f + 1]
+            ws = np.maximum(w0 + w1, 1e-6)
+            REST[f, :, 0] -= sgn * need * (w0 / ws) * (w0 > 0)
+            REST[f + 1, :, 0] += sgn * need * (w1 / ws) * (w1 > 0)
+            cur_x = (1.0 - on) * REST[:, :, 0] + on * active_p[:, :, 0]
+    for f in range(1, 6):
+        num, den, rest = NUM[f - 1], DEN[f - 1], REST[f - 1]
+        wr = np.maximum(0.0, 1.0 - den)
+        tips[:, f - 1] = (wr[:, None] * rest + num) / (wr + den)[:, None]
+        if f >= 2:
+            blk_hover_f = np.maximum(S_((black_front_z + 0.016 - REST[f - 1, :, 2]) / 0.024), moving)
+            w_rest_f = W_REST + 0.14 * blk_hover_f
+        else:
+            w_rest_f = W_REST
+        weight[:, f - 1] = w_rest_f + (W_ON - w_rest_f) * np.minimum(1.0, W_ACT[f - 1])
+        E = sorted(sch.finger[side][f], key=lambda e: (e['on'], e['touch']))
+        for idx, e in enumerate(E):                        # the choreography itself must put the pad over its key
+            i = fr(e['on'])
+            if idx + 1 < len(E) and fr(E[idx + 1]['on']) == i:
+                continue
+            if den[i] < 1.05:
+                worst = max(worst, float(np.linalg.norm(tips[i, f - 1, [0, 2]] - SP[e['id']][[0, 2]])))
+    return tips, weight, worst
+
+
+def pad_centres(th, X):
+    """(N,5,3) pad centres: mean of each fingertip's skin point cloud."""
+    return th.fit_targets(X)[0]
+
+
+def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None):
+    """GPU fit of one chunk of DOF frames to the wrist and pad-centre targets with expressive forearm rotation & wrist cushion."""
+    from scipy.ndimage import gaussian_filter1d
+    T = lambda a: torch.as_tensor(np.asarray(a), dtype=torch.float32, device=dev)
+    scale = np.full(29, DEG); scale[:3] = 1e-3
+    st = T(scale)
+    sgn = -1.0 if hs.side == 'L' else 1.0
+    home_frame = np.tile(hs.home, (len(wrist), 1))
+    # Seated pianist shoulder/elbow pivot yaw tracking
+    elbow_x = -0.24 if hs.side == 'L' else 0.24
+    home_frame[:, 3] = np.clip(0.36 * (elbow_x - wrist[:, 0]), -0.32, 0.32)
+    # Anticipatory Taubman forearm rotation + subtle banking into lateral velocity (FK verified: +arm_roll lifts +X side)
+    w_act = np.clip((weight - W_REST) / (W_ON - W_REST), 0.0, 1.0)
+    chord_damp = 1.0 - 0.80 * np.minimum(w_act[:, 0], w_act[:, 4])
+    f_bias = ((w_act @ np.array([-1.0, -0.45, 0.0, 0.45, 1.0])) / (w_act.sum(1) + 0.40)) * chord_damp
+    f_lead = np.roll(f_bias, -3); f_lead[-3:] = f_bias[-1]
+    f_rot = gaussian_filter1d(f_lead, sigma=4.0, mode='nearest')
+    vx_sm = gaussian_filter1d(np.gradient(wrist[:, 0]) * FPS, sigma=3.0, mode='nearest')
+    vx_lag = np.roll(vx_sm, 2); vx_lag[:2] = vx_sm[0]
+    home_frame[:, 5] = hs.home[5] - sgn * (5.5 * DEG) * f_rot + np.clip(0.14 * vx_sm, -6.0 * DEG, 6.0 * DEG)
+    # Living finger-arch articulation: pressing fingers curl PIP into a supple piano arch (while keeping MCP soft to avoid hooking)
+    act_sm = gaussian_filter1d(w_act, sigma=2.5, axis=0, mode='nearest')
+    for fk in range(1, 5):
+        neigh = np.zeros(len(wrist))
+        if fk > 1:
+            neigh += 0.30 * act_sm[:, fk - 1]
+        if fk < 4:
+            neigh += 0.30 * act_sm[:, fk + 1]
+        pip_add = (7.5 * DEG) * act_sm[:, fk] + (2.5 * DEG) * (1.0 - act_sm[:, fk]) * np.minimum(1.0, neigh)
+        home_frame[:, 14 + 3 * fk] += pip_add
+        home_frame[:, 15 + 3 * fk] += pip_add * 0.65
+        home_frame[:, 13 + 3 * fk] += (-1.5 * DEG) * act_sm[:, fk] - (1.0 * DEG) * (1.0 - act_sm[:, fk]) * np.minimum(1.0, neigh)
+    if wflex_wave is not None:
+        home_frame[:, 6] = hs.home[6] + np.clip(wflex_wave, -8.5 * DEG, 12.5 * DEG)
+    # Supple wrist lateral follow-through trails slightly behind fast lateral sweeps (FK verified: -wrist_dev trails -X)
+    home_frame[:, 7] = np.clip(
+        hs.home[7] + sgn * (3.5 * DEG) * f_rot + 0.32 * (wrist[:, 0] - np.median(wrist[:, 0])) - np.clip(0.14 * vx_lag, -6.5 * DEG, 6.5 * DEG),
+        -15.0 * DEG, 15.0 * DEG,
+    )
+    X0 = home_frame.copy(); X0[:, :3] = wrist
+    Z = torch.nn.Parameter(T(X0 / scale))
+    zh = T(home_frame / scale); zlo, zhi = T(hs.lo / scale), T(hs.hi / scale)
+    wp = torch.full((29,), W_PRIOR_FINGER, device=dev); wp[:3] = 0.0; wp[3:8] = W_PRIOR_WRIST
+    wp[4] = 2.5                                            # hold forearm level near PLAY_PITCH_DEG instead of dropping the elbow
+    wp[[3, 7]] = W_PRIOR_TURN; wp[8:13] = W_PRIOR_ABD      # turn the hand toward a far key instead of fanning the fingers
+    mcp = slice(16, 28, 3)                                 # fingers 2-5 knuckle flexion
+    pip = slice(17, 28, 3)                                 # fingers 2-5 PIP flexion
+    dip = slice(18, 28, 3)                                 # fingers 2-5 DIP flexion
+    tendon_lim = T([24.0, 20.0, 20.0])[None, :, None]
+    tw, tt, ww = T(wrist * 1000), T(tips * 1000), T(weight)
+    w_act_t = T(w_act)
+    w_xyz = T([1.0, 0.75, 1.0])                            # grounded wrist height while letting subtle arm weight absorb
+    n = len(wrist)
+    use_graph = (dev.type == 'cuda') and (os.environ.get('REFINE_NO_GRAPH') != '1')
+    lr_t = torch.tensor(LR, dtype=torch.float32, device=dev)
+    sched = None
+    if use_graph:
+        try:
+            opt = torch.optim.Adam([Z], lr=lr_t, fused=True, capturable=True)
+        except (TypeError, RuntimeError):
+            use_graph = False
+    if not use_graph:
+        try:
+            opt = torch.optim.Adam([Z], lr=LR, fused=(dev.type == 'cuda'))
+        except (TypeError, RuntimeError):
+            opt = torch.optim.Adam([Z], lr=LR)
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, ITERS, eta_min=LR * 0.05)
+
+    def _fit_step():
+        opt.zero_grad(set_to_none=False)
+        X = g.full_x(Z, st, th.ratio)
+        tip_c, R2_g, palm_axis_g = th.fit_targets(X)
+        e_t = (((tip_c * 1000 - tt).pow(2).sum(-1)) * ww).sum() / n
+        e_w = ((Z[:, :3] - tw).pow(2) * w_xyz).sum() / n
+        acc = Z[2:] - 2 * Z[1:-1] + Z[:-2]
+        jerk = Z[3:] - 3 * Z[2:-1] + 3 * Z[1:-2] - Z[:-3]
+        d_abd = sgn * (Z[:, 10:13] - Z[:, 9:12])
+        lig = (0.8 * torch.relu(-1.0 - d_abd).pow(2).sum() + 0.25 * torch.relu(d_abd - 9.0).pow(2).sum()
+               + 0.04 * d_abd.pow(2).sum() + 0.08 * Z[:, 10].pow(2).sum()) / n
+        abd_lim = (0.6 * torch.relu(Z[:, 9:12].abs() - 10.0).pow(2).sum() + 0.4 * torch.relu(Z[:, 12].abs() - 14.0).pow(2).sum()) / n
+        thumb_splay_s1 = (
+            0.35 * (1.0 - w_act_t[:, 0]) * torch.relu(-4.0 - Z[:, 13]).pow(2)
+            + 0.18 * (1.0 - w_act_t[:, 0]) * (Z[:, 13] - zh[:, 13]).pow(2)
+            + 0.12 * torch.relu(Z[:, 8].abs() - 18.0).pow(2)
+        ).sum() / n
+        z5 = Z[:, 13:28].view(n, 5, 3)
+        df = z5[:, 2:5, :2] - z5[:, 1:4, :2]
+        tendon = (torch.relu(df.abs() - tendon_lim).pow(2).sum() + 0.01 * df.pow(2).sum()) / n
+        # Stage-1 distal steepness + MCP claw guard matching real pianist touch (active steep 58-72 deg, hook wall >80 deg)
+        steep_s1 = g.distal_curl_deg(R2_g[:, 1:, :, 1], palm_axis_g)
+        steep_guard = (0.3 * torch.relu(steep_s1 - 68.0).pow(2).sum() + 6.0 * torch.relu(steep_s1 - 80.0).pow(2).sum()) / n
+        mcp_cap = 1.5 * torch.relu(Z[:, mcp] - 40.0).pow(2).sum() / n
+        pip_curl = torch.relu(Z[:, pip] - 42.0).pow(2).sum() / n
+        straight_poker = 1.2 * torch.relu(12.0 - Z[:, pip]).pow(2).sum() / n
+        total_curl = Z[:, mcp] + Z[:, pip] + Z[:, dip]
+        curl_cap = 0.4 * torch.relu(total_curl - 82.0).pow(2).sum() / n
+        loss = e_t + e_w + ((Z - zh).pow(2) * wp).sum() / n + W_ACC * acc.pow(2).sum() / n + W_JERK * jerk.pow(2).sum() / n \
+            + W_HYPER * torch.relu(1.0 - Z[:, mcp]).pow(2).sum() / n + lig + abd_lim + thumb_splay_s1 + 0.12 * tendon \
+            + 0.15 * pip_curl + straight_poker + curl_cap + steep_guard + mcp_cap
+        loss.backward()
+        opt.step()
+        with torch.no_grad():
+            Z.data.clamp_(zlo, zhi)
+
+    cg = None
+    for it in range(ITERS):
+        if sched is None:
+            lr_t.fill_(LR * 0.05 + 0.5 * (LR - LR * 0.05) * (1.0 + float(np.cos(np.pi * it / ITERS))))
+        if (not use_graph) or it == 0:
+            _fit_step()
+            if sched is not None:
+                sched.step()
+        else:
+            if cg is None:
+                try:
+                    s_cap = torch.cuda.Stream()
+                    s_cap.wait_stream(torch.cuda.current_stream())
+                    with torch.cuda.stream(s_cap):
+                        cg = torch.cuda.CUDAGraph()
+                        with torch.cuda.graph(cg):
+                            _fit_step()
+                    torch.cuda.current_stream().wait_stream(s_cap)
+                except RuntimeError as exc:
+                    print(f'  own_gen fit CUDAGraph fallback to eager at iter {it}: {exc}', flush=True)
+                    use_graph = False
+                    cg = None
+            if cg is not None:
+                cg.replay()
+            else:
+                _fit_step()
+    with torch.no_grad():
+        X = g.full_x(Z, st, th.ratio)
+        err = (pad_centres(th, X) * 1000 - tt).norm(dim=-1)
+        on = ww > 0.9 * W_ON
+        e_on = float(err[on].median()) if on.any() else 0.0
+    return X.double().cpu().numpy(), round(e_on, 2), round(float(err[~on].median()), 2)
+
+
+def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, chunk=None, overlap=120):
+    """GPU fit of all DOF frames, chunked for long songs so 8 GB VRAM never overflows."""
+    if chunk is None:
+        chunk = 8000 if (dev.type == 'cuda' and torch.cuda.get_device_properties(0).total_memory >= 7.5 * (1024 ** 3)) else 4500
+    nf = len(wrist)
+    if nf <= chunk + 2 * overlap:
+        return _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=wflex_wave)
+    step = chunk - overlap
+    out = np.zeros((nf, 29), float); wsum = np.zeros(nf); e_ons, e_rests = [], []
+    for a in range(0, nf - overlap, step):
+        b = nf if nf - a <= chunk + 2 * overlap else min(nf, a + chunk)
+        w = np.ones(b - a)
+        if a > 0:
+            w[:overlap] = np.linspace(0, 1, overlap + 2)[1:-1]
+        if b < nf:
+            w[-overlap:] = np.linspace(1, 0, overlap + 2)[1:-1]
+        wf_c = wflex_wave[a:b] if wflex_wave is not None else None
+        Xc, eo, er = _fit_chunk(th, hs, wrist[a:b], tips[a:b], weight[a:b], dev, wflex_wave=wf_c)
+        out[a:b] += w[:, None] * Xc; wsum[a:b] += w; e_ons.append(eo); e_rests.append(er)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        if b == nf:
+            break
+    return out / wsum[:, None], round(float(np.median(e_ons)), 2), round(float(np.median(e_rests)), 2)
+
+
+def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, hold_lock=False, calm_arm=False, natural_hand=False, rig='v7', articulate=False, iters=None, write_output=True):
+    if os.environ.get('OWN_REFINE') == '0':
+        refine = False
+    dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    c = time.perf_counter()
+    kb = Keyboard()
+    src = load_source(source)
+    end = end if end is not None else src.get('frames', 3600) / src.get('fps', 60)
+    t0_src = src.get('t0', 0.0) + start
+    min_s = 0.0 if start == 0.0 else 0.15
+    plan_advisories = [
+        dict(a, t=round(float(a['t']) - t0_src, 3))
+        for a in src.get('advisories', ())
+        if min_s <= float(a['t']) - t0_src < end - start - 0.05
+    ]
+    notes, warn, moved = finger_notes(read_notes(src, start, end), advisories=plan_advisories)
+    nf = int(round((end - start) * FPS)) + 1
+    times = np.arange(nf) / FPS
+    t_end = times[-1]
+    blk = lambda k: (k + 9) % 12 in (1, 3, 6, 8, 10)
+    d = {'song': f'own generator: {os.path.basename(source)} {start:g}-{end:g} s', 'source': 'own_gen.py (our fingering and choreography)', 'fps': FPS, 't0': 0.0,
+         'frames': nf, 'hands': {}, 'notes': notes, 'bars': [], 'planAdvisories': plan_advisories,
+         # sustain pedal from the source, so the sound rings on as written (it was dropped: notes cut off at key release)
+         'pedals': [[round(pe[0] - src.get('t0', 0.0) - start, 4), *pe[1:]] for pe in src.get('pedals', [])
+                    if 0.0 <= pe[0] - src.get('t0', 0.0) - start <= end - start],
+         'keyboard': {'keys': [{'pitch': k + 21, 'black': blk(k), 'x0': float(kb.rest_pos[k, 0]) - 0.01, 'x1': float(kb.rest_pos[k, 0]) + 0.01} for k in range(88)]}}
+    def schedule():
+        """The same schedule retarget_file builds from these notes (key timing, touch/on/off/end per finger)."""
+        sn, assign = [], {}
+        for k, n in enumerate(notes):
+            if n['start'] >= t_end - 0.05 or n['hand'] not in ('L', 'R') or not n['finger']:
+                continue
+            nid = f'h{k:05d}'
+            sn.append({'id': nid, 'pitch': n['pitch'], 'on': n['start'], 'off': max(n['start'] + 0.03, min(n['release'], n['end'], t_end - 0.05)), 'velocity': n['velocity'] / 127, 'channel': n.get('channel', 0)})
+            assign[nid] = {'hand': n['hand'], 'finger': n['finger'], 'status': 'ok'}
+        return sn, solver.Schedule(sn, assign, kb)
+    sn, sch = schedule()
+    hands, *_ = load_hands(kb.layout, rig)
+    overlay = load_overlay(hands)
+    cache = {'fsig': np.array([n['finger'] or 0 for n in notes])}   # 0 = no finger found: a None made an object array the cache could not reload (Bink's Sake, 2026-11-23)
+    stats = {'notes': len(sn), 'rig': rig, 'unassigned': sum(not n['finger'] for n in notes), 'fingeringWarnings': len(warn), 'crossingsRepaired': len(moved)}
+    H = {}
+    for s in 'LR':                                         # home-pose geometry of each hand
+        hs = solver.HandSolver(hands[s], kb, sch, overlay)
+        hs.home = hs.home.copy()                           # our playing posture (this solver object only)
+        hs.home[3] = PLAY_YAW_DEG[s] * DEG
+        hs.home[4] += PLAY_PITCH_DEG * DEG
+        hs.home[5] += (PLAY_ROLL_DEG if s == 'L' else -PLAY_ROLL_DEG) * DEG
+        hs.home[6] = PLAY_WFLEX_DEG * DEG
+        hs.home[7] = PLAY_DEV_DEG[s] * DEG
+        hs.home[8:13] = np.array(PLAY_ABD_DEG[s]) * DEG
+        hs.home[28] = (8.0 if s == 'L' else -8.0) * DEG
+        for f_i in range(1, 6):
+            hs.home[13 + 3 * (f_i - 1):16 + 3 * (f_i - 1)] = np.array(PLAY_FLEX_DEG[f_i]) * DEG
+        th = g.TorchHand(hs, dev)
+        with torch.no_grad():
+            Xh = torch.as_tensor(hs.home[None], dtype=torch.float32, device=dev)
+            sph, cloud, _ = th.geometry(Xh)
+            pc = cloud.mean(2)[0].cpu().numpy(); low = cloud[0, :, :, 1].min(1).values.cpu().numpy()
+            xs = torch.cat([sph[0, :, 0], cloud[0, :, :, 0].reshape(-1)]).cpu().numpy() - hs.home[0]
+            cache['vi_' + s] = np.array([int(cloud[0, f_k, :, 1].argmin().item()) for f_k in range(5)], dtype=np.int64)
+        H[s] = {'hs': hs, 'th': th, 'off': pc - hs.home[:3], 'pad_c': pc[:, 1] - low, 'ext': xs.max() if s == 'L' else xs.min()}
+    ped = [[float(pe[0]) - src.get('t0', 0.0) - start, *pe[1:]] for pe in src.get('pedals', [])]
+    stats['earlyRelease'] = early_release(notes, kb, {s: H[s]['off'] for s in 'LR'}, pedal_down_fn(ped))
+    sn, sch = schedule()
+    vel = {n['id']: n['velocity'] for n in sn}
+    W, WF = {}, {}
+    for s in 'LR':
+        H[s]['hs'].s = sch
+        H[s]['rest_y'], wy = rest_height(kb, H[s]['off'], H[s]['pad_c'])
+        H[s]['wy'] = wy
+        H[s]['SP'] = choose_spots(sch, kb, s, H[s]['off'])
+        W[s], WF[s], stats[s] = plan_wrist(sch, kb, s, H[s]['off'], wy, times, H[s]['SP'], vel=vel)
+    W['L'], W['R'], stats['handsPushMm'] = separate(W['L'], W['R'], H['L']['ext'], H['R']['ext'])
+    for s in 'LR':
+        tips, weight, worst = choreograph(sch, kb, s, H[s]['off'], H[s]['pad_c'], times, W[s], H[s]['rest_y'], H[s]['wy'], H[s]['SP'], vel)
+        assert np.isfinite(W[s]).all() and np.isfinite(tips).all()
+        assert worst < 0.002, (s, worst)                   # self-check: the plan puts every pressing pad over its key
+        cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], W[s], tips, weight, dev, wflex_wave=WF[s])
+        stats[s].update(tipOffSpotAtStrikeMaxMm=round(worst * 1000, 2), fitTipErrOnKeyMm=e_on, fitTipErrRestMm=e_rest)
+    cpath = os.path.join(HERE, 'runs-generator', 'refine', f'own-{name}.npz')
+    os.makedirs(os.path.dirname(cpath), exist_ok=True)
+    np.savez(cpath, **cache)
+    stats['planAndFitS'] = round(time.perf_counter() - c, 1)
+    print('own_gen:', json.dumps(stats), flush=True)
+    rt.PLAN_PATH = False; rt.FIX_CROSSINGS = False                  # the wrist path and the fingering are ours already
+    saved_w = {k: g.W[k] for k in STYLE_RULES_OFF}
+    for k in STYLE_RULES_OFF:                                       # see STYLE_RULES_OFF
+        g.W[k] = 0.0
+    do_eval = os.environ.get('OWN_EVAL', '1') != '0'
+    rt_name = name if write_output else None
+    try:
+        motion, report, _ = rt.retarget_file(d, rt_name, do_eval=do_eval, refine=refine, init_cache=cpath, anticipate=False,
+                                             anatomical=anatomical, hold_lock=hold_lock, calm_arm=calm_arm, natural_hand=natural_hand,
+                                             rig=rig, articulate=articulate, iters=iters)
+    finally:
+        for k, v in saved_w.items():
+            g.W[k] = v
+        if (not write_output) and os.path.exists(cpath):
+            try:
+                os.remove(cpath)
+            except OSError:
+                pass
+    if start > 0.0 and motion.get('t0', 0.0) == 0.0:
+        motion['t0'] = start
+        for n in motion.get('notes', ()):
+            n['on'] = round(n['on'] + start, 6); n['off'] = round(n['off'] + start, 6)
+        for pe in motion.get('pedals', ()):
+            pe['t'] = round(pe['t'] + start, 6)
+        for k in list(motion.get('soundEnd', {})):
+            motion['soundEnd'][k] = round(motion['soundEnd'][k] + start, 6)
+        for ct in motion.get('contacts', ()):
+            for ph, ab in ct['phases'].items():
+                ct['phases'][ph] = [round(ab[0] + start, 6), round(ab[1] + start, 6)]
+        if name and write_output:
+            import run
+            run.write(name, report, motion)
+    return motion, report, stats
+
+
+if __name__ == '__main__':
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument('source')
+    parser.add_argument('name')
+    parser.add_argument('start',type=float,nargs='?',default=0.0)
+    parser.add_argument('end',type=float,nargs='?')
+    parser.add_argument('--rig',default='v7',choices=('v7','v8'),help='Hand rig revision (v7 or v8)')
+    parser.add_argument('--anatomical',action='store_true',help='Trial directional finger and preparation rules during refinement')
+    parser.add_argument('--hold-lock',action='store_true',help='Tighten own-key compression, vertex hold-pinning, and finger clearance during refinement')
+    parser.add_argument('--calm-arm',action='store_true',help='Damp high-frequency forearm whip and rapid wrist leaps')
+    parser.add_argument('--articulate',action='store_true',help='Lift fingers visibly between repeated strikes')
+    parser.add_argument('--natural-hand',action='store_true',help='Prevent non-crossing thumb tuck, backwards knuckles, and stiff idle fingers')
+    parser.add_argument('--iters',type=int,default=None,help='GPU refinement iterations (default gpu_refine.ITERS)')
+    args=parser.parse_args()
+    generate(args.source,args.name,args.start,args.end,anatomical=args.anatomical,hold_lock=args.hold_lock,calm_arm=args.calm_arm,natural_hand=args.natural_hand,rig=args.rig,articulate=args.articulate,iters=args.iters)
