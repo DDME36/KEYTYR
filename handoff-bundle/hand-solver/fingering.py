@@ -124,7 +124,8 @@ REFORM = 'noreform' not in {x.strip() for x in os.environ.get('KEYTYR_EXP', '').
 # with 0 ms between them (24 red SAME_FINGER_CLASH in the editor; auto-fix used to cut those notes). Reusing the finger
 # marks the note 'conflict', and midi_note_plan.finger_notes then lifts the held key just before it (the sound keeps
 # soundEnd). Held keys under LETGO_S still cost 250.
-LETGO = 'letgo' in {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
+_FING_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
+LETGO = bool(_FING_TOKENS & {'letgo', 'biomech'})
 LETGO_S, LETGO_COST = 1.0, 8.0
 
 

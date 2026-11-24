@@ -295,13 +295,12 @@ CURVE_PRESS, CURVE_PIP_DEG = 'curvepress' in _FX, 24.0
 #             plan's home pose); flat2 also lowers straight_poker's 12 deg floor to 4 deg. User 2026-11-24: fingers curl
 #             like claws even at rest, next to Concert Creator's.
 _TOKENS = {x.strip() for x in _FX.split(',')}
-FLAT_PIP = 14.0 if 'flat2' in _TOKENS else 8.0 if 'flat1' in _TOKENS else 0.0
+BIOMECH = 'biomech' in _TOKENS
+FLAT_PIP = 14.0 if 'flat2' in _TOKENS else (8.0 if ('flat1' in _TOKENS or BIOMECH) else 0.0)
 #  'lowhand'  the wrist may sit LOW_HAND_MM nearer the striking pad (floors 20/14 mm -> 14/8 mm); own_gen.LOW_HAND_M lowers
 #             the planned wrist path the refine tracks.
-LOW_HAND_MM = 6.0 if 'lowhand' in _TOKENS else 0.0
-LOW_HAND_BLK_MM = LOW_HAND_MM   # 'lowhand1': white-key floor 4 mm lower, black-key floor unchanged
-if 'lowhand1' in _TOKENS:
-    LOW_HAND_MM, LOW_HAND_BLK_MM = 4.0, 0.0
+LOW_HAND_MM = 6.0 if 'lowhand' in _TOKENS else (4.0 if 'lowhand1' in _TOKENS else 0.0)
+LOW_HAND_BLK_MM = 6.0 if 'lowhand' in _TOKENS else 0.0   # 'lowhand1' / 'biomech': white-key floor 4 mm lower, black-key floor unchanged
 TENDON_K = [[0.0, 0.25, 0.0, 0.0], [0.25, 0.0, 0.5, 0.0], [0.0, 0.5, 0.0, 0.5], [0.0, 0.0, 0.5, 0.0]]   # follower x leader, fingers 2-5
 
 
@@ -630,21 +629,25 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 crossing_mask = np.zeros(nf, bool)
                 t_evs = sch.finger[s][1]
                 o_evs = [eb for fb in (2, 3, 4) for eb in sch.finger[s][fb]]
+                dk_max = 9 if BIOMECH else 5
+                g_max = 0.35 if BIOMECH else 0.14
+                t_pre = 0.22 if BIOMECH else 0.12
+                t_post = 0.12 if BIOMECH else 0.10
                 for ea in t_evs:
                     if ea['end'] < times[0] - 0.25 or ea['touch'] > times[-1] + 0.25:
                         continue
                     for eb in o_evs:
                         dk = sgn_num * (ea['key'] - eb['key'])
-                        if not (0 < dk <= 5):
+                        if not (0 < dk <= dk_max):
                             continue
                         g_ab = eb['touch'] - ea['end']
                         g_ba = ea['touch'] - eb['end']
-                        if -0.05 <= g_ab <= 0.14:
+                        if -0.05 <= g_ab <= g_max:
                             t_mid = 0.5 * (ea['end'] + eb['touch'])
-                            crossing_mask[(times >= t_mid - 0.12) & (times <= t_mid + 0.10)] = True
-                        elif -0.05 <= g_ba <= 0.14:
+                            crossing_mask[(times >= t_mid - t_pre) & (times <= t_mid + t_post)] = True
+                        elif -0.05 <= g_ba <= g_max:
                             t_mid = 0.5 * (eb['end'] + ea['touch'])
-                            crossing_mask[(times >= t_mid - 0.12) & (times <= t_mid + 0.10)] = True
+                            crossing_mask[(times >= t_mid - t_pre) & (times <= t_mid + t_post)] = True
                 data[s]['non_cross'] = T((~crossing_mask).astype(np.float32))
                 _, tip_c_nat0, _ = th[s].geometry(T(Xs[s]), need_tips=False)
                 nat_dx_src[s] = sgn_num * (tip_c_nat0[:, 1, 0] - tip_c_nat0[:, 0, 0]).cpu().numpy() * 1000.0
@@ -1345,9 +1348,15 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             # Only idle fingers follow this relaxed arch. The contact and preparation
             # masks let a playing finger move independently of its neighbours.
             free = d['free_pip']
-            rest = torch.stack([c19, .8*19.+.2*pip_curl[:,2],
-                                .6*20.+.25*pip_curl[:,1]+.15*pip_curl[:,3],
-                                .8*22.+.2*pip_curl[:,2]], dim=1)
+            if FLAT_PIP > 0:
+                rp0, rp1, rp2, rp3 = rest_pip_t[0, 0], rest_pip_t[0, 1], rest_pip_t[0, 2], rest_pip_t[0, 3]
+                rest = torch.stack([rp0.expand(nf), .8 * rp1 + .2 * pip_curl[:, 2],
+                                    .6 * rp2 + .25 * pip_curl[:, 1] + .15 * pip_curl[:, 3],
+                                    .8 * rp3 + .2 * pip_curl[:, 2]], dim=1)
+            else:
+                rest = torch.stack([c19, .8*19.+.2*pip_curl[:,2],
+                                    .6*20.+.25*pip_curl[:,1]+.15*pip_curl[:,3],
+                                    .8*22.+.2*pip_curl[:,2]], dim=1)
             cp = cp + .8*(free*(pip_curl-rest).square()).sum()
             # Ease the unoccupied pad laterally above its next key before touch.
             if has_pre:

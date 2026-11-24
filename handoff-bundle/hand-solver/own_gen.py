@@ -89,13 +89,14 @@ if 'nocurl' not in os.environ.get('KEYTYR_EXP', '') and 'compact' not in os.envi
 # 'flat1' / 'flat2' (experiment, 2026-11-24; user: our fingers curl like claws next to Concert Creator's): fingers 2-5 rest
 # with the middle joint 8 / 14 deg flatter and the end joint half that. Keep in step with gpu_refine.FLAT_PIP.
 _TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
-FLAT_PIP = 14.0 if 'flat2' in _TOKENS else 8.0 if 'flat1' in _TOKENS else 0.0
+BIOMECH = 'biomech' in _TOKENS
+FLAT_PIP = 14.0 if 'flat2' in _TOKENS else (8.0 if ('flat1' in _TOKENS or BIOMECH) else 0.0)
 if FLAT_PIP:
     PLAY_FLEX_DEG = {f: ([a, b - FLAT_PIP, c - FLAT_PIP / 2] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
 # 'lowhand' (experiment, 2026-11-24): the wrist rides LOW_HAND_M lower (baseline and floor), so pressing fingers need less
 # knuckle bend to reach (Fujii 70.27 s left index: knuckle 42 deg from a wrist 28-37 mm over the white keys; Concert
 # Creator's hands lie lower and flatter). Keep in step with gpu_refine.LOW_HAND_MM.
-LOW_HAND_M = 0.008 if 'lowhand' in _TOKENS else 0.004 if 'lowhand1' in _TOKENS else 0.0   # lowhand1: milder (tech within 0.96 -> 0.89 with 8 mm)
+LOW_HAND_M = 0.008 if 'lowhand' in _TOKENS else (0.004 if 'lowhand1' in _TOKENS else 0.0)   # lowhand1: milder (tech within 0.96 -> 0.89 with 8 mm)
 WRIST_BASE_Y_M -= LOW_HAND_M
 # Keep 'steep' and 'wristh' ON in gpu_refine so fingers never hook/stab straight down; only 'lift' is set by choreography.
 STYLE_RULES_OFF = ('lift',)
@@ -339,6 +340,49 @@ def rest_height(kb, off, pad_c):
     return rest_y, float(wrist_y)
 
 
+def _detect_thumb_crossings(sch, side):
+    """Detect thumb-under and pivot-over transitions between thumb (1) and fingers 2-4."""
+    sgn = -1.0 if side == 'L' else 1.0
+    t_evs = sch.finger[side][1]
+    o_evs = [eb for fb in (2, 3, 4) for eb in sch.finger[side][fb]]
+    out = []
+    for ea in t_evs:
+        for eb in o_evs:
+            dk = sgn * (ea['key'] - eb['key'])
+            if not (0 < dk <= 9):
+                continue
+            gap_under = ea['touch'] - eb['end']
+            gap_over = eb['touch'] - ea['end']
+            if 0.02 <= (ea['on'] - eb['on']) <= 0.50 and -0.06 <= gap_under <= 0.35:
+                out.append({
+                    't_prev': eb['end'], 't_next': ea['touch'],
+                    't_mid': 0.5 * (eb['end'] + ea['touch']),
+                    'kind': 'under', 'dk': float(dk),
+                })
+            elif 0.02 <= (eb['on'] - ea['on']) <= 0.50 and -0.06 <= gap_over <= 0.35:
+                out.append({
+                    't_prev': ea['end'], 't_next': eb['touch'],
+                    't_mid': 0.5 * (ea['end'] + eb['touch']),
+                    'kind': 'over', 'dk': float(dk),
+                })
+    return out
+
+
+def _crossing_roll_wave(sch, side, times):
+    """Anticipatory forearm supination on thumb-under and gentle pronation on pivot-over (radians)."""
+    wave = np.zeros(len(times))
+    sgn = -1.0 if side == 'L' else 1.0
+    for c in _detect_thumb_crossings(sch, side):
+        sc = float(np.clip(c['dk'] / 5.0, 0.5, 1.0))
+        if c['kind'] == 'under':
+            env = np.exp(-0.5 * ((times - (c['t_next'] - 0.090)) / 0.065) ** 2)
+            wave += (-sgn * 5.0 * DEG * sc) * env
+        else:
+            env = np.exp(-0.5 * ((times - (c['t_next'] - 0.075)) / 0.065) ** 2)
+            wave += (sgn * 3.5 * DEG * sc) * env
+    return wave
+
+
 def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
     """Steps 2-3: hand position per strike group (with the fingers still holding keys) -> minimum-jerk wrist (nf,3), wflex_wave (nf,), stats."""
     nf = len(times)
@@ -512,6 +556,11 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         if any(q['held']):
             flex_amp *= 0.20
         wflex_wave += flex_amp * (1.00 * lift_env - 0.70 * drop_env)
+    if BIOMECH:
+        for c in _detect_thumb_crossings(sch, side):
+            if c['kind'] == 'under':
+                sc = float(np.clip(c['dk'] / 5.0, 0.5, 1.0))
+                wy += (0.005 * sc) * np.exp(-0.5 * ((times - (c['t_next'] - 0.060)) / 0.065) ** 2)
     wy = np.clip(wy, (0.011 if EXP & {'weight', 'weight3'} else 0.017) + 0.011 - LOW_HAND_M, 0.052 + 0.011) + arcs   # 'weight': room to sink
     wrist[:, 1] = wy
     step = np.abs(np.diff(wrist[:, 0])) * 1000
@@ -708,12 +757,21 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
                 REST[f, :, 1] = np.maximum(rest_y[f] - 0.0035, REST[f, :, 1] + np.clip(dip_y, -0.0035, 0.0) * (1.0 - blk_hover) * (1.0 - on[f]))
                 min_rest_y = white_top + pad_c[f] + 0.004 + blk_hover * (black_top - white_top + 0.0055)
             REST[f, :, 1] = np.maximum(REST[f, :, 1], min_rest_y)
+    tu_env = np.zeros(nf)
+    if BIOMECH:
+        for c in _detect_thumb_crossings(sch, side):
+            if c['kind'] == 'under':
+                env = np.clip((times - (c['t_next'] - 0.22)) / 0.10, 0.0, 1.0) * np.clip(((c['t_next'] + 0.05) - times) / 0.08, 0.0, 1.0)
+                tu_env = np.maximum(tu_env, env)
+        REST[0, :, 2] += (0.006 * tu_env) * (1.0 - on[0])
     min_dx = 0.011
     for _ in range(2):
         cur_x = (1.0 - on) * REST[:, :, 0] + on * active_p[:, :, 0]
         for f in range(4):
             gap = sgn * (cur_x[f + 1] - cur_x[f])
             need = np.maximum(0.0, min_dx - gap)
+            if BIOMECH and f == 0:
+                need = need * (1.0 - tu_env)
             w0, w1 = 1.0 - on[f], 1.0 - on[f + 1]
             ws = np.maximum(w0 + w1, 1e-6)
             REST[f, :, 0] -= sgn * need * (w0 / ws) * (w0 > 0)
@@ -744,7 +802,7 @@ def pad_centres(th, X):
     return th.fit_targets(X)[0]
 
 
-def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None):
+def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None):
     """GPU fit of one chunk of DOF frames to the wrist and pad-centre targets with expressive forearm rotation & wrist cushion."""
     from scipy.ndimage import gaussian_filter1d
     T = lambda a: torch.as_tensor(np.asarray(a), dtype=torch.float32, device=dev)
@@ -753,8 +811,12 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None):
     sgn = -1.0 if hs.side == 'L' else 1.0
     home_frame = np.tile(hs.home, (len(wrist), 1))
     # Seated pianist shoulder/elbow pivot yaw tracking
-    elbow_x = -0.24 if hs.side == 'L' else 0.24
-    home_frame[:, 3] = np.clip(0.36 * (elbow_x - wrist[:, 0]), -0.32, 0.32)
+    if BIOMECH:
+        sh_x = -0.223 if hs.side == 'L' else 0.153
+        home_frame[:, 3] = np.clip(-0.58 * np.arctan2(wrist[:, 0] - sh_x, 0.406), -0.34, 0.34)
+    else:
+        elbow_x = -0.24 if hs.side == 'L' else 0.24
+        home_frame[:, 3] = np.clip(0.36 * (elbow_x - wrist[:, 0]), -0.32, 0.32)
     # Anticipatory Taubman forearm rotation + subtle banking into lateral velocity (FK verified: +arm_roll lifts +X side)
     w_act = np.clip((weight - W_REST) / (W_ON - W_REST), 0.0, 1.0)
     chord_damp = 1.0 - 0.80 * np.minimum(w_act[:, 0], w_act[:, 4])
@@ -764,6 +826,8 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None):
     vx_sm = gaussian_filter1d(np.gradient(wrist[:, 0]) * FPS, sigma=3.0, mode='nearest')
     vx_lag = np.roll(vx_sm, 2); vx_lag[:2] = vx_sm[0]
     home_frame[:, 5] = hs.home[5] - sgn * (5.5 * DEG) * f_rot + np.clip(0.14 * vx_sm, -6.0 * DEG, 6.0 * DEG)
+    if cross_roll_wave is not None:
+        home_frame[:, 5] += cross_roll_wave
     # Living finger-arch articulation: pressing fingers curl PIP into a supple piano arch (while keeping MCP soft to avoid hooking)
     act_sm = gaussian_filter1d(w_act, sigma=2.5, axis=0, mode='nearest')
     for fk in range(1, 5):
@@ -882,13 +946,13 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None):
     return X.double().cpu().numpy(), round(e_on, 2), round(float(err[~on].median()), 2)
 
 
-def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, chunk=None, overlap=120):
+def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None, chunk=None, overlap=120):
     """GPU fit of all DOF frames, chunked for long songs so 8 GB VRAM never overflows."""
     if chunk is None:
         chunk = 8000 if (dev.type == 'cuda' and torch.cuda.get_device_properties(0).total_memory >= 7.5 * (1024 ** 3)) else 4500
     nf = len(wrist)
     if nf <= chunk + 2 * overlap:
-        return _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=wflex_wave)
+        return _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=wflex_wave, cross_roll_wave=cross_roll_wave)
     step = chunk - overlap
     out = np.zeros((nf, 29), float); wsum = np.zeros(nf); e_ons, e_rests = [], []
     for a in range(0, nf - overlap, step):
@@ -899,7 +963,8 @@ def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, chunk=None, overlap=1
         if b < nf:
             w[-overlap:] = np.linspace(1, 0, overlap + 2)[1:-1]
         wf_c = wflex_wave[a:b] if wflex_wave is not None else None
-        Xc, eo, er = _fit_chunk(th, hs, wrist[a:b], tips[a:b], weight[a:b], dev, wflex_wave=wf_c)
+        cr_c = cross_roll_wave[a:b] if cross_roll_wave is not None else None
+        Xc, eo, er = _fit_chunk(th, hs, wrist[a:b], tips[a:b], weight[a:b], dev, wflex_wave=wf_c, cross_roll_wave=cr_c)
         out[a:b] += w[:, None] * Xc; wsum[a:b] += w; e_ons.append(eo); e_rests.append(er)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -986,7 +1051,8 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
         tips, weight, worst = choreograph(sch, kb, s, H[s]['off'], H[s]['pad_c'], times, W[s], H[s]['rest_y'], H[s]['wy'], H[s]['SP'], vel)
         assert np.isfinite(W[s]).all() and np.isfinite(tips).all()
         assert worst < 0.002, (s, worst)                   # self-check: the plan puts every pressing pad over its key
-        cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], W[s], tips, weight, dev, wflex_wave=WF[s])
+        cr_wave = _crossing_roll_wave(sch, s, times) if BIOMECH else None
+        cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], W[s], tips, weight, dev, wflex_wave=WF[s], cross_roll_wave=cr_wave)
         stats[s].update(tipOffSpotAtStrikeMaxMm=round(worst * 1000, 2), fitTipErrOnKeyMm=e_on, fitTipErrRestMm=e_rest)
     cpath = os.path.join(HERE, 'runs-generator', 'refine', f'own-{name}.npz')
     os.makedirs(os.path.dirname(cpath), exist_ok=True)
