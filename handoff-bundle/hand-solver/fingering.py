@@ -125,7 +125,7 @@ REFORM = 'noreform' not in {x.strip() for x in os.environ.get('KEYTYR_EXP', '').
 # marks the note 'conflict', and midi_note_plan.finger_notes then lifts the held key just before it (the sound keeps
 # soundEnd). Held keys under LETGO_S still cost 250.
 _FING_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
-LETGO = bool(_FING_TOKENS & {'letgo', 'biomech'})
+LETGO = not (_FING_TOKENS & {'nobiomech', 'noletgo'})
 LETGO_S, LETGO_COST = 1.0, 8.0
 
 

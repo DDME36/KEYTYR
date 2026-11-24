@@ -278,7 +278,9 @@ TENDON, CURL_HIDE, MID_FRONT = 'tendon' in _FX, 'curlhide' in _FX, 'midfront' in
 #  0.99 -> 0.98 (one note 1.47 -> 1.58 mm); keysMm +0.2-0.4 on boyd/bigass/tech (bigass: left little finger clips
 #  G#2 hopping F#2 -> F3), -0.2/-0.5 on heart/fujii. With 'tendon' (fk2) keys rose more (+0.77 mm summed), so tendon
 #  stays opt-in. 'curlhide' is what dropped spirit within 0.93 -> 0.90 in the knuckle+curlhide+tendon set (fknk).
-SLOT_HOP, HAND_SHARE, KNUCKLE = 'slothop' in _FX, 'handshare' in _FX, 'noknuckle' not in _FX
+_TOKENS = {x.strip() for x in _FX.split(',')}
+BIOMECH = 'nobiomech' not in _TOKENS
+SLOT_HOP, HAND_SHARE, KNUCKLE = 'slothop' in _TOKENS, 'handshare' in _FX, 'noknuckle' not in _FX
 #  'lowidle'   an idle finger over the white keys hovers LOW_IDLE_MM above them instead of ~17 mm. Idle fingers only had
 #             joint-angle targets, so when the hand rode high they stayed up while the pressing ones bent 37-42 deg at the
 #             knuckle to reach down: a claw from above (Fujii 70.27 s, left hand; idle tips 16-19 mm over the whole song,
@@ -294,8 +296,6 @@ CURVE_PRESS, CURVE_PIP_DEG = 'curvepress' in _FX, 24.0
 #  'flat1' / 'flat2' idle fingers rest with the middle joint 8 / 14 deg flatter (own_gen.FLAT_PIP does the same to the
 #             plan's home pose); flat2 also lowers straight_poker's 12 deg floor to 4 deg. User 2026-11-24: fingers curl
 #             like claws even at rest, next to Concert Creator's.
-_TOKENS = {x.strip() for x in _FX.split(',')}
-BIOMECH = 'biomech' in _TOKENS
 FLAT_PIP = 14.0 if 'flat2' in _TOKENS else (8.0 if ('flat1' in _TOKENS or BIOMECH) else 0.0)
 #  'lowhand'  the wrist may sit LOW_HAND_MM nearer the striking pad (floors 20/14 mm -> 14/8 mm); own_gen.LOW_HAND_M lowers
 #             the planned wrist path the refine tracks.
@@ -1541,6 +1541,9 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             if LOW_IDLE:   # see LOW_IDLE: idle fingertips hover low over the keys, not held up (claw)
                 hover_mm = LOW_IDLE_MM + (LOW_IDLE_BLK_MM - LOW_IDLE_MM) * over_blk
                 fx_terms = fx_terms + LOW_IDLE_W * (free_mcp * torch.relu(sub_min_y * 1000.0 - hover_mm).pow(2)).sum()
+            if BIOMECH and nf > 1:   # suppress >8.5 mm/frame (510 mm/s) strictly-idle vertical warps without affecting strikes
+                idle_vy_mm = (tip_c[1:, 1:5, 1] - tip_c[:-1, 1:5, 1]).abs() * 1000.0
+                fx_terms = fx_terms + 4.0 * (free_mcp[1:] * free_mcp[:-1] * torch.relu(idle_vy_mm - 8.5).pow(2)).sum()
             L['natural_hand'] = (6.0 * thumb_tuck + thumb_splay + 1.0 * thumb_curl + knuckle_hyper + straight_poker + scissor_guard + idle_dome + blk_hover_pen + slot_depth_pen + idle_thumb + idle_spread + fx_terms + pause_posture + joint_snap + wrist_warp) / nf
         L['prior'] = ((Zs - Z0[s]).pow(2) * d['wprior']).sum() / nf
         return L

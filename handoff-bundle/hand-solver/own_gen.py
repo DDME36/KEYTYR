@@ -89,7 +89,7 @@ if 'nocurl' not in os.environ.get('KEYTYR_EXP', '') and 'compact' not in os.envi
 # 'flat1' / 'flat2' (experiment, 2026-11-24; user: our fingers curl like claws next to Concert Creator's): fingers 2-5 rest
 # with the middle joint 8 / 14 deg flatter and the end joint half that. Keep in step with gpu_refine.FLAT_PIP.
 _TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
-BIOMECH = 'biomech' in _TOKENS
+BIOMECH = 'nobiomech' not in _TOKENS
 FLAT_PIP = 14.0 if 'flat2' in _TOKENS else (8.0 if ('flat1' in _TOKENS or BIOMECH) else 0.0)
 if FLAT_PIP:
     PLAY_FLEX_DEG = {f: ([a, b - FLAT_PIP, c - FLAT_PIP / 2] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
@@ -558,9 +558,14 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         wflex_wave += flex_amp * (1.00 * lift_env - 0.70 * drop_env)
     if BIOMECH:
         for c in _detect_thumb_crossings(sch, side):
+            sc = float(np.clip(c['dk'] / 5.0, 0.5, 1.0))
             if c['kind'] == 'under':
-                sc = float(np.clip(c['dk'] / 5.0, 0.5, 1.0))
                 wy += (0.005 * sc) * np.exp(-0.5 * ((times - (c['t_next'] - 0.060)) / 0.065) ** 2)
+            else:
+                wy += (0.004 * sc) * np.exp(-0.5 * ((times - (c['t_next'] - 0.055)) / 0.060) ** 2)
+        # Subtle low-frequency buoyant phrase-breathing wrist lift (<1.0 Hz, <=1.8 mm, strictly non-negative), gated off during held notes
+        free_breath = 1.0 - np.clip(held_env, 0.0, 1.0)
+        wy += 0.0018 * (0.5 + 0.5 * np.sin(2.0 * np.pi * 0.75 * times + (0.0 if side == 'L' else 0.9))) * free_breath
     wy = np.clip(wy, (0.011 if EXP & {'weight', 'weight3'} else 0.017) + 0.011 - LOW_HAND_M, 0.052 + 0.011) + arcs   # 'weight': room to sink
     wrist[:, 1] = wy
     step = np.abs(np.diff(wrist[:, 0])) * 1000
@@ -758,11 +763,15 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
                 min_rest_y = white_top + pad_c[f] + 0.004 + blk_hover * (black_top - white_top + 0.0055)
             REST[f, :, 1] = np.maximum(REST[f, :, 1], min_rest_y)
     tu_env = np.zeros(nf)
+    po_env = np.zeros(nf)
     if BIOMECH:
         for c in _detect_thumb_crossings(sch, side):
             if c['kind'] == 'under':
                 env = np.clip((times - (c['t_next'] - 0.22)) / 0.10, 0.0, 1.0) * np.clip(((c['t_next'] + 0.05) - times) / 0.08, 0.0, 1.0)
                 tu_env = np.maximum(tu_env, env)
+            else:
+                env = np.clip((times - (c['t_next'] - 0.18)) / 0.08, 0.0, 1.0) * np.clip(((c['t_next'] + 0.06) - times) / 0.06, 0.0, 1.0)
+                po_env = np.maximum(po_env, env)
         REST[0, :, 2] += (0.006 * tu_env) * (1.0 - on[0])
     min_dx = 0.011
     for _ in range(2):
@@ -771,7 +780,7 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
             gap = sgn * (cur_x[f + 1] - cur_x[f])
             need = np.maximum(0.0, min_dx - gap)
             if BIOMECH and f == 0:
-                need = need * (1.0 - tu_env)
+                need = need * (1.0 - np.maximum(tu_env, po_env))
             w0, w1 = 1.0 - on[f], 1.0 - on[f + 1]
             ws = np.maximum(w0 + w1, 1e-6)
             REST[f, :, 0] -= sgn * need * (w0 / ws) * (w0 > 0)
