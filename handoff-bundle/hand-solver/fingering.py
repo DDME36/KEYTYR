@@ -210,10 +210,15 @@ def own(hps, pitches, f):
         mx = SPAN.get(f[i] * 10 + f[i + 1], 0)
         mn = f[i + 1] - f[i]
         c += 3 * max(0, d - mx) + 2 * max(0, mn - d) + 0.3 * abs(d - (OFF[f[i + 1] - 1] - OFF[f[i] - 1]))
+        if d > mx + 2:
+            c += 140.0 * (d - mx - 1)
     for i in range(len(f)):
         for j in range(i + 2, len(f)):
             mx = SPAN.get(f[i] * 10 + f[j], 0)
-            c += 4 * max(0, (hps[j] - hps[i]) - mx)
+            d = hps[j] - hps[i]
+            c += 4 * max(0, d - mx)
+            if d > mx + 2 and (1 not in (f[i], f[j]) or d > mx + 3):
+                c += 140.0 * (d - mx - 1)
     wide_dyad = len(f) == 2 and (hps[-1] - hps[0]) >= 7
     chord = len(f) >= 3 or wide_dyad
     if len(f) >= 2:
@@ -441,7 +446,17 @@ def plan_hand(notes, side, hold_tolerance=HOLD_EPS, *, allow_letgo=True):
                             elif dt_on < 0.10 and free_on < need_s:
                                 c += 25.0 * (need_s - free_on) * min(d_st, 6)
                 if clash:
-                    long_held = sum(allow_letgo and LETGO and g['t'] - live[x][0] >= LETGO_S for x in clash)   # see LETGO
+                    # A held finger that cannot physically coexist with the new chord (>12 st away or >=10 st wide chord)
+                    # lets go cleanly under the pedal instead of forcing an impossible non-thumb stretch like 4-5 on an octave.
+                    new_span = (max(hps) - min(hps)) if hps else 0
+                    unreach_held = lambda x: (
+                        allow_letgo and LETGO and (
+                            g['t'] - live[x][0] >= LETGO_S
+                            or any(abs(hp_ - live[x][2]) > 12 for hp_ in hps)
+                            or (new_span >= 10 and x == 1 and g['t'] - live[x][0] >= 0.12)
+                        )
+                    )
+                    long_held = sum(unreach_held(x) for x in clash)   # see LETGO
                     c += 250.0 * (len(clash) - long_held) + LETGO_COST * long_held
                 # held + new notes together must be playable as one hand shape
                 allh = sorted([(h[2], h[3], x) for x, h in live.items() if x not in f] + list(zip(hps, pitches, f)))

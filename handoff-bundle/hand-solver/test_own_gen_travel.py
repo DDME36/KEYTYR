@@ -397,6 +397,22 @@ def test_wide_dyad_releases_thumb_blocking_hold():
     assert f20 == [(63, 1), (73, 5)], f20
 
 
+def test_no_impossible_octave_finger_pair_on_held_note():
+    # Sparkle 332.77s / 82.89s pattern: LH plays an octave followed by a higher single note while the upper
+    # octave note is still held in the MIDI. The planner must use (5, 1) on the octave and release thumb cleanly,
+    # NEVER dislocating (5, 4) or (5, 2) across 12 semitones.
+    seq = [
+        dict(pitch=49, start=0.874, end=1.072, soundStart=0.874, soundEnd=1.072, velocity=80, lockedHand='L'),
+        dict(pitch=25, start=1.269, end=1.861, soundStart=1.269, soundEnd=1.861, velocity=80, lockedHand='L'),
+        dict(pitch=37, start=1.269, end=1.861, soundStart=1.269, soundEnd=1.861, velocity=80, lockedHand='L'),
+        dict(pitch=49, start=1.466, end=1.664, soundStart=1.466, soundEnd=1.664, velocity=80, lockedHand='L'),
+    ]
+    planned, warns, _ = og.finger_notes(seq)
+    assert not warns, warns
+    oct_f = sorted([(n['pitch'], n['finger']) for n in planned if abs(n['soundStart'] - 1.269) < 0.02])
+    assert oct_f == [(25, 5), (37, 1)], oct_f
+
+
 if __name__ == '__main__':
     test_classic_does_not_advance_octaves()
     test_soft_restrike_keeps_its_dynamics()
@@ -414,4 +430,5 @@ if __name__ == '__main__':
     test_chopin_0439_travel_time_prevents_r2_teleport()
     test_debussy_127s_l5_and_135s_r34_separated()
     test_wide_dyad_releases_thumb_blocking_hold()
+    test_no_impossible_octave_finger_pair_on_held_note()
     print('own_gen travel ok')

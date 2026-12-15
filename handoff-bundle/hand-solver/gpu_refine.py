@@ -352,9 +352,17 @@ TOGETHER_FLOOR_MM = 15.5 if 'together' in _TOKENS else 17.5
 #             (keys 6.75 old default / 7.22 together2); lifting it needed knuckle hyperextension, which other terms forbid.
 OCT_WRIST_MM = 22.0 if 'octwrist' in _TOKENS else 0.0
 OCT_WRIST_W = 5.0   # octave rows weigh this much more in 'wristh' (x1: wrist unmoved; +22 x20: 23 -> 26 mm; +30 x80: 34 mm but bigass/spirit within fell)
-TOGETHER_K = [[0.0, 0.4, 0.0, 0.0], [0.3, 0.0, 0.6, 0.0], [0.0, 0.6, 0.0, 0.5], [0.0, 0.0, 0.6, 0.0]]   # follower x leader
+TOGETHER_K = (
+    [[0.0, 0.28, 0.0, 0.0], [0.24, 0.0, 0.58, 0.0], [0.0, 0.62, 0.0, 0.56], [0.0, 0.0, 0.54, 0.0]]
+    if PLAY_V2 else
+    [[0.0, 0.4, 0.0, 0.0], [0.3, 0.0, 0.6, 0.0], [0.0, 0.6, 0.0, 0.5], [0.0, 0.0, 0.6, 0.0]]
+)   # follower x leader (anatomical juncturae tendinum)
 if TOGETHER:
-    REST_ABD_DEG = {'L': [-18.0, 0.0, 10.0, 9.0], 'R': [18.0, 0.0, -10.0, -9.0]}
+    REST_ABD_DEG = (
+        {'L': [-13.0, 0.0, 8.5, 8.5], 'R': [13.0, 0.0, -8.5, -8.5]}
+        if PLAY_V2 else
+        {'L': [-18.0, 0.0, 10.0, 9.0], 'R': [18.0, 0.0, -10.0, -9.0]}
+    )
 
 
 def _arm_sink(sch, side, times):
@@ -1163,7 +1171,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             wsm[1] = 7.0
             wsm[3:8] = 20.0
             if PLAY_V2:
-                wsm[5] = 12.0
+                wsm[5] = 7.0
                 wsm[6] = 8.0
             else:
                 wsm[6] = 12.0
@@ -1199,7 +1207,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     rest_pip_t = torch.tensor([18.0, 19.0, 20.0, 21.0] if preserve_source else [19.5 - FLAT_PIP + pip_casc[0], 20.0 - FLAT_PIP + pip_casc[1], 20.5 - FLAT_PIP + pip_casc[2], 20.0 - FLAT_PIP + pip_casc[3]], dtype=torch.float32, device=dev)[None, :]
     grip_w_t = torch.tensor([1.0, 0.08, 1.0, 1.0, 1.0, 0.08, 0.08, 1.0] if (PLAY_V2 and not preserve_source) else [1.0] * 8, dtype=torch.float32, device=dev)[None, :]
     pair_cap_t = torch.tensor([12.5, 12.5, 22.0], dtype=torch.float32, device=dev)[None, :]
-    couple_lim_t = torch.tensor([24.0, 20.0, 20.0], dtype=torch.float32, device=dev)[None, :, None]
+    couple_lim_t = torch.tensor([22.0, 16.0, 16.0] if PLAY_V2 else [24.0, 20.0, 20.0], dtype=torch.float32, device=dev)[None, :, None]
     kt_t = torch.tensor(TOGETHER_K if TOGETHER else TENDON_K, dtype=torch.float32, device=dev) if (TENDON or TOGETHER) else None
     exp_toks = {t_.strip() for t_ in os.environ.get('KEYTYR_EXP', '').split(',') if t_.strip()}
     couple_exp_gain = 3.0 if 'rest2' in exp_toks else 5.0 if 'rest' in exp_toks else 1.0
@@ -1549,7 +1557,10 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         L['fingers'] = fp / nf
         z5 = Zs[:, 13:28].view(nf, 5, 3)
         df = z5[:, 2:5, :2] - z5[:, 1:4, :2]
-        cp = torch.relu(df.abs() - couple_lim_t).pow(2).sum() + 0.02 * df.pow(2).sum()
+        if PLAY_V2 and not preserve_source:
+            cp = torch.relu(df.abs() - couple_lim_t).pow(2).sum() + 0.065 * df[:, :, 0].pow(2).sum() + 0.035 * df[:, :, 1].pow(2).sum()
+        else:
+            cp = torch.relu(df.abs() - couple_lim_t).pow(2).sum() + 0.02 * df.pow(2).sum()
         sgn_s = -1.0 if s == 'L' else 1.0
         d_abd = sgn_s * (Zs[:, 10:13] - Zs[:, 9:12])
         wide_f = d['wide_f']
@@ -1616,8 +1627,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 vel_cost = (
                     2.2 * (yp_vel.pow(2).sum() + wd_vel.pow(2).sum())
                     + 25.0 * (torch.relu(yp_vel.abs() - 0.80).pow(2).sum() + torch.relu(wd_vel.abs() - 0.80).pow(2).sum())
-                    + 1.3 * roll_vel.pow(2).sum()
-                    + 20.0 * torch.relu(roll_vel.abs() - 1.35).pow(2).sum()
+                    + 0.85 * roll_vel.pow(2).sum()
+                    + 16.0 * torch.relu(roll_vel.abs() - 1.85).pow(2).sum()
                     + 0.75 * wf_vel.pow(2).sum()
                     + 8.0 * torch.relu(wf_vel.abs() - 2.2).pow(2).sum()
                     + 0.45 * wy_vel.pow(2).sum()
@@ -1657,7 +1668,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             wf_flat_w = 0.25 if preserve_source else (0.02 if PLAY_V2 else 0.05)
             roll_flat_w = 0.10 if (preserve_source or not PLAY_V2) else 0.03
             roll_track = (
-                ((0.35 + 0.85 * (1.0 - 0.65 * d['wide_f'])) * (Zs[:, 5] - Z0[s][:, 5]).pow(2)).sum()
+                ((0.55 + 1.15 * (1.0 - 0.65 * d['wide_f'])) * (Zs[:, 5] - Z0[s][:, 5]).pow(2)).sum()
                 if (PLAY_V2 and not preserve_source)
                 else (1.0 if preserve_source else 0.6) * (Zs[:, 5] - Z0[s][:, 5]).pow(2).sum()
             )
@@ -1717,15 +1728,20 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             if SPLAY_CAP_V2 and not preserve_source:
                 # Strong pairwise bone-angle guard (compensating for v8's 16.3/9.4/10.6 deg built-in fan).
                 scissor_guard = scissor_guard + 12.0 * torch.relu(d_abd - pair_cap_t).pow(2).sum()
-            id_sc = 1.0 if preserve_source else 0.45
+            id_sc = 1.0 if preserve_source else (0.72 if PLAY_V2 else 0.45)
             over_blk = torch.clamp((-0.042 - tip_c[:, 1:5, 2]) / 0.024, 0.0, 1.0).detach()
             rm_base = d['rest_mcp']
             rp_base = d['rest_pip']
-            rest_mcp_eff = rm_base * (1.0 - (0.25 if CURL_HIDE else 0.65) * over_blk)
-            rest_pip_eff = rp_base + 18.0 * over_blk if CURL_HIDE else rp_base
+            if PLAY_V2 and not preserve_source and not CURL_HIDE:
+                # Over black keys, keep a relaxed curved pianist arch instead of flattening MCP by 65% into a stiff stick!
+                rest_mcp_eff = rm_base * (1.0 - 0.18 * over_blk)
+                rest_pip_eff = rp_base + 7.5 * over_blk
+            else:
+                rest_mcp_eff = rm_base * (1.0 - (0.25 if CURL_HIDE else 0.65) * over_blk)
+                rest_pip_eff = rp_base + 18.0 * over_blk if CURL_HIDE else rp_base
             if kt_t is not None:   # neighbours' bend away from rest pulls an idle finger's target along (detached: one-way per step)
-                rest_mcp_eff = rest_mcp_eff + ((mcp_25.detach() - rm_base) @ kt_t.T).clamp(-8.0, 20.0)
-                rest_pip_eff = rest_pip_eff + ((pip_25.detach() - rp_base) @ kt_t.T).clamp(-8.0, 25.0)
+                rest_mcp_eff = rest_mcp_eff + ((mcp_25.detach() - rm_base) @ kt_t.T).clamp(-6.0, 20.0)
+                rest_pip_eff = rest_pip_eff + ((pip_25.detach() - rp_base) @ kt_t.T).clamp(-6.0, 24.0)
             idle_dome = id_sc * (2.0 if (TENDON or TOGETHER) else 1.0) * (
                 0.35 * (free_mcp * (mcp_25 - rest_mcp_eff).pow(2)).sum()
                 + 0.25 * (free_pip * (pip_25 - rest_pip_eff).pow(2)).sum()
@@ -1733,7 +1749,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             if fold_exp:   # experiment: idle fingers keep their curled dome firmly
                 idle_dome = idle_dome * 4.0
             sub_min_y = sub[:, 1:5, :, 1].amin(dim=2)
-            blk_hover_pen = 3.0 * (free_mcp * over_blk * torch.relu(blk_floor - sub_min_y * 1000.0).pow(2)).sum()
+            blk_hover_w = 2.2 if (PLAY_V2 and not preserve_source) else 3.0
+            blk_hover_pen = blk_hover_w * (free_mcp * over_blk * torch.relu(blk_floor - sub_min_y * 1000.0).pow(2)).sum()
             slot_depth_pen = sph.sum() * 0.0
             if not preserve_source and len(tp):
                 w_slot = d['is_two_s'].float() * (d['sf'] > 0).float() * d['w']
@@ -1750,6 +1767,12 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     0.25 * (free_th * torch.relu(dx_12_mm - 26.0).pow(2)).sum()
                     + 0.35 * (free_th * torch.relu(-5.0 - Zs[:, 13]).pow(2)).sum()
                 )
+                if PLAY_V2:
+                    # Prevent hyper-extended L-shaped active thumb (th_cmc=-30 deg, th_mcp=0 deg): share wide reach with wrist/palm.
+                    thumb_splay = thumb_splay + (
+                        0.45 * torch.relu(-14.0 - Zs[:, 13]).pow(2).sum()
+                        + 0.35 * torch.relu(5.0 - Zs[:, 14]).pow(2).sum()
+                    )
             th_cmc_rest = 0.0 if preserve_source else 4.5
             th_mcp_rest = 8.0 if preserve_source else 9.0
             th_abd_rest = 4.0 if preserve_source else 3.0
@@ -1776,9 +1799,10 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             joint_snap = 18.0 * torch.relu((Zs[1:, 3:] - Zs[:-1, 3:]).abs() - 8.0).pow(2).sum()
             wrist_warp = 60.0 * torch.relu(wsp - 16.0).pow(2).sum()
             fx_terms = sph.sum() * 0.0   # KEYTYR_EXP finger experiments
-            if HAND_SHARE and nf > 1:   # one finger swinging sideways alone: let the wrist carry part of the move
+            if (HAND_SHARE or (PLAY_V2 and not preserve_source)) and nf > 1:   # one finger swinging sideways alone: let the wrist carry part of the move
                 abd_rate = (Zs[1:, 9:13] - Zs[:-1, 9:13]).abs()
-                fx_terms = fx_terms + 0.5 * torch.relu(abd_rate - 1.2).pow(2).sum()
+                hs_w, hs_cap = (0.5, 1.2) if HAND_SHARE else (0.35, 1.35)
+                fx_terms = fx_terms + hs_w * torch.relu(abd_rate - hs_cap).pow(2).sum()
             if KNUCKLE:
                 fx_terms = fx_terms + 1.5 * (free_mcp * torch.relu(8.0 - mcp_25).pow(2)).sum()
             if CURVE_PRESS:   # see CURVE_PRESS: a pressing finger stays curved, not a straight stick off a bent knuckle

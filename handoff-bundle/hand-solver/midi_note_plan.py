@@ -547,8 +547,6 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None):
         # or where a lingering hold on the thumb side forces a wide new chord onto non-thumb fingers (2-5).
         cgroups = _group_by_chord(idx_h, start_map)
         for gi, gp in enumerate(cgroups):
-            if len(gp) < 2:
-                continue
             p_gp = [notes[i]['pitch'] for i in gp]
             span_gp = max(p_gp) - min(p_gp)
             max_off = max(phys_off[i] for i in gp)
@@ -565,7 +563,7 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None):
                 p_gn = [notes[i]['pitch'] for i in gn]
                 span_gn = max(p_gn) - min(p_gn)
                 sep_adj = False
-                if gj == gi + 1:
+                if len(gp) >= 2 and gj == gi + 1:
                     comb = p_gp + p_gn
                     sep_adj = len(comb) > 5 or (max(comb) - min(comb) > 12) or (span_gp >= 9 and span_gn >= 9 and set(p_gp) != set(p_gn))
                 thumb_blocked = any(notes[i]['pitch'] < min(p_gn) for i in still) if s == 'R' else any(notes[i]['pitch'] > max(p_gn) for i in still)

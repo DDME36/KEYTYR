@@ -23,15 +23,14 @@ _EXP_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
 ARMANGLE = 'noarmangle' not in _EXP_TOKENS
 TORSO_SWAY = 'notorsosway' not in _EXP_TOKENS
 TORSO_SIGMA_S = 0.55         # heavy lag: the seated upper body follows phrase-level hand drift, not fast runs
-TORSO_FOLLOW_X = 0.28        # share of the two hands' midpoint shift carried by leaning sideways
-TORSO_MAX_X_M = 0.14         # clamp lean at +-14 cm
+TORSO_FOLLOW_X = 0.42        # share of the two hands' midpoint shift carried by leaning sideways
+TORSO_MAX_X_M = 0.20         # clamp lean at +-20 cm
 TORSO_MAX_Z_M = 0.025        # slight forward lean (-Z) when reaching wide or far toward bass/treble
 MAX_TILT_DEG = 42.0          # what the forearm yaw (+-40 deg) can reach
 SMOOTH_S = 0.12              # the forearm turn is smoothed in time before the wrist is solved exactly
-# The rig bounds wrist deviation at +-20 deg; a forearm coming in from the elbow needs ulnar deviation (toward the little
-# finger, + for R / - for L here), which a real wrist has to about 30-35 deg. With 20 the right hand's forearm stayed at
-# -6.6 deg against a -30.6 target on Boyd (70 % of frames at the bound). This pass alone allows 32.
-ULNAR_DEV_DEG = 32.0
+# Keep wrist ulnar deviation inside an anatomically comfortable pianist range (<= 19 deg) so overhead view
+# never shows a harsh 28-32 deg broken-wrist kink while the hand stays aligned with the keys.
+ULNAR_DEV_DEG = 19.0
 YAW, ROLL, FLEX, DEV = 3, 5, 6, 7
 CHUNK = 4096
 H = 1e-3                     # finite-difference step (rad)
