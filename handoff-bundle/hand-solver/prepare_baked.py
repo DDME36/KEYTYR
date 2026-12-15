@@ -23,10 +23,13 @@ class BakedSchedule:
         self.keys = np.array(sorted(self.columns),dtype=int)
         self.key_events = {k:[] for k in self.keys}
         self.finger = {s:{f:[] for f in range(1,6)} for s in ('L','R')}
+        velocities = {n['id']: n['velocity'] for n in motion.get('notes', ()) if 'id' in n and 'velocity' in n}
         for c in motion['contacts']:
             p = c['phases']
             e = dict(id=c['noteId'],key=int(c['keyId'][3:])-21,touch=p['press'][0],
                      on=p['hold'][0],off=p['hold'][1],end=p['release'][1])
+            if e['id'] in velocities:
+                e['velocity'] = velocities[e['id']]
             self.finger[c['hand']][c['finger']].append(e)
             self.key_events[e['key']].append(e)
         for side in self.finger.values():

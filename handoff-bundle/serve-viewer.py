@@ -3,7 +3,7 @@
 from functools import lru_cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 import ctypes
 import json
 import os
@@ -33,7 +33,12 @@ REBAKE_JOBS = []
 REBAKE_ACTIVE_PROC = None
 REBAKE_ACTIVE_ID = None
 REBAKE_WORKER_STARTED = False
-_DEFAULT_GPU_RATES = {'startup': 19.0, 'plan': 3.0, 'refine': 13.0, 'travel': 1.5, 'contacts': 4.0}
+# run-studio-rebake refreshes its status every 1.5 s, even with no solver output.
+REBAKE_STALE_SEC = 12
+# Allow cold Python/mido/GPU-probe startup before the worker writes its first updatedAt.
+REBAKE_STARTUP_GRACE_SEC = 30
+_DEFAULT_GPU_RATES = {'startup': 19.0, 'plan': 1.6, 'refine': 8.5, 'travel': 0.5, 'contacts': 4.0}
+_BLOCKED_TOP_DIRS = {'.git', '.claude', '.impeccable'}
 EXPORT_PICKER_LOCK = Lock()
 EXPORT_SAVE_LOCK = Lock()
 _SAFE_STEM = re.compile(r'^[a-zA-Z0-9._-]+$')
@@ -298,15 +303,24 @@ def _merge_live_job(job: dict) -> dict:
     out = {k: v for k, v in job.items() if k not in ('cmd', 'statusPath')}
     if job['status'] == 'running':
         sr = _read_status_safe(Path(job['statusPath']))
-        if isinstance(sr, dict):
+        now = time.time()
+        started = job.get('startedAt') or now
+        sampled = started
+        has_heartbeat = isinstance(sr, dict) and bool(sr.get('updatedAt'))
+        if has_heartbeat:
+            sampled = sr['updatedAt']
             for k in (
-                'stepIndex', 'stepTotal', 'stepTitle', 'stage', 'subDetail',
-                'pct', 'etaSec', 'estimatedTotalSec', 'device', 'frames', 'logTail',
+                'stepIndex', 'stepTotal', 'stepTitle', 'stage', 'subDetail', 'etaSec',
+                'pct', 'estimatedTotalSec', 'device', 'frames', 'logTail',
             ):
-                if k in sr and sr[k] is not None:
+                if k in sr and (sr[k] is not None or k == 'etaSec'):
                     out[k] = sr[k]
-        if job.get('startedAt'):
-            out['elapsedSec'] = max(0, round(time.time() - job['startedAt']))
+        age = max(0, now - sampled)
+        out['elapsedSec'] = max(0, int(now - started))
+        stale_limit = REBAKE_STALE_SEC if has_heartbeat else REBAKE_STARTUP_GRACE_SEC
+        out['stale'] = age >= stale_limit
+        eta = out.get('etaSec')
+        out['etaSec'] = None if out['stale'] or eta is None or eta <= age else round(eta - age)
     elif job['status'] == 'done':
         out['pct'] = 100
         out['etaSec'] = 0
@@ -318,20 +332,22 @@ def _queue_payload_locked() -> dict:
     jobs = [_merge_live_job(j) for j in REBAKE_JOBS]
     counts = {'running': 0, 'queued': 0, 'done': 0, 'error': 0, 'cancelled': 0}
     total_eta = 0
+    estimating = False
     for j in jobs:
         st = j.get('status')
         if st in counts:
             counts[st] += 1
         if st == 'running':
             eta = j.get('etaSec')
-            total_eta += int(eta) if isinstance(eta, (int, float)) else int(j.get('estimatedTotalSec') or 0)
+            estimating = not eta
+            total_eta += int(eta or 0)
         elif st == 'queued':
             total_eta += int(j.get('estimatedTotalSec') or 0)
     return {
         'activeId': REBAKE_ACTIVE_ID,
         'hasActive': bool(counts['running'] or counts['queued']),
         'counts': counts,
-        'totalEtaSec': total_eta,
+        'totalEtaSec': None if estimating else total_eta,
         'jobs': jobs,
     }
 
@@ -354,10 +370,20 @@ def _rebake_queue_worker():
             REBAKE_ACTIVE_ID = nxt['id']
             cmd = list(nxt['cmd'])
             status_path = Path(nxt['statusPath'])
-            proc = subprocess.Popen(
-                cmd, cwd=ROOT,
-                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-            )
+            try:
+                proc = subprocess.Popen(
+                    cmd, cwd=ROOT,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                )
+            except Exception as exc:
+                REBAKE_ACTIVE_ID = None
+                nxt['status'] = 'error'
+                nxt['etaSec'] = None
+                nxt['finishedAt'] = time.time()
+                nxt['elapsedSec'] = 0
+                nxt['error'] = f'ไม่สามารถเริ่มตัวสร้างท่ามือได้: {exc}'
+                REBAKE_COND.notify_all()
+                continue
             REBAKE_ACTIVE_PROC = proc
 
         rc = proc.wait()
@@ -508,7 +534,43 @@ class ViewerHandler(SimpleHTTPRequestHandler):
             self._send_json(200, _export_target_payload())
             return
 
+        if self._is_blocked_static_path(path):
+            self.send_error(403)
+            return
+
         return super().do_GET()
+
+    def do_HEAD(self):
+        if self._is_blocked_static_path(urlsplit(self.path).path):
+            self.send_error(403)
+            return
+        return super().do_HEAD()
+
+    @staticmethod
+    def _is_blocked_static_path(url_path: str) -> bool:
+        parts = [p for p in unquote(url_path).replace('\\', '/').split('/') if p]
+        if not parts:
+            return False
+        top = parts[0].lower()
+        return top in _BLOCKED_TOP_DIRS or top.startswith('.venv') or '.git' in (p.lower() for p in parts)
+
+    def _is_same_origin(self) -> bool:
+        port = self.server.server_address[1] if getattr(self, 'server', None) else ADDRESS[1]
+        allowed_hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
+        allowed_origins = {f'http://127.0.0.1:{port}', f'http://localhost:{port}'}
+        if port == 80:
+            allowed_hosts.update({'127.0.0.1', 'localhost'})
+            allowed_origins.update({'http://127.0.0.1', 'http://localhost'})
+        host = (self.headers.get('Host') or '').strip().lower()
+        if host and host not in allowed_hosts:
+            return False
+        origin = (self.headers.get('Origin') or '').strip().lower()
+        if origin and origin not in allowed_origins:
+            return False
+        fetch_site = (self.headers.get('Sec-Fetch-Site') or '').strip().lower()
+        if fetch_site and fetch_site not in ('same-origin', 'none'):
+            return False
+        return True
 
     def _read_optional_json(self, max_bytes=8192):
         size = int(self.headers.get('Content-Length', '0') or '0')
@@ -520,6 +582,9 @@ class ViewerHandler(SimpleHTTPRequestHandler):
         return json.loads(raw) if raw.strip() else {}
 
     def do_POST(self):
+        if not self._is_same_origin():
+            self._send_json(403, {'error': 'Forbidden origin'})
+            return
         parsed = urlsplit(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
@@ -923,4 +988,11 @@ if __name__ == '__main__':
         print(f'Open {url}\nPress Ctrl+C to stop.', flush=True)
         if '--no-browser' not in sys.argv:
             webbrowser.open(url)
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            with REBAKE_COND:
+                proc = REBAKE_ACTIVE_PROC
+            _kill_process_tree(proc)

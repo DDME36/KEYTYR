@@ -11,19 +11,52 @@ import { renderOfflineVideo, offlineVideoSupported } from './keytyr-offline-vide
 import { enhanceSelects, closeAllSelects } from './keytyr-select.mjs';
 import { createPianoRoom } from '../piano-audio/room.mjs?v=tone';
 import { t, applyI18n, setLang, getLang, onLang } from './keytyr-i18n.mjs';
-import { loadSettings, saveSettings, resetSettings, loadPresets, savePreset, deletePreset, presetFile, importPresetFile } from './keytyr-settings.mjs';
+import { loadSettings, mergeSettings, saveSettings, resetSettings, loadPresets, savePreset, deletePreset, presetFile, importPresetFile } from './keytyr-settings.mjs';
 import { createLiveInput, noteName } from './keytyr-live.mjs';
+import { syncQueueClock, queueTimes } from './keytyr-queue-clock.mjs';
 import { createVirtualKeyboard } from './keytyr-vkb.mjs?v=labels-2';
 import { createLiveMidiRecorder } from './keytyr-midi-rec.mjs';
 import { createExporter, download, saveBlob, GREEN } from './keytyr-export.mjs';
-import { buildAutoCamera, handsCamera, focusCamera } from './keytyr-camera.mjs?v=labels-2';
+import { buildAutoCamera, buildWristCamera, handsCamera, focusCamera } from './keytyr-camera.mjs?v=wrist-1';
 
 // local server calls (swappable 1:1 with Tauri invoke later)
+// The local server (serve-viewer.py) and the build worker (run-studio-rebake.py) write their messages in Thai; in English
+// mode they reached the screen in Thai (user 2026-11-26). Known ones are shown in English here.
+const SERVER_TEXT_EN = {
+  'ไฟล์ MIDI ใหม่ต้องสร้างท่ามือก่อน ซึ่งทำได้ใน KEYTYR Studio บนเครื่องที่มี Python และการ์ดจอ NVIDIA เวอร์ชันนี้เล่นเพลงในคลัง เล่นสด และอัดวิดีโอได้':
+    'A new MIDI file needs its hands built first, which KEYTYR Studio does on a PC with Python and an NVIDIA GPU. This version plays the library songs, plays live and records videos.',
+  'หน้าต่างเลือกโฟลเดอร์เปิดอยู่แล้ว': 'The folder picker is already open',
+  'ยังไม่ได้เลือกโฟลเดอร์ปลายทาง หรือโฟลเดอร์ไม่มีอยู่แล้ว': 'No export folder chosen, or it no longer exists',
+  'ไม่พบโฟลเดอร์ปลายทาง': 'Export folder not found',
+  'ขนาดไฟล์ MIDI ต้องไม่เกิน 10 MB': 'MIDI files must be 10 MB or smaller',
+  'ไม่พบไฟล์ MIDI ที่อัปโหลดไว้ กรุณาเปิดไฟล์ใหม่': 'The uploaded MIDI file is gone, please open it again',
+  'กรุณาใส่ชื่อเพลง': 'Please enter a song name',
+  'ไฟล์เสียงใหญ่เกินขนาดที่รองรับ': 'The audio file is too large',
+  'กำลังแปลงเสียงอีกไฟล์ รอให้เสร็จก่อน': 'Another audio file is being converted, please wait',
+  'ยังไม่ได้ติดตั้ง Basic Pitch ใน .venv-audio': 'Basic Pitch is not installed in .venv-audio',
+  'แปลงเสียงไม่ได้ ตรวจว่าไฟล์มีเสียงเครื่องดนตรีที่ชัดเจน': 'Could not convert the audio: check it has a clear instrument sound',
+  'เกิดข้อผิดพลาดระหว่างสร้างท่ามือ 3D': 'Error while building the 3D hands',
+  'รอคิว': 'Waiting in queue', 'กำลังประมวลผล…': 'Processing…', 'กำลังประเมินเวลา': 'Estimating time…',
+  'เหลือไม่ถึง 1 นาที': 'Under a minute left',
+};
+function serverText(raw) {
+  const s = raw == null ? raw : String(raw);
+  if (!s || getLang() !== 'en') return s;
+  return SERVER_TEXT_EN[s]
+    ?? s.replace(/^เหลือประมาณ (\d+) นาที$/, 'About $1 min left')
+        .replace(/^ไม่สามารถเริ่มตัวสร้างท่ามือได้:\s*/, 'Could not start the hand builder: ');
+}
 const Bridge = {
   async listFixtures() {
     const res = await fetch('/api/fixtures');
     if (!res.ok) throw Error('fixtures');
-    return (await res.json()).fixtures || [];
+    const data = await res.json();
+    // the desktop player (desktop/main.js) has no hand builder: it says so here, and the page hides building
+    Bridge.edition = data.edition || 'studio';
+    document.documentElement.dataset.edition = Bridge.edition;
+    const welcomeText = Bridge.edition === 'player' && document.querySelector('#welcome-file [data-i18n="welcome.file.text"]');
+    if (welcomeText) { welcomeText.dataset.i18n = 'welcome.file.textPlayer'; welcomeText.textContent = t('welcome.file.textPlayer'); }
+    return data.fixtures || [];
   },
   async loadMotion(name) {
     const res = await fetch(`runs-generator/out-hthesia/${encodeURIComponent(name)}.motion.json`);
@@ -37,7 +70,7 @@ const Bridge = {
       body: JSON.stringify({ name }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'delete-fixture');
+    if (!res.ok) throw Error(serverText(data.error) || 'delete-fixture');
     return data;
   },
   async renameFixture(name, title) {
@@ -47,19 +80,19 @@ const Bridge = {
       body: JSON.stringify({ name, title }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'rename-fixture');
+    if (!res.ok) throw Error(serverText(data.error) || 'rename-fixture');
     return data;
   },
   async analyzeMidiBytes(buffer) {
     const res = await fetch('/api/analyze-midi', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: buffer });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw Error(serverText(data.error) || `HTTP ${res.status}`);
     return data;
   },
   async getExportTarget() {
     const res = await fetch('/api/export-target');
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'export-target');
+    if (!res.ok) throw Error(serverText(data.error) || 'export-target');
     return data;
   },
   async chooseExportDir(title = '') {
@@ -69,7 +102,7 @@ const Bridge = {
       body: JSON.stringify({ title }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'choose-export-dir');
+    if (!res.ok) throw Error(serverText(data.error) || 'choose-export-dir');
     return data;
   },
   async resetExportDir() {
@@ -79,7 +112,7 @@ const Bridge = {
       body: JSON.stringify({ reset: true }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'reset-export-dir');
+    if (!res.ok) throw Error(serverText(data.error) || 'reset-export-dir');
     return data;
   },
   async saveExportBlob(blob, filename) {
@@ -89,7 +122,7 @@ const Bridge = {
       body: blob,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'save-export');
+    if (!res.ok) throw Error(serverText(data.error) || 'save-export');
     return data;
   },
   async openExportDir(filename = '') {
@@ -99,13 +132,13 @@ const Bridge = {
       body: JSON.stringify(filename ? { filename } : {}),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'open-export-dir');
+    if (!res.ok) throw Error(serverText(data.error) || 'open-export-dir');
     return data;
   },
   async analyzeMotion(fixture) {
     const res = await fetch(`/api/analyze-motion?fixture=${encodeURIComponent(fixture)}`);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'analyze-motion');
+    if (!res.ok) throw Error(serverText(data.error) || 'analyze-motion');
     return data;
   },
   async enqueueBuild(payload) {
@@ -115,13 +148,13 @@ const Bridge = {
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'rebake');
+    if (!res.ok) throw Error(serverText(data.error) || 'rebake');
     return data;
   },
   async getBuildQueue() {
-    const res = await fetch('/api/rebake-queue');
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'rebake-queue');
+    const res = await fetch('/api/rebake-queue', { signal: AbortSignal.timeout(6000), cache: 'no-store' });
+    const data = await res.json();
+    if (!res.ok || !Array.isArray(data?.jobs)) throw Error(serverText(data?.error) || 'rebake-queue');
     return data;
   },
   async cancelBuildJob(jobId) {
@@ -131,7 +164,7 @@ const Bridge = {
       body: JSON.stringify({ jobId }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'rebake-cancel');
+    if (!res.ok) throw Error(serverText(data.error) || 'rebake-cancel');
     return data;
   },
   async reorderBuildJob(jobId, direction) {
@@ -141,7 +174,7 @@ const Bridge = {
       body: JSON.stringify({ jobId, direction }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'rebake-reorder');
+    if (!res.ok) throw Error(serverText(data.error) || 'rebake-reorder');
     return data;
   },
   async clearBuildQueue(jobId = '') {
@@ -151,7 +184,7 @@ const Bridge = {
       body: JSON.stringify(jobId ? { jobId } : {}),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Error(data.error || 'rebake-clear');
+    if (!res.ok) throw Error(serverText(data.error) || 'rebake-clear');
     return data;
   },
 };
@@ -165,14 +198,17 @@ const FX_NAMES = {
   flare: ['แสงวาบที่คีย์', 'Key flare'], electric: ['ประกายไฟฟ้า', 'Electric'], flame: ['เปลวไฟ', 'Flame'], pillars: ['เสาแสง', 'Light pillars'],
   hold: ['แสงตอนกดค้าง', 'Hold glow'], pedal: ['แสงขอบภาพตอนเหยียบแป้น', 'Pedal glow'], bloom: ['แสงฟุ้ง', 'Glow'],
   dissolve: ['โน้ตสลายเป็นเศษแสง', 'Dissolve'], curlSmoke: ['ควันสีไหลวน', 'Colour smoke'], cascade: ['ละอองแสงร่วง', 'Cascade'],
+  motes: ['ละอองแสง', 'Light motes'],
   nebula: ['เนบิวลา', 'Nebula'], stars: ['ฝุ่นดาว', 'Star dust'], ambientRings: ['วงแสงรอบฉาก', 'Ambient rings'], reflections: ['เงาสะท้อนโน้ต', 'Note reflections'],
   blackhole: ['หลุมดำ', 'Black hole'],
+  stageLights: ['ไฟเวทีตามโน้ต', 'Stage light beams'], film: ['ลุคภาพยนตร์', 'Film look'],
   shockwave: ['คลื่นกระแทกคอร์ด', 'Chord shockwave'], constellation: ['กลุ่มดาวตามทำนอง', 'Melody constellation'],
 };
 // names that come from the engine's tables, in both languages (they were Thai-only in English mode, user 2026-11-21)
 const VIDEO_CAMS = ['auto', 'hands'];
 const CAM_NAMES = { auto: ['ตามโน้ต (อัตโนมัติ)', 'Follow the notes (auto)'], hands: ['เห็นแค่มือ ทั้งคีย์บอร์ด', 'Hands only, whole keyboard'], concert22: ['คอนเสิร์ต (เลนส์ 22°)', 'Concert (22° telephoto)'], concert45: ['คอนเสิร์ต 45°', 'Concert 45°'], top: ['เหนือคีย์', 'Above the keys'], vertical916: ['แนวตั้ง 9:16', 'Vertical 9:16'],
-  sideCinema: ['มุมข้าง', 'Side view'], closeup: ['ใกล้มือ', 'Close-up'], overlayMatch: ['ทับวิดีโอเปียโนจริง', 'Match a real piano video'] };
+  sideCinema: ['มุมข้าง', 'Side view'], closeup: ['ใกล้มือ', 'Close-up'], overlayMatch: ['ทับวิดีโอเปียโนจริง', 'Match a real piano video'],
+  grand: ['เต็มตัวเปียโน', 'Whole piano'] };
 const MOOD_NAMES = { recital: ['ห้องซ้อม', 'Practice room'], 'concert-noir': ['คอนเสิร์ตมืด', 'Concert noir'], 'warm-recital': ['แสงอุ่น', 'Warm recital'],
   'midnight-neon': ['นีออนกลางคืน', 'Midnight neon'], 'studio-clean': ['สตูดิโอสว่าง', 'Clean studio'] };
 const PRESET_NAMES = { recital: ['ฝึกซ้อม · คีย์ล้วน', 'Practice · plain keys'] };
@@ -186,7 +222,19 @@ const app = $('app');
 const stageFrame = $('stage-frame');
 const stageWell = $('stage-well');
 
+// ?dev shows the engine's experiment files and the hand-skeleton debug layer; the shipped app hides both
+const DEV_UI = new URLSearchParams(location.search).has('dev');
+const focusNames = { left: ['มือซ้าย', 'Left hand'], right: ['มือขวา', 'Right hand'], both: ['สองมือ', 'Both hands'] };
+const focusParam = new URLSearchParams(location.search).get('focus');
+const handStudy = Object.hasOwn(focusNames, focusParam);
+let focusSide = handStudy ? focusParam : null;
 let settings = loadSettings();
+// A study link gets a clean stage for this tab only. Respect audio and power preferences.
+if (handStudy) settings = mergeSettings({
+  sound: settings.sound, performance: settings.performance,
+  layers: { fallingNotes: false, handUnderGlow: false, handStyle: settings.layers.handStyle },
+});
+if (!DEV_UI) settings.layers.skeleton = false;   // a debug layer saved on, with its switch hidden, could not be turned off
 const state = {
   ready: false, view: 'file', fixtureName: '', fileLabel: '', customExportName: '', uploadId: null, midiAnalysis: null, motion: null,
   time: 0, tMin: 0, tMax: 1, playing: false, liveNotesPlayed: 0, editorFor: null, bgImage: null, audioWaiting: false,
@@ -339,7 +387,7 @@ async function loadAndPlay(stale) {
   }
   if (stale()) return false;
   transport.setSpeed(+$('speed-select').value);
-  transport.seek(Math.max(0, state.time));
+  transport.seek(state.time);   // may be negative: the rest-pose lead-in before the first note
   transport.play();
   return true;
 }
@@ -354,6 +402,8 @@ async function recordAudioStream() {
 // a drag on the stage (the engine reports it) takes the camera back from the automatic ones
 const engine = await createStageEngine(stageFrame, { onCameraChange: c => { liveCamCur = null; if (VIDEO_CAMS.includes(settings.camera)) setCameraPreset('top', true, true); syncCameraSliders(c); } });
 let autoCam = null;
+let wristCam = null;
+let wristZoom = 1;
 let liveCamCur = null;
 const stageAspect = () => engine.canvas.width / Math.max(1, engine.canvas.height);
 function liveCameraGoal() {
@@ -393,6 +443,10 @@ function applyVideoCamera(dt = 0) {
     liveCamCur.fov += (goal.fov - liveCamCur.fov) * a;
     return engine.setCameraState({ ...liveCamCur, overhead: false }, false);
   }
+  if (settings.camera === 'auto' && wristCam && state.view === 'file') {
+    const c = wristCam(state.time, stageAspect(), focusSide);
+    return engine.setCameraState({ ...c, distance: c.distance * wristZoom, overhead: false }, false);
+  }
   if (settings.camera === 'auto' && autoCam) return engine.setCameraState({ ...autoCam.sample(state.time, stageAspect(), up), overhead: false }, false);
   if (settings.camera === 'hands') return engine.setCameraState({ ...handsCamera(stageAspect(), up), overhead: false }, false);
   return false;
@@ -409,7 +463,7 @@ function seekTo(time) {
   applyVideoCamera();
   const info = engine.seek(state.time);
   updateTime(info);
-  if (transport?.running) transport.seek(Math.max(0, state.time));
+  if (transport?.running) transport.seek(state.time);
   return info;
 }
 function layoutStage() {
@@ -432,7 +486,7 @@ new ResizeObserver(layoutStage).observe(stageWell);
 document.addEventListener('fullscreenchange', layoutStage);
 
 // ---------- settings -> engine ----------
-const persist = () => saveSettings(settings);
+const persist = () => { if (!handStudy) saveSettings(settings); };
 function applyLayers() {
   const live = state.view === 'live';
   const applying = engine.setLayers({
@@ -614,7 +668,10 @@ function applyAll() {
   syncSoundControls();
   $('exp-audio').checked = settings.export.audio;
   syncExportControls();
+  engine.setLowPower(settings.performance.lowPower);
+  $('opt-lowpower').checked = settings.performance.lowPower;
 }
+$('opt-lowpower').onchange = () => { settings.performance.lowPower = $('opt-lowpower').checked; engine.setLowPower(settings.performance.lowPower); persist(); };
 
 // ---------- effects tab ----------
 let previewCtrl = null, previewMode = 'iso', previewHovered = null, previewTimer = 0;
@@ -687,7 +744,11 @@ const SPECIAL_THEMES = {   // drawn by falling-notes.mjs without a ramp
   random: ['#ff5ca8', '#3dffd2', '#ffd23d', '#6b7bff', '#ff8a3d'],
   'rainbow flow': ['#b45cff', '#3dbbff', '#4dff88', '#ffcf3d', '#ff4d4d'],
 };
-const THEME_NAMES = { rainbow: ['สายรุ้ง', 'Rainbow'], random: ['สุ่มทุกโน้ต', 'Random'], 'rainbow flow': ['รุ้งไหล', 'Rainbow flow'] };
+const THEME_NAMES = { rainbow: ['สายรุ้ง', 'Rainbow'], random: ['สุ่มทุกโน้ต', 'Random'], 'rainbow flow': ['รุ้งไหล', 'Rainbow flow'],
+  // the colour palettes showed their lowercase catalogue keys in both languages (2026-11-26)
+  aurora: ['ออโรรา', 'Aurora'], 'amethyst gold': ['อเมทิสต์ทอง', 'Amethyst gold'], 'dynamic blue': ['ฟ้าสดใส', 'Dynamic blue'],
+  ember: ['ถ่านไฟ', 'Ember'], 'jazz club': ['แจ๊สคลับ', 'Jazz club'], 'retro arcade': ['อาร์เคดย้อนยุค', 'Retro arcade'],
+  'rose gold': ['โรสโกลด์', 'Rose gold'], sunset: ['ฟ้ายามเย็น', 'Sunset'], 'forest light': ['แสงในป่า', 'Forest light'] };
 function themeSwatchCss(opt = {}) {
   if (opt.theme === 'custom-gradient') return stopsToCss(opt.customStops);
   const stops = palettes[opt.theme] || SPECIAL_THEMES[opt.theme];
@@ -997,8 +1058,25 @@ const fxHost = $('fx-list');
 const FX_SECTIONS = [
   ['ตัวโน้ตและแสงหลัก', 'Notes & core light', 'neon tail velocity bloom reflections hold pedal'],
   ['ขอบคีย์และแรงกระแทก', 'Key edge & strikes', 'flare electric flame sparks ripples shockwave fountain fireworks lotus strings pillars'],
-  ['เส้นแสงและบรรยากาศ', 'Trails & atmosphere', 'ribbons arcs constellation spectrum comets curlSmoke fireflies mist aurora dissolve cascade nebula stars ambientRings blackhole'],
+  ['เส้นแสงและบรรยากาศ', 'Trails & atmosphere', 'ribbons arcs constellation spectrum comets curlSmoke motes mist aurora cascade nebula stars ambientRings blackhole'],
+  ['แสงเวทีและลุคภาพ', 'Stage & picture look', 'stageLights film'],
 ];
+// Fireflies (motes bursting at the key) and Dissolve (the note sheds light while held) are one card, "Light motes"
+// (user 2026-11-26: the same kind of effect). The engine keeps both options; the card's style choice sets them, so
+// saved looks and presets that use either still work.
+const MOTE_STYLES = {
+  fireflies: [['หิ่งห้อยรอบคีย์', 'Fireflies at the key'], { fireflies: true, dissolve: false }],
+  dust: [['โน้ตสลายเป็นฝุ่นแสง', 'Note dissolves to dust'], { fireflies: false, dissolve: true, debrisStyle: 'dust' }],
+  crystal: [['โน้ตสลายเป็นคริสตัล', 'Note dissolves to crystals'], { fireflies: false, dissolve: true, debrisStyle: 'crystal' }],
+  ash: [['โน้ตสลายเป็นเถ้าแสง', 'Note dissolves to ash'], { fireflies: false, dissolve: true, debrisStyle: 'ash' }],
+  both: [['หิ่งห้อย + คริสตัล', 'Fireflies + crystals'], { fireflies: true, dissolve: true, debrisStyle: 'crystal' }],
+};
+const MOTE_LINK = { moteCount: 'dissolveCount', moteSize: 'dissolveSize', moteSpread: 'dissolveSpread', firefliesGain: 'dissolveGain' };   // one slider sets both
+let moteStyle = 'fireflies';
+const moteStyleOf = fx => fx.fireflies && fx.dissolve ? 'both'
+  : fx.dissolve ? (MOTE_STYLES[fx.debrisStyle] ? fx.debrisStyle : 'crystal') : fx.fireflies ? 'fireflies' : moteStyle;
+const fxOn = (fx, key) => key === 'motes' ? !!(fx.fireflies || fx.dissolve) : !!fx[key];
+const fxTurnOn = key => key === 'motes' ? MOTE_STYLES[moteStyle][1] : { [key]: true };
 const FX_PARAMS = {
   neon: [
     ['coreGain', ['ความสว่างแกนใน', 'Core glow'], 0, 1.2, 0.05, 0.35],
@@ -1028,6 +1106,7 @@ const FX_PARAMS = {
     ['sparkCount', ['ความหนาแน่น', 'Density'], 0.3, 2.5, 0.1, 1],
     ['sparkSize', ['ขนาดเม็ดไฟ', 'Spark size'], 0.4, 2.2, 0.05, 1],
     ['sparkLift', ['แรงดีดพุ่ง', 'Upward bounce'], 0.2, 2.5, 0.05, 1],
+    ['sparksGain', ['ความสว่าง', 'Brightness'], 0, 2.5, 0.05, 1],
   ],
   ripples: [
     ['ripplesGain', ['ความเข้ม', 'Strength'], 0, 2.5, 0.05, 1],
@@ -1065,11 +1144,13 @@ const FX_PARAMS = {
   comets: [
     ['cometsGain', ['ความเข้ม', 'Strength'], 0, 2.5, 0.05, 1],
     ['cometsLength', ['ความยาวหาง', 'Tail length'], 0.5, 2.2, 0.05, 1],
+    ['cometsWidth', ['ขนาดหัวดาวหาง', 'Head size'], 0.5, 3, 0.05, 1],
   ],
   pillars: [
     ['pillarsGain', ['ความเข้ม', 'Strength'], 0, 2.5, 0.05, 1],
     ['pillarsHeight', ['ความสูงเสา', 'Pillar height'], 0.5, 2.2, 0.05, 1],
-    ['pillarsThreshold', ['เกิดเมื่อกดแรงกว่า (0–127)', 'Only above touch (0–127)'], 20, 120, 1, 100],
+    ['pillarsThreshold', ['เกิดเมื่อกดแรงกว่า (0–127)', 'Only above touch (0–127)'], 20, 120, 1, 80],
+    ['pillarsWidth', ['ความกว้างเสา', 'Pillar width'], 0.5, 3, 0.05, 1],
   ],
   shockwave: [
     ['shockwaveGain', ['ความเข้ม', 'Strength'], 0, 2.5, 0.05, 1],
@@ -1087,16 +1168,19 @@ const FX_PARAMS = {
     ['fireworksCount', ['จำนวนลูก', 'Density'], 0.3, 2.5, 0.1, 1],
     ['fireworksSpread', ['ระยะแตกกระจาย', 'Burst size'], 0.3, 2.5, 0.05, 1],
     ['fireworksSize', ['ขนาดประกาย', 'Spark size'], 0.4, 2.2, 0.05, 1],
+    ['fireworksGain', ['ความสว่าง', 'Brightness'], 0, 2.5, 0.05, 1],
   ],
   fountain: [
     ['fountainCount', ['ความหนาแน่น', 'Density'], 0.3, 2.5, 0.1, 1],
     ['fountainLift', ['ความสูงพุ่ง', 'Height'], 0.3, 2.5, 0.05, 1],
     ['fountainSize', ['ขนาดละออง', 'Droplet size'], 0.4, 2.2, 0.05, 1],
+    ['fountainGain', ['ความสว่าง', 'Brightness'], 0, 2.5, 0.05, 1],
   ],
   cascade: [
     ['cascadeCount', ['ความหนาแน่น', 'Density'], 0.3, 2.5, 0.1, 1],
     ['cascadeSpread', ['การกระจายตัว', 'Spread'], 0.3, 2.5, 0.05, 1],
     ['cascadeSize', ['ขนาดละออง', 'Droplet size'], 0.4, 2.2, 0.05, 1],
+    ['cascadeGain', ['ความสว่าง', 'Brightness'], 0, 2.5, 0.05, 1],
   ],
   dissolve: [
     ['dissolveCount', ['ปริมาณเศษแสง', 'Amount'], 0.3, 2.5, 0.1, 1],
@@ -1107,6 +1191,12 @@ const FX_PARAMS = {
     ['smokeDensity', ['ความทึบควัน', 'Smoke density'], 0.2, 2, 0.05, 1],
     ['smokeTurbulence', ['แรงปั่นม้วน', 'Turbulence'], 0.2, 2.5, 0.05, 1],
     ['smokeRise', ['ความเร็วลอยตัว', 'Rise speed'], 0.2, 2.5, 0.05, 1],
+  ],
+  motes: [
+    ['moteCount', ['ปริมาณ', 'Amount'], 0.3, 2.5, 0.1, 1],
+    ['moteSize', ['ขนาด', 'Size'], 0.4, 2.2, 0.05, 1],
+    ['moteSpread', ['การกระจายตัว', 'Spread'], 0.3, 2.5, 0.05, 1],
+    ['firefliesGain', ['ความสว่าง', 'Brightness'], 0, 2.5, 0.05, 1],
   ],
   fireflies: [
     ['moteSpread', ['ระยะฟุ้งกระจาย', 'Scatter radius'], 0.3, 2.5, 0.05, 1],
@@ -1122,6 +1212,18 @@ const FX_PARAMS = {
   ],
   nebula: [
     ['backgroundGain', ['ความสว่างฉากเนบิวลา', 'Backdrop glow'], 0.05, 1.0, 0.05, 0.35],
+  ],
+  stageLights: [
+    ['beamGain', ['ความสว่างไฟ', 'Beam brightness'], 0.2, 2.5, 0.05, 1],
+    ['beamFollow', ['ไฟหันตามโน้ต', 'Follow the notes'], 0, 1, 0.05, 0.6],
+    ['beamHaze', ['ควันในลำแสง', 'Haze in the beams'], 0, 2, 0.05, 1],
+  ],
+  film: [
+    ['filmGrain', ['เกรนฟิล์ม', 'Film grain'], 0, 2.5, 0.05, 1],
+    ['filmLeak', ['แสงรั่วตามเพลง', 'Light leaks (follow the music)'], 0, 2, 0.05, 1],
+    ['filmHalation', ['แสงแดงรอบจุดสว่าง', 'Halation'], 0, 2, 0.05, 1],
+    ['filmVignette', ['ขอบภาพมืด', 'Vignette'], 0, 2, 0.05, 1],
+    ['filmBars', ['แถบดำบนล่าง 2.39:1', 'Cinema bars 2.39:1'], 0, 1, 0.05, 0],
   ],
 };
 const fxExpandedKeys = new Set();
@@ -1162,7 +1264,7 @@ function buildEffectList() {
         const checked = e.target.checked;
         if (checked && params) fxExpandedKeys.add(key);
         else if (!checked) fxExpandedKeys.delete(key);
-        changeEffects({ [key]: checked });
+        changeEffects(key === 'motes' ? (checked ? fxTurnOn(key) : { fireflies: false, dissolve: false }) : { [key]: checked });
       };
       hoverPreview(rowMain, mode => isolatedEffect(key, mode), () => fxName(key));
       row.append(rowMain);
@@ -1187,6 +1289,16 @@ function buildEffectList() {
           panel.hidden = !open;
           tuneBtn.setAttribute('aria-expanded', String(open));
         };
+        if (key === 'motes') {
+          const lbl = document.createElement('label');
+          lbl.className = 'slider-row';
+          lbl.innerHTML = `<span class="slider-head"><span>${english ? 'Style' : 'รูปแบบ'}</span></span><select class="compact" data-mote-style></select>`;
+          const sel = lbl.querySelector('select');
+          for (const [id, [[sth, sen]]] of Object.entries(MOTE_STYLES)) sel.append(new Option(english ? sen : sth, id));
+          sel.value = moteStyle;
+          sel.onchange = () => { moteStyle = sel.value; changeEffects(MOTE_STYLES[moteStyle][1]); };
+          panel.append(lbl);
+        }
         for (const [paramKey, [pth, pen], min, max, step, defVal, fallbackKey] of params) {
           const lbl = document.createElement('label');
           lbl.className = 'slider-row';
@@ -1196,7 +1308,7 @@ function buildEffectList() {
           inp.oninput = () => {
             const val = Number(inp.value);
             out.textContent = fxParamText(inp, val);
-            changeEffects({ [paramKey]: val });
+            changeEffects({ [paramKey]: val, ...(key === 'motes' ? { [MOTE_LINK[paramKey]]: val } : {}) });
           };
           inp.ondblclick = () => { inp.value = String(defVal); inp.oninput(); };   // double-click puts one slider back
           panel.append(lbl);
@@ -1209,7 +1321,8 @@ function buildEffectList() {
         resetBtn.textContent = t('fx.subReset');
         resetBtn.onclick = e => {
           e.stopPropagation();
-          changeEffects(Object.fromEntries(params.map(([paramKey, , , , , defVal, fallbackKey]) => [paramKey, fallbackKey ? undefined : defVal])));   // undefined: follow the look's shared value again
+          changeEffects(Object.fromEntries(params.flatMap(([paramKey, , , , , defVal, fallbackKey]) => [[paramKey, fallbackKey ? undefined : defVal],
+            ...(key === 'motes' ? [[MOTE_LINK[paramKey], defVal]] : [])])));   // undefined: follow the look's shared value again
         };
         foot.append(resetBtn);
         panel.append(foot);
@@ -1249,7 +1362,7 @@ function previewBase() {
 }
 function isolatedEffect(key, mode = 'iso') {
   const base = mode === 'mix' ? { ...engine.getEffects() } : previewBase();
-  return { ...base, [key]: true, ...(key === 'bloom' ? { _previewBloomBoost: true } : {}) };
+  return { ...base, ...fxTurnOn(key), ...(key === 'bloom' ? { _previewBloomBoost: true } : {}) };
 }
 $('practice-view').onclick = () => { setMood('recital'); setCameraPreset('top'); };
 const sliders = [
@@ -1362,7 +1475,7 @@ function syncEffectFilterAndCounts(fx) {
     const idx = Number(det.dataset.catIdx);
     let catOn = 0;
     for (const row of det.querySelectorAll('.fx-option')) {
-      const on = !!fx[row.dataset.fxKey];
+      const on = fxOn(fx, row.dataset.fxKey);
       if (on) catOn++;
       row.hidden = fxFilter === 'on' && !on;
     }
@@ -1432,7 +1545,9 @@ function syncEffectControls() {
 
   fxHost.querySelectorAll('.fx-option').forEach(opt => {
     const k = opt.dataset.fxKey;
-    const on = !!fx[k];
+    const on = fxOn(fx, k);
+    const moteSel = opt.querySelector('[data-mote-style]');
+    if (moteSel) { if (on) moteStyle = moteStyleOf(fx); moteSel.value = moteStyle; }
     opt.classList.toggle('is-on', on);
     const cb = opt.querySelector('[data-fx]');
     if (cb) cb.checked = on;
@@ -1589,6 +1704,7 @@ $('key-finish').onchange = e => {
   persist(); applyLayers();
 };
 window.addEventListener('storage', e => {
+  if (handStudy) return;
   if (e.key !== 'keytyr.settings' && e.key !== null) return;
   const {handStyle,keyFinish} = loadSettings().layers;
   if (handStyle !== settings.layers.handStyle || keyFinish !== settings.layers.keyFinish) {
@@ -1596,6 +1712,7 @@ window.addEventListener('storage', e => {
     applyLayers();
   }
 });
+if (!DEV_UI) document.querySelector('input[data-layer="skeleton"]').closest('label').hidden = true;
 document.querySelectorAll('[data-layer]').forEach(c => {
   c.onchange = () => { settings.layers[c.dataset.layer] = c.checked; persist(); applyLayers(); };
 });
@@ -1608,6 +1725,7 @@ document.querySelectorAll('[data-recipe]').forEach(b => {
   b.onclick = () => { Object.assign(settings.layers, RECIPES[b.dataset.recipe]); persist(); applyLayers(); };
 });
 function syncLayerControls() {
+  syncFocusButtons();
   const l = settings.layers;
   $('key-finish').value = l.keyFinish;
   $('stage-grand').hidden = l.keyFinish!=='water';
@@ -1639,6 +1757,7 @@ for (const [id, spec] of [...VIDEO_CAMS.map(v => [v, { label: v }]), ...Object.e
 function setCameraPreset(id, save = true, keep = false) {
   if (!CAMERA_PRESETS[id] && !VIDEO_CAMS.includes(id)) id = 'top';
   settings.camera = id;
+  syncFocusButtons();
   liveCamCur = null;
   document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('active', b.dataset.cam === id));
   if (VIDEO_CAMS.includes(id)) { applyVideoCamera(); engine.draw(); }
@@ -1724,7 +1843,12 @@ for (const menu of document.querySelectorAll('details.menu')) {
     closeOverlays('menu');
   });
 }
-$('btn-visuals').onclick = () => setInspector($('inspector').hidden);
+$('btn-visuals').onclick = () => {
+  const open = $('inspector').hidden;
+  setInspector(open);
+  // keyboard users land in the panel instead of tabbing past the whole top bar and stage to reach it
+  if (open) document.querySelector('#inspector [data-tab].active')?.focus({ preventScroll: true });
+};
 document.querySelectorAll('[data-tab]').forEach(b => {
   b.onclick = () => {
     document.querySelectorAll('[data-tab]').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', String(x === b)); });
@@ -1736,7 +1860,7 @@ $('btn-reset-all').onclick = async () => {
   if (!(await appConfirm({ title: t('confirm.resetTitle'), message: t('reset.ask'), confirmText: t('confirm.resetOk'), danger: true }))) return;
   manualColorTab = null;
   selectedStopIdx = 0;
-  settings = resetSettings();
+  settings = handStudy ? mergeSettings({}) : resetSettings();
   applyAll();
   status(t('reset.done')); setTimeout(() => status(''), 2500);
 };
@@ -2175,10 +2299,34 @@ function toggleLiveDemo() {
   else triggerLiveDemo();
 }
 $('stage-room').onclick = $('practice-view').onclick;
+function syncFocusButtons() {
+  if (!handStudy) return;
+  for (const b of document.querySelectorAll('[data-wrist]')) {
+    b.hidden = !wristCam;
+    const active = settings.camera === 'auto' && b.dataset.wrist === focusSide;
+    b.classList.toggle('on', active);
+    b.setAttribute('aria-pressed', String(active));
+    b.textContent = pick(focusNames, b.dataset.wrist);
+    b.title = getLang() === 'en' ? 'Hand preview · settings only apply to this tab' : 'ทดลองดูมือ · การตั้งค่ามีผลเฉพาะแท็บนี้';
+  }
+}
+if (handStudy) {
+  for (const side of Object.keys(focusNames)) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip file-only' });
+    b.dataset.wrist = side;
+    b.onclick = () => { focusSide = side; wristZoom = 1; setCameraPreset('auto'); b.blur(); };
+    $('stage-room').before(b);
+  }
+}
 $('stage-grand').onclick = () => setCameraPreset('grand');
 if ($('top-view')) $('top-view').onclick = () => setCameraPreset('top');
 for (const [id, factor] of [['stage-near', .82], ['stage-far', 1/.82]]) {
   $(id).onclick = () => {
+    if (wristCam && settings.camera === 'auto' && state.view === 'file') {
+      wristZoom = Math.max(.6, Math.min(2.5, wristZoom * factor));
+      applyVideoCamera(); engine.draw(); syncCameraSliders();
+      return;
+    }
     const distance = Math.max(.16, Math.min(5.0, engine.getCameraState().distance * factor));
     engine.setCameraState({ distance });
     syncCameraSliders();
@@ -2251,8 +2399,12 @@ function syncFixtureMeta() {
 }
 const songName = id => fixtureMeta.get(id)?.title || (getLang() === 'en' && SONG_NAMES_EN[id]) || SONG_NAMES[id] || id;
 let allFixtures = [];
-let showDevSongs = new URLSearchParams(location.search).has('dev');
+let showDevSongs = DEV_UI;
 const isBuiltFixture = name => typeof name === 'string' && name.startsWith('studio-');
+// the song the app opens on: a curated one, else the newest library song (the list comes newest first). Engine bench
+// takes (vb-* and other dev files) only when there is nothing else: the app opened on an 8 s bench take (2026-11-26).
+const defaultSong = () => CURATED_ORDER.find(n => allFixtures.some(f => f.name === n))
+  || allFixtures.find(f => isBuiltFixture(f.name))?.name || allFixtures[0]?.name;
 
 function syncEditSongPill() {
   const pill = $('edit-song-pill');
@@ -2299,7 +2451,7 @@ async function deleteSongEntry(f) {
     status(t('song.deleted'), 'ok');
     setTimeout(() => status(''), 2500);
     if (state.fixtureName === f.name) {
-      const next = CURATED_ORDER.find(n => allFixtures.some(x => x.name === n)) || allFixtures[0]?.name;
+      const next = defaultSong();
       if (next) await loadFixture(next);
       else await applyEmptyStage();
     }
@@ -2357,7 +2509,7 @@ function renderSongList() {
     : (state.fixtureName && dev.some(f => f.name === state.fixtureName) ? [byName.get(state.fixtureName)] : []);
   const devRow = $('song-dev-row');
   if (devRow) {
-    devRow.hidden = dev.length === 0;
+    devRow.hidden = !DEV_UI || dev.length === 0;
     $('song-dev-label').textContent = t('song.showDev', { n: dev.length });
     $('chk-show-dev-songs').checked = showDevSongs;
   }
@@ -2517,6 +2669,8 @@ async function applyMotion(m) {
   Object.assign($('scrubber'), { min: state.tMin, max: state.tMax, value: state.time });
   const loaded = await engine.loadMotion(m);
   autoCam = buildAutoCamera(m, engine.keyX);
+  wristCam = handStudy ? buildWristCamera(m) : null;
+  wristZoom = 1;
   applyVideoCamera();
   await applyLayers();
   updateTime(loaded.info);
@@ -2583,7 +2737,9 @@ async function handleMidiFile(file) {
     syncExportDestUi();
     status('');
     $('build-title').textContent = t('opened', { name: file.name });
-    $('build-text').textContent = t('opened.text', { n: res.notes?.length || 0 });
+    const merged = res.summary?.mergedUnisons || 0;
+    $('build-text').textContent = t('opened.text', { n: res.notes?.length || 0 })
+      + (merged ? ' ' + t('opened.merged', { n: merged }) : '');
     $('build-card').hidden = false;
   } catch (err) { if (seq === openSeq) status(t('open.failed', { msg: friendlyError(err) }), 'error'); }
   finally { if (seq === openSeq) stageFrame.classList.remove('is-loading'); }
@@ -2595,6 +2751,7 @@ app.addEventListener('dragleave', e => { if (e.target === app) app.classList.rem
 app.addEventListener('drop', e => {
   e.preventDefault(); app.classList.remove('dragover');
   const f = e.dataTransfer?.files?.[0];
+  if (f && Bridge.edition === 'player') { status(t('player.needsStudio'), 'error'); return; }
   if (f) handleMidiFile(f);   // a wrong file type gets a message instead of nothing
 });
 
@@ -2651,6 +2808,7 @@ $('card-later').onclick = () => { $('build-card').hidden = true; };
 
 // ---------- build queue controller ----------
 let queuePanelOpen = false, queuePollTimer = 0, lastQueueData = { hasActive: false, counts: {}, totalEtaSec: 0, jobs: [] };
+let queueClock = null, queueTick = 0, queueOffline = false, queueOfflineCount = 0, queueRequest = 0, queueFetching = false;
 let pendingAutoLoadJobId = null;
 const seenDoneJobs = new Set();
 const trialMetaByJob = new Map();
@@ -2665,6 +2823,7 @@ function formatSubDetail(raw) {
   if (s === 'ปรับจังหวะการเคลื่อนแขนและนิ้ว…') return 'Smoothing hand motion…';
   if (s === 'จัดจุดสัมผัสคีย์ให้ตรงจังหวะ…') return 'Aligning key contacts…';
   if (s === 'ยกเลิกโดยผู้ใช้') return 'Cancelled by user';
+  if (SERVER_TEXT_EN[s]) return SERVER_TEXT_EN[s];
   return s
     .replace(/^ช่วงที่\s*(\d+\/\d+)\s*·\s*รอบ\s*(\d+\/\d+)$/, 'Part $1 · iter $2')
     .replace(/^รอบ\s*(\d+\/\d+)$/, 'Iter $1');
@@ -2674,7 +2833,7 @@ function formatDur(sec) {
   const total = Math.max(0, Math.round(Number(sec)));
   const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
   const en = getLang() === 'en';
-  if (h > 0) return en ? `${h}h ${m}m` : `${h} ชม. ${m} นาที`;
+  if (h > 0) return en ? `${h}h ${m}m ${s}s` : `${h} ชม. ${m} นาที ${s} วิ`;
   if (m > 0) return s > 0 ? (en ? `${m}m ${s}s` : `${m} นาที ${s} วิ`) : (en ? `${m}m` : `${m} นาที`);
   return en ? `${s}s` : `${s} วิ`;
 }
@@ -2725,6 +2884,23 @@ function queueIconButton(icon, title, extra = '') {
   b.innerHTML = `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">${QUEUE_ICONS[icon]}</svg>`;
   return b;
 }
+// Tick only the timestamps. Rebuilding the whole queue here would steal
+// focus from the action buttons and redraw the progress bar every second.
+function tickQueueClock() {
+  clearTimeout(queueTick);
+  if (!queueClock || queueOffline) return;
+  const now = performance.now() / 1000;
+  const waiting = lastQueueData.jobs.reduce((sum, job) => job.status === 'queued' ? sum + (job.estimatedTotalSec || 0) : sum, 0);
+  const { elapsed, remaining, total } = queueTimes(queueClock, now, waiting);
+  const eta = remaining ? t('queue.eta', { t: formatDur(remaining) }) : t('queue.etaCalc');
+  const right = $('queue-active').querySelector('.queue-meta-right');
+  if (right) right.textContent = `${t('queue.elapsed', { t: formatDur(elapsed) })} · ${eta}`;
+  const active = lastQueueData.jobs.find(job => job.id === queueClock.id);
+  $('btn-queue').title = [active?.label, eta].filter(Boolean).join(' · ');
+  $('queue-total-eta').hidden = !total;
+  if (total) $('queue-total-eta').textContent = t('queue.totalEta', { t: formatDur(total) });
+  queueTick = setTimeout(tickQueueClock, Math.max(10, (queueClock.start + elapsed + 1 - now) * 1000));
+}
 function renderBuildQueue() {
   const q = lastQueueData || { hasActive: false, counts: {}, totalEtaSec: 0, jobs: [] };
   const jobs = q.jobs || [];
@@ -2732,21 +2908,30 @@ function renderBuildQueue() {
   const queuedJobs = jobs.filter(j => j.status === 'queued');
   const finishedJobs = jobs.filter(j => j.status === 'done' || j.status === 'error' || j.status === 'cancelled').slice().reverse();
   const doneCount = q.counts?.done || 0;
+  const warning = queueOffline ? t('queue.offline') : runningJob?.stale ? t('queue.stale') : '';
+  const hint = $('queue-hint');
+  const hintText = warning || t('queue.safeHint');
+  if (hint.textContent !== hintText) hint.textContent = hintText;
+  hint.classList.toggle('awaiting', !!warning);
 
   // Topbar pill
   const pill = $('btn-queue');
   const showPill = jobs.length > 0 || queuePanelOpen;
   pill.hidden = !showPill;
-  pill.classList.toggle('running', !!(runningJob || queuedJobs.length));
+  pill.classList.toggle('running', !warning && !!(runningJob || queuedJobs.length));
+  pill.classList.toggle('awaiting', !!warning);
   pill.classList.toggle('has-done', !runningJob && !queuedJobs.length && doneCount > 0);
   pill.style.setProperty('--queue-pct', `${Math.max(0, Math.min(100, runningJob?.pct ?? 0))}%`);   // progress line inside the minimized pill
   pill.title = '';
-  if (runningJob) {
+  if (warning) {
+    $('queue-pill-text').textContent = t('queue.unavailable');
+    $('queue-pill-eta').textContent = '';
+    $('queue-pill-badge').hidden = true;
+    pill.title = warning;
+  } else if (runningJob) {
     $('queue-pill-text').textContent = t('queue.pill.running', { pct: runningJob.pct ?? 0 });
-    const etaStr = formatDur(runningJob.etaSec ?? runningJob.estimatedTotalSec);
     // time left goes in the tooltip: in the bar it pushed the top bar into two rows while minimized (user 2026-11-23)
     $('queue-pill-eta').textContent = '';
-    pill.title = [runningJob.label, etaStr ? `~${etaStr}` : ''].filter(Boolean).join(' · ');
     const more = queuedJobs.length;
     $('queue-pill-badge').hidden = !more;
     if (more) $('queue-pill-badge').textContent = t('queue.pill.more', { n: more });
@@ -2767,7 +2952,7 @@ function renderBuildQueue() {
 
   // Header total ETA pill
   const totalEtaEl = $('queue-total-eta');
-  if (q.hasActive && q.totalEtaSec > 0) {
+  if (!warning && !runningJob && q.hasActive && q.totalEtaSec > 0) {
     totalEtaEl.textContent = t('queue.totalEta', { t: formatDur(q.totalEtaSec) });
     totalEtaEl.hidden = false;
   } else {
@@ -2820,21 +3005,20 @@ function renderBuildQueue() {
     mLeft.textContent = getLang() === 'en' ? t(`queue.step${Math.min(3, stepIdx)}`) : (runningJob.stepTitle || t(`queue.step${Math.min(3, stepIdx)}`));
     const mRight = document.createElement('span');
     mRight.className = 'queue-meta-right';
-    const elStr = formatDur(runningJob.elapsedSec || 0);
-    const etaStr = runningJob.etaSec != null ? t('queue.eta', { t: formatDur(runningJob.etaSec) }) : t('queue.etaCalc');
-    mRight.textContent = `${t('queue.elapsed', { t: elStr })} · ${etaStr}`;
+    if (warning) mRight.textContent = t('queue.lastUpdate');
     meta.append(mLeft, mRight);
 
     const foot = document.createElement('div');
     foot.className = 'queue-card-foot';
     const sub = document.createElement('span');
     sub.className = 'queue-subdetail';
-    sub.textContent = formatSubDetail(runningJob.subDetail);
+    sub.textContent = warning ? t('queue.unavailable') : formatSubDetail(runningJob.subDetail);
     sub.title = sub.textContent;
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'mini-pill danger-text';
     cancelBtn.textContent = t('queue.cancel');
+    cancelBtn.disabled = queueOffline;
     cancelBtn.onclick = () => Bridge.cancelBuildJob(runningJob.id).then(applyQueueSnapshot).catch(e => fail(e));
     foot.append(sub, cancelBtn);
 
@@ -2912,7 +3096,7 @@ function renderBuildQueue() {
       sub.append(makeTag(t('queue.cancelled')));
     } else {
       sub.append(makeTag(t('queue.failed'), 'queue-tag err'));
-      if (job.error) sub.append(document.createTextNode(String(job.error).slice(0, 60)));
+      if (job.error) sub.append(document.createTextNode(String(serverText(job.error)).slice(0, 60)));
     }
     main.append(ttl, sub);
 
@@ -2939,10 +3123,19 @@ function renderBuildQueue() {
   }
 
   $('queue-empty').hidden = jobs.length > 0;
+  tickQueueClock();
 }
 
 function applyQueueSnapshot(snapshot, { initial = false } = {}) {
+  // An action response (e.g. Cancel) supersedes any older in-flight poll.
+  queueRequest++;
+  queueFetching = false;
+  queueOffline = false;
+  queueOfflineCount = 0;
+  const missing = lastQueueData.jobs.some(j => ['running', 'queued'].includes(j.status) && !snapshot?.jobs?.some(next => next.id === j.id));
+  if (missing) status(t('queue.missing'), 'error');
   lastQueueData = snapshot || { hasActive: false, counts: {}, totalEtaSec: 0, jobs: [] };
+  queueClock = syncQueueClock(queueClock, lastQueueData.jobs.find(j => j.status === 'running'), performance.now() / 1000);
   for (const job of lastQueueData.jobs || []) {
     if (job.status === 'done' && job.fixture && !seenDoneJobs.has(job.id)) {
       seenDoneJobs.add(job.id);
@@ -2960,19 +3153,50 @@ function applyQueueSnapshot(snapshot, { initial = false } = {}) {
     }
   }
   renderBuildQueue();
-  if (lastQueueData.hasActive) {
-    if (!queuePollTimer) queuePollTimer = setInterval(() => pollBuildQueue().catch(() => {}), 1500);
-  } else if (queuePollTimer) {
-    clearInterval(queuePollTimer);
+  updateQueuePolling();
+}
+
+function updateQueuePolling() {
+  if (queuePollTimer) {
+    clearTimeout(queuePollTimer);
     queuePollTimer = 0;
   }
+  if (!lastQueueData.hasActive && !queueOffline) return;
+  const delay = queueOffline ? 1500 * (2 ** Math.min(2, Math.max(0, queueOfflineCount - 1))) : 1500;
+  queuePollTimer = setTimeout(() => {
+    queuePollTimer = 0;
+    if (!queueFetching) pollBuildQueue();
+  }, delay);
 }
 
 async function pollBuildQueue(opts = {}) {
+  if (queuePollTimer) { clearTimeout(queuePollTimer); queuePollTimer = 0; }
+  const request = ++queueRequest;
+  queueFetching = true;
+  let snapshot;
   try {
-    applyQueueSnapshot(await Bridge.getBuildQueue(), opts);
-  } catch {}
+    snapshot = await Bridge.getBuildQueue();
+  } catch {
+    if (request !== queueRequest) return;
+    queueFetching = false;
+    queueOfflineCount++;
+    if (!queueOffline) {
+      queueOffline = true;
+      queueClock = null;
+      renderBuildQueue();
+    }
+    updateQueuePolling();
+    return;
+  }
+  if (request === queueRequest) applyQueueSnapshot(snapshot, opts);
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && (lastQueueData.hasActive || queueOffline) && !queueFetching) {
+    queueOfflineCount = 0;
+    pollBuildQueue();
+  }
+});
 
 function buildPayloadFromAnalysis(an, { name, label, autoFix = true, range = null } = {}) {
   const sw = autoFix ? (an.optimizationPlan?.recommendedSwaps || {}) : {};
@@ -3558,6 +3782,7 @@ $('btn-record-layers').onclick = () => runExport(async () => {
 
 // ---------- language, menus, keys ----------
 function refreshLanguage() {
+  syncFocusButtons();
   $('btn-lang').textContent = getLang() === 'th' ? 'TH' : 'EN';
   document.querySelectorAll('#welcome-lang [data-lang]').forEach(b => b.classList.toggle('active', b.dataset.lang === getLang()));
   buildEffectList(); renderMyPresets(); renderDevices(); updatePlayUi(); setRecordingUi(exporter.recording); applyLighting();
@@ -3623,12 +3848,26 @@ addEventListener('keydown', e => {
 addEventListener('beforeunload', e => { if (exporter.recording) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- welcome ----------
-$('welcome-live').onclick = () => { $('welcome').hidden = true; setView('live'); };
-$('welcome-file').onclick = () => { $('welcome').hidden = true; setView('file'); };
+// first-run guide (user 2026-11-26: a new user needs to be told the steps): once after the first mode choice, then from ?
+function firstRunGuide() {
+  if (settings.guideSeen) return;
+  settings.guideSeen = true; persist();
+  $('guide-dialog').showModal();
+}
+$('btn-help').onclick = () => $('guide-dialog').showModal();
+$('welcome-live').onclick = () => { $('welcome').hidden = true; setView('live'); firstRunGuide(); };
+// about / credits: "made by Zentyr", and the piano sound's CC BY 3.0 licence asks for its credit inside the app
+for (const id of ['btn-about', 'welcome-about']) $(id).onclick = () => $('about-dialog').showModal();
+$('welcome-file').onclick = () => { $('welcome').hidden = true; setView('file'); firstRunGuide(); };
 
 // ---------- frame loop ----------
 let lastNow = performance.now();
+// the speakers play the audio clock this much later (~0.05 s wired, 0.15-0.25 s Bluetooth): the picture waits for them.
+// Not while recording in real time, which takes the sound straight from the audio clock.
+const audioLag = () => exporter.recording ? 0 : Math.min(0.5, (audioCtx?.outputLatency || 0) + (audioCtx?.baseLatency || 0));
 function frame(now) {
+  // low-power mode draws 30 frames a second (the 4 ms slack keeps a 60 Hz screen at every second frame)
+  if (settings.performance.lowPower && !state.exporting && now - lastNow < 1000 / 30 - 4) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.1, Math.max(0.001, (now - lastNow) / 1000));
   lastNow = now;
   if (state.exporting) {
@@ -3636,7 +3875,7 @@ function frame(now) {
   } else if (state.playing && state.motion && state.audioWaiting) {
     engine.tick(dt);   // the song clock waits while the piano sound loads, so hands and sound start together
   } else if (state.playing && state.motion) {
-    state.time = transport?.running && audioFor === state.motion ? transport.time : state.time + dt * +$('speed-select').value;
+    state.time = transport?.running && audioFor === state.motion ? Math.max(state.time, transport.time - audioLag()) : state.time + dt * +$('speed-select').value;
     if (state.time >= state.tMax) { state.time = state.tMax; pause(); }
     applyVideoCamera(dt);
     updateTime(engine.seek(state.time, dt));
@@ -3656,9 +3895,13 @@ const ready = (async () => {
   renderSongList();
   const params = new URLSearchParams(location.search);
   const want = params.get('fixture');
-  const first = (want && allFixtures.some(f => f.name === want) && want)
-    || CURATED_ORDER.find(n => allFixtures.some(f => f.name === n))
-    || allFixtures[0]?.name;
+  const first = (want && allFixtures.some(f => f.name === want) && want) || defaultSong();
+  // A shared song link can open the same hand as the study, without saving a new default.
+  const style = params.get('hand');
+  if (style && Array.from($('hand-style').options).some(option => option.value === style)) {
+    settings.layers.handStyle = style;
+    settings.layers.hands = true;
+  }
   applyAll();
   refreshLanguage();
   loadExportTarget().catch(() => {});
@@ -3669,11 +3912,6 @@ const ready = (async () => {
     if (finish && Array.from($('key-finish').options).some(option => option.value === finish)) {
       settings.layers.keyFinish = finish;
       settings.layers.keys = true;
-    }
-    const style = params.get('hand');
-    if (style && Array.from($('hand-style').options).some(option => option.value === style)) {
-      settings.layers.handStyle = style;
-      settings.layers.hands = true;
     }
     await applyLayers();
     const res = await fetch('out/chord-shapes.motion.json');

@@ -1,0 +1,1692 @@
+{
+  "date": "2026-12-12",
+  "comparison": "Same solved v8 take per excerpt. All expression presets start from off. Metrics sampled from solver poses at 60 Hz before viewer interpolation. No full-song test.",
+  "method": {
+    "counts": "Contacts. Notes, sustain, assignments, key tracks, sound ends and press-to-hold support poses checked by tasks/compare-hand-expression.py.",
+    "style": "p10 / median / p90 from tasks/measure-style-ruler.py. Lift includes key dip. Pre-strike lead uses a 10 mm horizontal window.",
+    "audit": {
+      "shake": "Degrees RMS relative to a Gaussian trend, grouped by free, approach, press through release. Proxy that also includes fast intentional motion.",
+      "gap": "Maximum distance to key region on first sampled hold frame in mm",
+      "slip": "Maximum horizontal drift of anchor across hold in mm"
+    },
+    "sec": "Wall time of apply_expression alone. Excludes generating hands, baking and audit."
+  },
+  "results": {
+    "titanic": {
+      "start": 145,
+      "end": 155.5,
+      "presets": {
+        "off": {
+          "sec": 0.0,
+          "counts": 73,
+          "style": {
+            "strikes": 73,
+            "tip_steepness_deg_fingers2to5": [
+              33.09,
+              41.29,
+              58.94
+            ],
+            "tip_steepness_deg_thumb": [
+              12.88,
+              15.9,
+              29.65
+            ],
+            "descent_s": [
+              0.02,
+              0.1,
+              0.21
+            ],
+            "lift_before_strike_mm": [
+              5.2,
+              12.19,
+              23.05
+            ],
+            "peak_descent_mm_per_frame": [
+              2.62,
+              3.51,
+              7.89
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.13,
+              0.68
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              15.77,
+              22.65,
+              30.22
+            ],
+            "hold_s": [
+              0.03,
+              0.11,
+              0.69
+            ],
+            "wrist_step_p99_mm_per_frame": 17.37,
+            "wrist_step_max_mm_per_frame": 37.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              10.789999961853027,
+              11.619999885559082,
+              18.040000915527344,
+              12.119999885559082,
+              10.489999771118164
+            ]
+          },
+          "info": {
+            "style": "off"
+          },
+          "audit": {
+            "shake": [
+              0.3777,
+              1.069,
+              1.1318
+            ],
+            "gap": 0.938947979571423,
+            "slip": 6.710808497269631
+          }
+        },
+        "natural": {
+          "sec": 0.7559,
+          "counts": 73,
+          "style": {
+            "strikes": 73,
+            "tip_steepness_deg_fingers2to5": [
+              33.09,
+              41.29,
+              58.94
+            ],
+            "tip_steepness_deg_thumb": [
+              12.88,
+              15.9,
+              29.65
+            ],
+            "descent_s": [
+              0.02,
+              0.08,
+              0.15
+            ],
+            "lift_before_strike_mm": [
+              5.2,
+              11.22,
+              22.61
+            ],
+            "peak_descent_mm_per_frame": [
+              2.56,
+              3.51,
+              7.89
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.69
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              15.77,
+              22.65,
+              30.22
+            ],
+            "hold_s": [
+              0.03,
+              0.11,
+              0.69
+            ],
+            "wrist_step_p99_mm_per_frame": 17.37,
+            "wrist_step_max_mm_per_frame": 37.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              10.789999961853027,
+              11.649999618530273,
+              18.040000915527344,
+              11.880000114440918,
+              10.3100004196167
+            ]
+          },
+          "info": {
+            "style": "natural",
+            "guardFrames": 298
+          },
+          "audit": {
+            "shake": [
+              0.35,
+              1.0254,
+              1.1204
+            ],
+            "gap": 0.938947979571423,
+            "slip": 6.710808497269631
+          }
+        },
+        "soft": {
+          "sec": 0.3955,
+          "counts": 73,
+          "style": {
+            "strikes": 73,
+            "tip_steepness_deg_fingers2to5": [
+              33.09,
+              41.29,
+              58.94
+            ],
+            "tip_steepness_deg_thumb": [
+              12.88,
+              15.9,
+              29.65
+            ],
+            "descent_s": [
+              0.02,
+              0.08,
+              0.13
+            ],
+            "lift_before_strike_mm": [
+              5.2,
+              11.0,
+              21.97
+            ],
+            "peak_descent_mm_per_frame": [
+              2.52,
+              3.51,
+              7.89
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.69
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              15.77,
+              22.65,
+              30.22
+            ],
+            "hold_s": [
+              0.03,
+              0.11,
+              0.69
+            ],
+            "wrist_step_p99_mm_per_frame": 17.37,
+            "wrist_step_max_mm_per_frame": 37.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              10.789999961853027,
+              11.649999618530273,
+              18.040000915527344,
+              11.869999885559082,
+              10.15999984741211
+            ]
+          },
+          "info": {
+            "style": "soft",
+            "guardFrames": 320
+          },
+          "audit": {
+            "shake": [
+              0.355,
+              1.0341,
+              1.1208
+            ],
+            "gap": 0.938947979571423,
+            "slip": 6.710808497269631
+          }
+        },
+        "expressive": {
+          "sec": 0.4141,
+          "counts": 73,
+          "style": {
+            "strikes": 73,
+            "tip_steepness_deg_fingers2to5": [
+              33.09,
+              41.29,
+              58.94
+            ],
+            "tip_steepness_deg_thumb": [
+              12.88,
+              15.9,
+              29.65
+            ],
+            "descent_s": [
+              0.02,
+              0.1,
+              0.15
+            ],
+            "lift_before_strike_mm": [
+              5.2,
+              11.33,
+              23.08
+            ],
+            "peak_descent_mm_per_frame": [
+              2.61,
+              3.51,
+              7.89
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.69
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              15.77,
+              22.65,
+              30.22
+            ],
+            "hold_s": [
+              0.03,
+              0.11,
+              0.69
+            ],
+            "wrist_step_p99_mm_per_frame": 17.37,
+            "wrist_step_max_mm_per_frame": 37.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              10.789999961853027,
+              11.649999618530273,
+              18.040000915527344,
+              11.859999656677246,
+              10.180000305175781
+            ]
+          },
+          "info": {
+            "style": "expressive",
+            "guardFrames": 303
+          },
+          "audit": {
+            "shake": [
+              0.351,
+              1.0242,
+              1.1206
+            ],
+            "gap": 0.938947979571423,
+            "slip": 6.710808497269631
+          }
+        },
+        "virtuoso": {
+          "sec": 0.506,
+          "counts": 73,
+          "style": {
+            "strikes": 73,
+            "tip_steepness_deg_fingers2to5": [
+              33.09,
+              41.29,
+              58.94
+            ],
+            "tip_steepness_deg_thumb": [
+              12.88,
+              15.9,
+              29.65
+            ],
+            "descent_s": [
+              0.02,
+              0.08,
+              0.13
+            ],
+            "lift_before_strike_mm": [
+              5.2,
+              11.06,
+              22.19
+            ],
+            "peak_descent_mm_per_frame": [
+              2.52,
+              3.51,
+              7.89
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.68
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              15.77,
+              22.65,
+              30.22
+            ],
+            "hold_s": [
+              0.03,
+              0.11,
+              0.69
+            ],
+            "wrist_step_p99_mm_per_frame": 17.37,
+            "wrist_step_max_mm_per_frame": 37.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              10.789999961853027,
+              11.65999984741211,
+              18.040000915527344,
+              11.899999618530273,
+              10.460000038146973
+            ]
+          },
+          "info": {
+            "style": "virtuoso",
+            "guardFrames": 287
+          },
+          "audit": {
+            "shake": [
+              0.3525,
+              1.0311,
+              1.1211
+            ],
+            "gap": 0.938947979571423,
+            "slip": 6.710808497269631
+          }
+        },
+        "dramatic": {
+          "sec": 0.4544,
+          "counts": 73,
+          "style": {
+            "strikes": 73,
+            "tip_steepness_deg_fingers2to5": [
+              33.09,
+              41.29,
+              58.94
+            ],
+            "tip_steepness_deg_thumb": [
+              12.88,
+              15.9,
+              29.65
+            ],
+            "descent_s": [
+              0.02,
+              0.1,
+              0.17
+            ],
+            "lift_before_strike_mm": [
+              5.2,
+              11.42,
+              23.82
+            ],
+            "peak_descent_mm_per_frame": [
+              2.61,
+              3.51,
+              7.89
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.69
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              15.77,
+              22.65,
+              30.22
+            ],
+            "hold_s": [
+              0.03,
+              0.11,
+              0.69
+            ],
+            "wrist_step_p99_mm_per_frame": 17.37,
+            "wrist_step_max_mm_per_frame": 37.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              10.789999961853027,
+              11.640000343322754,
+              18.040000915527344,
+              11.850000381469727,
+              10.15999984741211
+            ]
+          },
+          "info": {
+            "style": "dramatic",
+            "guardFrames": 304
+          },
+          "audit": {
+            "shake": [
+              0.3494,
+              1.0197,
+              1.1205
+            ],
+            "gap": 0.938947979571423,
+            "slip": 6.710808497269631
+          }
+        }
+      }
+    },
+    "bigass": {
+      "start": 196,
+      "end": 202.0,
+      "presets": {
+        "off": {
+          "sec": 0.0,
+          "counts": 53,
+          "style": {
+            "strikes": 53,
+            "tip_steepness_deg_fingers2to5": [
+              33.65,
+              52.24,
+              65.45
+            ],
+            "tip_steepness_deg_thumb": [
+              12.67,
+              16.01,
+              23.69
+            ],
+            "descent_s": [
+              0.05,
+              0.1,
+              0.24
+            ],
+            "lift_before_strike_mm": [
+              7.53,
+              11.23,
+              26.95
+            ],
+            "peak_descent_mm_per_frame": [
+              2.48,
+              3.7,
+              6.1
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.15,
+              0.85
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              16.5,
+              25.49,
+              29.29
+            ],
+            "hold_s": [
+              0.1,
+              0.23,
+              0.48
+            ],
+            "wrist_step_p99_mm_per_frame": 9.63,
+            "wrist_step_max_mm_per_frame": 15.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              7.820000171661377,
+              9.779999732971191,
+              9.229999542236328,
+              9.170000076293945,
+              12.279999732971191
+            ]
+          },
+          "info": {
+            "style": "off"
+          },
+          "audit": {
+            "shake": [
+              0.2758,
+              1.0138,
+              1.0048
+            ],
+            "gap": 0.5126607862916567,
+            "slip": 0.7953774365071519
+          }
+        },
+        "natural": {
+          "sec": 0.2961,
+          "counts": 53,
+          "style": {
+            "strikes": 53,
+            "tip_steepness_deg_fingers2to5": [
+              33.65,
+              52.24,
+              65.45
+            ],
+            "tip_steepness_deg_thumb": [
+              12.67,
+              16.01,
+              23.69
+            ],
+            "descent_s": [
+              0.05,
+              0.08,
+              0.17
+            ],
+            "lift_before_strike_mm": [
+              7.4,
+              11.01,
+              21.94
+            ],
+            "peak_descent_mm_per_frame": [
+              2.35,
+              3.7,
+              6.1
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.9
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              16.5,
+              25.49,
+              29.29
+            ],
+            "hold_s": [
+              0.1,
+              0.23,
+              0.48
+            ],
+            "wrist_step_p99_mm_per_frame": 9.63,
+            "wrist_step_max_mm_per_frame": 15.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              7.940000057220459,
+              9.819999694824219,
+              9.199999809265137,
+              9.229999542236328,
+              12.050000190734863
+            ]
+          },
+          "info": {
+            "style": "natural",
+            "guardFrames": 198
+          },
+          "audit": {
+            "shake": [
+              0.275,
+              1.0012,
+              0.9886
+            ],
+            "gap": 0.5126607862916567,
+            "slip": 0.7953774365071519
+          }
+        },
+        "soft": {
+          "sec": 0.2954,
+          "counts": 53,
+          "style": {
+            "strikes": 53,
+            "tip_steepness_deg_fingers2to5": [
+              33.65,
+              52.24,
+              65.45
+            ],
+            "tip_steepness_deg_thumb": [
+              12.67,
+              16.01,
+              23.69
+            ],
+            "descent_s": [
+              0.05,
+              0.08,
+              0.16
+            ],
+            "lift_before_strike_mm": [
+              7.34,
+              10.56,
+              21.09
+            ],
+            "peak_descent_mm_per_frame": [
+              2.35,
+              3.7,
+              6.1
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.9
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              16.5,
+              25.49,
+              29.29
+            ],
+            "hold_s": [
+              0.1,
+              0.23,
+              0.48
+            ],
+            "wrist_step_p99_mm_per_frame": 9.63,
+            "wrist_step_max_mm_per_frame": 15.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              7.940000057220459,
+              9.649999618530273,
+              9.199999809265137,
+              9.229999542236328,
+              12.029999732971191
+            ]
+          },
+          "info": {
+            "style": "soft",
+            "guardFrames": 211
+          },
+          "audit": {
+            "shake": [
+              0.2815,
+              1.0058,
+              0.9871
+            ],
+            "gap": 0.5126607862916567,
+            "slip": 0.7953774365071519
+          }
+        },
+        "expressive": {
+          "sec": 0.288,
+          "counts": 53,
+          "style": {
+            "strikes": 53,
+            "tip_steepness_deg_fingers2to5": [
+              33.65,
+              52.24,
+              65.45
+            ],
+            "tip_steepness_deg_thumb": [
+              12.67,
+              16.01,
+              23.69
+            ],
+            "descent_s": [
+              0.05,
+              0.08,
+              0.17
+            ],
+            "lift_before_strike_mm": [
+              7.53,
+              11.12,
+              21.68
+            ],
+            "peak_descent_mm_per_frame": [
+              2.35,
+              3.7,
+              6.1
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.9
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              16.5,
+              25.49,
+              29.29
+            ],
+            "hold_s": [
+              0.1,
+              0.23,
+              0.48
+            ],
+            "wrist_step_p99_mm_per_frame": 9.63,
+            "wrist_step_max_mm_per_frame": 15.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              7.940000057220459,
+              9.890000343322754,
+              9.199999809265137,
+              9.229999542236328,
+              12.0600004196167
+            ]
+          },
+          "info": {
+            "style": "expressive",
+            "guardFrames": 203
+          },
+          "audit": {
+            "shake": [
+              0.2769,
+              1.0012,
+              0.9885
+            ],
+            "gap": 0.5126607862916567,
+            "slip": 0.7953774365071519
+          }
+        },
+        "virtuoso": {
+          "sec": 0.2924,
+          "counts": 53,
+          "style": {
+            "strikes": 53,
+            "tip_steepness_deg_fingers2to5": [
+              33.65,
+              52.24,
+              65.45
+            ],
+            "tip_steepness_deg_thumb": [
+              12.67,
+              16.01,
+              23.69
+            ],
+            "descent_s": [
+              0.05,
+              0.08,
+              0.16
+            ],
+            "lift_before_strike_mm": [
+              7.34,
+              10.71,
+              23.04
+            ],
+            "peak_descent_mm_per_frame": [
+              2.35,
+              3.7,
+              6.1
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.9
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              16.5,
+              25.49,
+              29.29
+            ],
+            "hold_s": [
+              0.1,
+              0.23,
+              0.48
+            ],
+            "wrist_step_p99_mm_per_frame": 9.63,
+            "wrist_step_max_mm_per_frame": 15.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              7.940000057220459,
+              9.829999923706055,
+              9.199999809265137,
+              9.199999809265137,
+              11.979999542236328
+            ]
+          },
+          "info": {
+            "style": "virtuoso",
+            "guardFrames": 184
+          },
+          "audit": {
+            "shake": [
+              0.2721,
+              1.0013,
+              0.989
+            ],
+            "gap": 0.5126607862916567,
+            "slip": 0.7953774365071519
+          }
+        },
+        "dramatic": {
+          "sec": 0.3,
+          "counts": 53,
+          "style": {
+            "strikes": 53,
+            "tip_steepness_deg_fingers2to5": [
+              33.65,
+              52.24,
+              65.45
+            ],
+            "tip_steepness_deg_thumb": [
+              12.67,
+              16.01,
+              23.69
+            ],
+            "descent_s": [
+              0.05,
+              0.1,
+              0.22
+            ],
+            "lift_before_strike_mm": [
+              7.53,
+              11.55,
+              22.14
+            ],
+            "peak_descent_mm_per_frame": [
+              2.35,
+              3.7,
+              6.1
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.18,
+              0.9
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              16.5,
+              25.49,
+              29.29
+            ],
+            "hold_s": [
+              0.1,
+              0.23,
+              0.48
+            ],
+            "wrist_step_p99_mm_per_frame": 9.63,
+            "wrist_step_max_mm_per_frame": 15.3,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              7.940000057220459,
+              9.949999809265137,
+              9.199999809265137,
+              9.229999542236328,
+              12.079999923706055
+            ]
+          },
+          "info": {
+            "style": "dramatic",
+            "guardFrames": 205
+          },
+          "audit": {
+            "shake": [
+              0.2774,
+              0.9993,
+              0.9888
+            ],
+            "gap": 0.5126607862916567,
+            "slip": 0.7953774365071519
+          }
+        }
+      }
+    },
+    "fujii": {
+      "start": 135,
+      "end": 141.0,
+      "presets": {
+        "off": {
+          "sec": 0.0,
+          "counts": 48,
+          "style": {
+            "strikes": 48,
+            "tip_steepness_deg_fingers2to5": [
+              37.12,
+              56.43,
+              63.2
+            ],
+            "tip_steepness_deg_thumb": [
+              16.43,
+              23.25,
+              25.44
+            ],
+            "descent_s": [
+              0.05,
+              0.1,
+              0.21
+            ],
+            "lift_before_strike_mm": [
+              7.83,
+              15.47,
+              26.58
+            ],
+            "peak_descent_mm_per_frame": [
+              2.33,
+              4.58,
+              8.93
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.16,
+              0.76
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              24.13,
+              30.88,
+              36.11
+            ],
+            "hold_s": [
+              0.08,
+              0.24,
+              0.87
+            ],
+            "wrist_step_p99_mm_per_frame": 19.26,
+            "wrist_step_max_mm_per_frame": 20.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              14.1899995803833,
+              14.720000267028809,
+              17.420000076293945,
+              14.90999984741211,
+              12.640000343322754
+            ]
+          },
+          "info": {
+            "style": "off"
+          },
+          "audit": {
+            "shake": [
+              0.4555,
+              1.2121,
+              1.0632
+            ],
+            "gap": 6.19832752427455,
+            "slip": 1.7323190622809657
+          }
+        },
+        "natural": {
+          "sec": 0.4256,
+          "counts": 48,
+          "style": {
+            "strikes": 48,
+            "tip_steepness_deg_fingers2to5": [
+              37.12,
+              56.43,
+              63.2
+            ],
+            "tip_steepness_deg_thumb": [
+              16.43,
+              23.25,
+              25.44
+            ],
+            "descent_s": [
+              0.05,
+              0.1,
+              0.2
+            ],
+            "lift_before_strike_mm": [
+              7.83,
+              15.36,
+              24.67
+            ],
+            "peak_descent_mm_per_frame": [
+              2.34,
+              4.45,
+              8.93
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.18,
+              0.76
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              24.13,
+              30.88,
+              36.11
+            ],
+            "hold_s": [
+              0.08,
+              0.24,
+              0.87
+            ],
+            "wrist_step_p99_mm_per_frame": 19.26,
+            "wrist_step_max_mm_per_frame": 20.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              15.520000457763672,
+              14.720000267028809,
+              17.40999984741211,
+              14.949999809265137,
+              12.470000267028809
+            ]
+          },
+          "info": {
+            "style": "natural",
+            "guardFrames": 238
+          },
+          "audit": {
+            "shake": [
+              0.4597,
+              1.2054,
+              1.0571
+            ],
+            "gap": 6.19832752427455,
+            "slip": 1.7323190622809657
+          }
+        },
+        "soft": {
+          "sec": 0.3857,
+          "counts": 48,
+          "style": {
+            "strikes": 48,
+            "tip_steepness_deg_fingers2to5": [
+              37.12,
+              56.43,
+              63.2
+            ],
+            "tip_steepness_deg_thumb": [
+              16.43,
+              23.25,
+              25.44
+            ],
+            "descent_s": [
+              0.05,
+              0.1,
+              0.2
+            ],
+            "lift_before_strike_mm": [
+              7.82,
+              14.81,
+              24.67
+            ],
+            "peak_descent_mm_per_frame": [
+              2.34,
+              4.45,
+              8.93
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.18,
+              0.76
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              24.13,
+              30.88,
+              36.11
+            ],
+            "hold_s": [
+              0.08,
+              0.24,
+              0.87
+            ],
+            "wrist_step_p99_mm_per_frame": 19.26,
+            "wrist_step_max_mm_per_frame": 20.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              15.520000457763672,
+              14.720000267028809,
+              17.399999618530273,
+              14.949999809265137,
+              12.430000305175781
+            ]
+          },
+          "info": {
+            "style": "soft",
+            "guardFrames": 253
+          },
+          "audit": {
+            "shake": [
+              0.4664,
+              1.2084,
+              1.0568
+            ],
+            "gap": 6.19832752427455,
+            "slip": 1.7323190622809657
+          }
+        },
+        "expressive": {
+          "sec": 0.3285,
+          "counts": 48,
+          "style": {
+            "strikes": 48,
+            "tip_steepness_deg_fingers2to5": [
+              37.12,
+              56.43,
+              63.2
+            ],
+            "tip_steepness_deg_thumb": [
+              16.43,
+              23.25,
+              25.44
+            ],
+            "descent_s": [
+              0.05,
+              0.1,
+              0.2
+            ],
+            "lift_before_strike_mm": [
+              7.83,
+              15.4,
+              24.66
+            ],
+            "peak_descent_mm_per_frame": [
+              2.34,
+              4.45,
+              8.93
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.18,
+              0.76
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              24.13,
+              30.88,
+              36.11
+            ],
+            "hold_s": [
+              0.08,
+              0.24,
+              0.87
+            ],
+            "wrist_step_p99_mm_per_frame": 19.26,
+            "wrist_step_max_mm_per_frame": 20.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              15.520000457763672,
+              14.720000267028809,
+              17.399999618530273,
+              14.949999809265137,
+              12.449999809265137
+            ]
+          },
+          "info": {
+            "style": "expressive",
+            "guardFrames": 251
+          },
+          "audit": {
+            "shake": [
+              0.4645,
+              1.2049,
+              1.057
+            ],
+            "gap": 6.19832752427455,
+            "slip": 1.7323190622809657
+          }
+        },
+        "virtuoso": {
+          "sec": 0.3414,
+          "counts": 48,
+          "style": {
+            "strikes": 48,
+            "tip_steepness_deg_fingers2to5": [
+              37.12,
+              56.43,
+              63.2
+            ],
+            "tip_steepness_deg_thumb": [
+              16.43,
+              23.25,
+              25.44
+            ],
+            "descent_s": [
+              0.05,
+              0.1,
+              0.2
+            ],
+            "lift_before_strike_mm": [
+              7.83,
+              15.03,
+              25.12
+            ],
+            "peak_descent_mm_per_frame": [
+              2.34,
+              4.45,
+              8.93
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.17,
+              0.76
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              24.13,
+              30.88,
+              36.11
+            ],
+            "hold_s": [
+              0.08,
+              0.24,
+              0.87
+            ],
+            "wrist_step_p99_mm_per_frame": 19.26,
+            "wrist_step_max_mm_per_frame": 20.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              15.520000457763672,
+              14.720000267028809,
+              17.40999984741211,
+              14.9399995803833,
+              12.539999961853027
+            ]
+          },
+          "info": {
+            "style": "virtuoso",
+            "guardFrames": 230
+          },
+          "audit": {
+            "shake": [
+              0.4536,
+              1.2066,
+              1.0577
+            ],
+            "gap": 6.19832752427455,
+            "slip": 1.7323190622809657
+          }
+        },
+        "dramatic": {
+          "sec": 0.381,
+          "counts": 48,
+          "style": {
+            "strikes": 48,
+            "tip_steepness_deg_fingers2to5": [
+              37.12,
+              56.43,
+              63.2
+            ],
+            "tip_steepness_deg_thumb": [
+              16.43,
+              23.25,
+              25.44
+            ],
+            "descent_s": [
+              0.05,
+              0.1,
+              0.2
+            ],
+            "lift_before_strike_mm": [
+              7.83,
+              15.47,
+              24.66
+            ],
+            "peak_descent_mm_per_frame": [
+              2.34,
+              4.45,
+              8.93
+            ],
+            "tip_over_key_before_strike_s": [
+              0.07,
+              0.18,
+              0.76
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              24.13,
+              30.88,
+              36.11
+            ],
+            "hold_s": [
+              0.08,
+              0.24,
+              0.87
+            ],
+            "wrist_step_p99_mm_per_frame": 19.26,
+            "wrist_step_max_mm_per_frame": 20.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              15.520000457763672,
+              14.720000267028809,
+              17.399999618530273,
+              14.949999809265137,
+              12.449999809265137
+            ]
+          },
+          "info": {
+            "style": "dramatic",
+            "guardFrames": 254
+          },
+          "audit": {
+            "shake": [
+              0.4653,
+              1.2029,
+              1.0569
+            ],
+            "gap": 6.19832752427455,
+            "slip": 1.7323190622809657
+          }
+        }
+      }
+    },
+    "spirit": {
+      "start": 40,
+      "end": 46.0,
+      "presets": {
+        "off": {
+          "sec": 0.0,
+          "counts": 32,
+          "style": {
+            "strikes": 32,
+            "tip_steepness_deg_fingers2to5": [
+              48.4,
+              56.77,
+              63.89
+            ],
+            "tip_steepness_deg_thumb": [
+              19.73,
+              20.46,
+              21.3
+            ],
+            "descent_s": [
+              0.07,
+              0.15,
+              0.27
+            ],
+            "lift_before_strike_mm": [
+              11.35,
+              18.31,
+              26.24
+            ],
+            "peak_descent_mm_per_frame": [
+              2.86,
+              3.55,
+              4.62
+            ],
+            "tip_over_key_before_strike_s": [
+              0.12,
+              0.23,
+              1.0
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              27.51,
+              31.62,
+              36.37
+            ],
+            "hold_s": [
+              0.15,
+              0.34,
+              0.78
+            ],
+            "wrist_step_p99_mm_per_frame": 3.32,
+            "wrist_step_max_mm_per_frame": 4.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              4.510000228881836,
+              6.820000171661377,
+              7.730000019073486,
+              6.550000190734863,
+              5.650000095367432
+            ]
+          },
+          "info": {
+            "style": "off"
+          },
+          "audit": {
+            "shake": [
+              0.2109,
+              0.7677,
+              0.7678
+            ],
+            "gap": 0.7609822818824934,
+            "slip": 0.7546655896256023
+          }
+        },
+        "natural": {
+          "sec": 0.3355,
+          "counts": 32,
+          "style": {
+            "strikes": 32,
+            "tip_steepness_deg_fingers2to5": [
+              48.4,
+              56.77,
+              63.89
+            ],
+            "tip_steepness_deg_thumb": [
+              19.73,
+              20.46,
+              21.3
+            ],
+            "descent_s": [
+              0.07,
+              0.15,
+              0.28
+            ],
+            "lift_before_strike_mm": [
+              11.57,
+              15.57,
+              23.13
+            ],
+            "peak_descent_mm_per_frame": [
+              2.86,
+              3.55,
+              4.62
+            ],
+            "tip_over_key_before_strike_s": [
+              0.12,
+              0.3,
+              1.06
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              27.51,
+              31.62,
+              36.37
+            ],
+            "hold_s": [
+              0.15,
+              0.34,
+              0.78
+            ],
+            "wrist_step_p99_mm_per_frame": 3.32,
+            "wrist_step_max_mm_per_frame": 4.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              4.489999771118164,
+              6.730000019073486,
+              7.730000019073486,
+              6.650000095367432,
+              5.760000228881836
+            ]
+          },
+          "info": {
+            "style": "natural",
+            "guardFrames": 206
+          },
+          "audit": {
+            "shake": [
+              0.2205,
+              0.7665,
+              0.7615
+            ],
+            "gap": 0.7609822818824934,
+            "slip": 0.7546655896256023
+          }
+        },
+        "soft": {
+          "sec": 0.3279,
+          "counts": 32,
+          "style": {
+            "strikes": 32,
+            "tip_steepness_deg_fingers2to5": [
+              48.4,
+              56.77,
+              63.89
+            ],
+            "tip_steepness_deg_thumb": [
+              19.73,
+              20.46,
+              21.3
+            ],
+            "descent_s": [
+              0.07,
+              0.13,
+              0.2
+            ],
+            "lift_before_strike_mm": [
+              10.58,
+              14.14,
+              22.39
+            ],
+            "peak_descent_mm_per_frame": [
+              2.86,
+              3.55,
+              4.62
+            ],
+            "tip_over_key_before_strike_s": [
+              0.12,
+              0.31,
+              1.06
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              27.51,
+              31.62,
+              36.37
+            ],
+            "hold_s": [
+              0.15,
+              0.34,
+              0.78
+            ],
+            "wrist_step_p99_mm_per_frame": 3.32,
+            "wrist_step_max_mm_per_frame": 4.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              4.480000019073486,
+              6.730000019073486,
+              7.730000019073486,
+              6.659999847412109,
+              5.769999980926514
+            ]
+          },
+          "info": {
+            "style": "soft",
+            "guardFrames": 210
+          },
+          "audit": {
+            "shake": [
+              0.2304,
+              0.7762,
+              0.7612
+            ],
+            "gap": 0.7609822818824934,
+            "slip": 0.7546655896256023
+          }
+        },
+        "expressive": {
+          "sec": 0.3244,
+          "counts": 32,
+          "style": {
+            "strikes": 32,
+            "tip_steepness_deg_fingers2to5": [
+              48.4,
+              56.77,
+              63.89
+            ],
+            "tip_steepness_deg_thumb": [
+              19.73,
+              20.46,
+              21.3
+            ],
+            "descent_s": [
+              0.07,
+              0.15,
+              0.28
+            ],
+            "lift_before_strike_mm": [
+              12.32,
+              15.64,
+              23.66
+            ],
+            "peak_descent_mm_per_frame": [
+              2.86,
+              3.55,
+              4.62
+            ],
+            "tip_over_key_before_strike_s": [
+              0.12,
+              0.31,
+              1.06
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              27.51,
+              31.62,
+              36.37
+            ],
+            "hold_s": [
+              0.15,
+              0.34,
+              0.78
+            ],
+            "wrist_step_p99_mm_per_frame": 3.32,
+            "wrist_step_max_mm_per_frame": 4.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              4.480000019073486,
+              6.730000019073486,
+              7.730000019073486,
+              6.630000114440918,
+              5.789999961853027
+            ]
+          },
+          "info": {
+            "style": "expressive",
+            "guardFrames": 225
+          },
+          "audit": {
+            "shake": [
+              0.2211,
+              0.7623,
+              0.7622
+            ],
+            "gap": 0.7609822818824934,
+            "slip": 0.7546655896256023
+          }
+        },
+        "virtuoso": {
+          "sec": 0.4259,
+          "counts": 32,
+          "style": {
+            "strikes": 32,
+            "tip_steepness_deg_fingers2to5": [
+              48.4,
+              56.77,
+              63.89
+            ],
+            "tip_steepness_deg_thumb": [
+              19.73,
+              20.46,
+              21.3
+            ],
+            "descent_s": [
+              0.07,
+              0.14,
+              0.3
+            ],
+            "lift_before_strike_mm": [
+              10.88,
+              15.08,
+              23.97
+            ],
+            "peak_descent_mm_per_frame": [
+              2.86,
+              3.55,
+              4.62
+            ],
+            "tip_over_key_before_strike_s": [
+              0.12,
+              0.28,
+              1.0
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              27.51,
+              31.62,
+              36.37
+            ],
+            "hold_s": [
+              0.15,
+              0.34,
+              0.78
+            ],
+            "wrist_step_p99_mm_per_frame": 3.32,
+            "wrist_step_max_mm_per_frame": 4.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              4.5,
+              6.730000019073486,
+              7.739999771118164,
+              6.630000114440918,
+              5.659999847412109
+            ]
+          },
+          "info": {
+            "style": "virtuoso",
+            "guardFrames": 188
+          },
+          "audit": {
+            "shake": [
+              0.2192,
+              0.7709,
+              0.7611
+            ],
+            "gap": 0.7609822818824934,
+            "slip": 0.7546655896256023
+          }
+        },
+        "dramatic": {
+          "sec": 0.3366,
+          "counts": 32,
+          "style": {
+            "strikes": 32,
+            "tip_steepness_deg_fingers2to5": [
+              48.4,
+              56.77,
+              63.89
+            ],
+            "tip_steepness_deg_thumb": [
+              19.73,
+              20.46,
+              21.3
+            ],
+            "descent_s": [
+              0.07,
+              0.16,
+              0.28
+            ],
+            "lift_before_strike_mm": [
+              12.33,
+              16.26,
+              23.98
+            ],
+            "peak_descent_mm_per_frame": [
+              2.86,
+              3.55,
+              4.62
+            ],
+            "tip_over_key_before_strike_s": [
+              0.12,
+              0.31,
+              1.06
+            ],
+            "wrist_above_tip_mm_fingers2to5": [
+              27.51,
+              31.62,
+              36.37
+            ],
+            "hold_s": [
+              0.15,
+              0.34,
+              0.78
+            ],
+            "wrist_step_p99_mm_per_frame": 3.32,
+            "wrist_step_max_mm_per_frame": 4.7,
+            "tip_rel_wrist_step_p99_mm_per_frame_by_finger": [
+              4.480000019073486,
+              6.730000019073486,
+              7.730000019073486,
+              6.630000114440918,
+              5.800000190734863
+            ]
+          },
+          "info": {
+            "style": "dramatic",
+            "guardFrames": 240
+          },
+          "audit": {
+            "shake": [
+              0.2188,
+              0.761,
+              0.763
+            ],
+            "gap": 0.7609822818824934,
+            "slip": 0.7546655896256023
+          }
+        }
+      }
+    }
+  }
+}

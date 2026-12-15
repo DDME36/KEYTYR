@@ -22,7 +22,10 @@ handoff-bundle/piano-audio/salamander/*.flac
 *.bak*
 *.log
 
-# Temporary benchmark output dumps
+# Temporary benchmark output dumps & generated offline HTML previews
 tasks/variant-bench-*.json
 tasks/standard-bench-*.json
 tasks/technique-measure.json
+KEYTYR-Touch-Preview.html
+KEYTYR-Hand-Lab.html
+*.slice.mid

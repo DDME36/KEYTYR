@@ -80,11 +80,13 @@ function enhance(select) {
     const r = button.getBoundingClientRect();
     const below = innerHeight - r.bottom - 8, above = r.top - 8;
     const up = below < Math.min(240, list.scrollHeight) && above > below;
-    list.style.minWidth = `${Math.round(r.width)}px`;
-    list.style.maxHeight = `${Math.max(120, Math.min(340, up ? above : below))}px`;
-    list.style.left = `${Math.round(Math.min(r.left, innerWidth - list.offsetWidth - 8))}px`;
-    list.style.top = up ? '' : `${Math.round(r.bottom + 4)}px`;
-    list.style.bottom = up ? `${Math.round(innerHeight - r.top + 4)}px` : '';
+    // the list carries the large-screen --ui-zoom (styles/studio-app.css): its own lengths are scaled by it, the button rect is not
+    const z = parseFloat(getComputedStyle(list).zoom) || 1;
+    list.style.minWidth = `${Math.round(r.width / z)}px`;
+    list.style.maxHeight = `${Math.max(120, Math.min(340, (up ? above : below) / z))}px`;
+    list.style.left = `${Math.round(Math.min(r.left, innerWidth - list.getBoundingClientRect().width - 8) / z)}px`;
+    list.style.top = up ? '' : `${Math.round((r.bottom + 4) / z)}px`;
+    list.style.bottom = up ? `${Math.round((innerHeight - r.top + 4) / z)}px` : '';
     list.classList.toggle('up', up);
   }
   function open() {

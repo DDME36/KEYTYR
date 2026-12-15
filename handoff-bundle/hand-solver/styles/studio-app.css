@@ -445,8 +445,12 @@ html[data-dir=back]{--kt-dx:-34px}
 /* ---- Welcome & Modals ---- */
 #welcome{
   position:absolute;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;padding:24px;
-  background:radial-gradient(ellipse at 18% 20%,#293b42 0%,transparent 55%),#0e1319;
+  /* brand artwork (2026-11-26): the lit key sits on the right; a left-to-right shade keeps the left-aligned text readable */
+  background:linear-gradient(90deg,#0e1319 0%,rgb(14 19 25 / .88) 42%,rgb(14 19 25 / .35) 100%),
+    url(../../brand/keytyr-welcome-art.webp) right center / cover no-repeat,#0e1319;
 }
+@media (max-width:760px){#welcome{background:linear-gradient(0deg,#0e1319 35%,rgb(14 19 25 / .6) 100%),
+  url(../../brand/keytyr-welcome-art.webp) 80% center / cover no-repeat,#0e1319}}
 #welcome .inner{width:min(820px,100%);display:grid;gap:26px;animation:kt-pop .36s var(--spring) both}
 #welcome .brand-line{display:flex;justify-content:flex-start;align-items:center;gap:10px;font-family:var(--font-display);font-size:20px;font-weight:700;letter-spacing:.22em;color:var(--desk-accent)}
 #welcome h1{margin:0;text-align:left;font-family:var(--font-display);font-weight:600;font-size:clamp(30px,4.2vw,48px);line-height:1.18;letter-spacing:-.01em}
@@ -488,6 +492,7 @@ html[data-dir=back]{--kt-dx:-34px}
 .queue-pill-dot{width:8px;height:8px;border-radius:50%;background:var(--desk-muted);flex:0 0 auto}
 .queue-pill.running .queue-pill-dot{background:var(--desk-accent);box-shadow:0 0 8px rgba(229,190,121,.7);animation:kt-pulse 1.6s ease-in-out infinite}
 .queue-pill.has-done:not(.running) .queue-pill-dot{background:var(--ok)}
+.queue-pill.awaiting .queue-pill-dot{background:#ffae91}
 .queue-pill-eta{font-family:var(--font-mono);font-size:12px;color:var(--desk-muted);font-variant-numeric:tabular-nums}
 .queue-pill-eta:empty{display:none}
 @keyframes kt-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.82)}}
@@ -511,6 +516,7 @@ html[data-dir=back]{--kt-dx:-34px}
   margin:0;padding:7px 14px;font-size:12px;line-height:1.45;
   color:var(--desk-muted);background:rgba(103,194,142,.06);border-bottom:1px solid var(--desk-edge);
 }
+.queue-safe-hint.awaiting{color:#ffc4ab;background:rgba(222,107,67,.1)}
 .queue-body{flex:1;min-height:0;overflow-y:auto;padding:10px 12px 12px;display:grid;gap:10px;align-content:start}
 /* empty sections take no room (they left a blank band under the hint) */
 #queue-active:empty,#queue-waiting:empty{display:none}
@@ -651,3 +657,52 @@ html[data-dir=back]{--kt-dx:-34px}
 }
 @media(max-width:700px){.build-choices{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){#export-toast,#queue-panel,.queue-pill-dot,.queue-meter > i,.vkb-key,#vkb-rec.recording .vkb-rec-dot{animation:none!important;transition:none!important}}
+
+/* ---- Large screens (user 2026-11-26) ----
+   2K / 4K at 100 % scaling or fullscreen: the controls stayed laptop-sized (14 px text on a 2560 px wide screen).
+   Scale the app's own controls with the screen; the 3D stage canvas is never zoomed. keytyr-select.mjs divides its
+   dropdown position by the same zoom. */
+:root{--ui-zoom:1}
+@media (min-width:1900px) and (min-height:1000px){:root{--ui-zoom:1.12}}
+@media (min-width:2300px) and (min-height:1250px){:root{--ui-zoom:1.3}}
+@media (min-width:3200px) and (min-height:1750px){:root{--ui-zoom:1.6}}
+.topbar,#transport,#inspector,#stage-actions,#queue-panel,#midi-panel,#vkb-dock,#welcome,#app > dialog,
+#stage-frame > .hud-pill,#live-take-bar,#trial-bar,#build-card,#export-toast,.kt-select-list{zoom:var(--ui-zoom)}
+/* the stage tool bar stays left of the open look panel instead of running under it (900-1100 px windows) */
+@media (min-width:761px){
+  #workspace-main:has(#inspector:not([hidden])) #stage-actions{max-width:calc(100% - clamp(320px,29vw,430px) * var(--ui-zoom) - 24px)}
+}
+
+/* ---- About / credits (2026-11-26) ---- */
+button.brand{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;border-radius:10px}
+button.brand:focus-visible{outline:2px solid var(--desk-accent);outline-offset:4px}
+.welcome-credit{margin:18px 0 0;color:var(--desk-muted);font-size:13px}
+.link-btn{background:none;border:0;padding:0;font:inherit;color:var(--desk-accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px;box-shadow:none;min-height:0}
+.link-btn::before,.link-btn::after{content:none}
+.about-card{max-width:520px}
+.about-head{display:flex;align-items:center;gap:14px;margin-bottom:8px}
+.about-head h2{margin:0;letter-spacing:.12em}.about-head h2 small{opacity:.6;font-weight:500;font-size:.6em;letter-spacing:0}
+.about-by{margin:2px 0 0;color:var(--desk-accent);font-weight:600}
+.about-card h3{margin:16px 0 8px;font-size:14px;color:var(--desk-muted);font-weight:600}
+.about-credits{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:8px;font-size:13px}
+.about-credits li{display:grid;grid-template-columns:96px 1fr;gap:10px}
+.about-credits strong{font-weight:600}.about-credits small{color:var(--desk-muted)}
+.about-credits a{color:var(--desk-accent)}
+
+/* desktop player edition: no hand builder, so building, note editing and opening new MIDI files are hidden */
+html[data-edition="player"] .needs-studio{display:none!important}
+html:not([data-edition="player"]) .player-only{display:none!important}
+/* first-run guide: a real sequence, so numbered steps; shortcut keys as a two-column list */
+dialog .glass-card.modal-compact.guide-card{width:min(620px,calc(100vw - 32px));max-height:calc(100dvh - 40px);overflow:auto;gap:10px}
+.guide-card h2{margin:0}
+.guide-card h3{margin:8px 0 0;font-size:14px;color:var(--desk-muted);font-weight:600}
+.guide-steps{margin:0;padding:0;list-style:none;counter-reset:step;display:grid;gap:10px}
+.guide-steps li{counter-increment:step;display:grid;grid-template-columns:26px 1fr;column-gap:10px;font-size:13.5px;line-height:1.5}
+.guide-steps li::before{content:counter(step);grid-row:span 2;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+  font-weight:600;font-size:13px;background:color-mix(in srgb,currentColor 12%,transparent)}
+.guide-steps strong{font-weight:600}
+.guide-steps span{color:var(--desk-muted)}
+.guide-keys{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0 0 6px;font-size:13px;align-items:center}
+.guide-keys dd{margin:0;color:var(--desk-muted)}
+.guide-keys kbd{font:inherit;font-size:12px;padding:1px 7px;border-radius:6px;border:1px solid color-mix(in srgb,currentColor 25%,transparent)}
+.guide-again{margin:0;font-size:12.5px}

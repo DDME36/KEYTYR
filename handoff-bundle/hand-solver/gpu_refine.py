@@ -16,6 +16,7 @@ Used by retarget_hthesia.retarget_file(..., refine=True); runs on CUDA when pres
 
 import os
 import time
+import motion_profile
 
 import numpy as np
 import torch
@@ -280,6 +281,9 @@ TENDON, CURL_HIDE, MID_FRONT = 'tendon' in _FX, 'curlhide' in _FX, 'midfront' in
 #  stays opt-in. 'curlhide' is what dropped spirit within 0.93 -> 0.90 in the knuckle+curlhide+tendon set (fknk).
 _TOKENS = {x.strip() for x in _FX.split(',')}
 BIOMECH = 'nobiomech' not in _TOKENS
+#  'elbowik' (tried 2026-11-26, removed): the elbow-model forearm target (arm_model.py) as a stronger refine cost.
+#  Forearms turned the right way, but spirit within 0.947 -> 0.912 and skim x1.8 (tasks/variant-bench-ek.json); the
+#  forearm angle is now a post pass that keeps the hand exactly (forearm_pass.py, token 'armangle').
 SLOT_HOP, HAND_SHARE, KNUCKLE = 'slothop' in _TOKENS, 'handshare' in _FX, 'noknuckle' not in _FX
 #  'lowidle'   an idle finger over the white keys hovers LOW_IDLE_MM above them instead of ~17 mm. Idle fingers only had
 #             joint-angle targets, so when the hand rode high they stayed up while the pressing ones bent 37-42 deg at the
@@ -301,15 +305,53 @@ FLAT_PIP = 14.0 if 'flat2' in _TOKENS else (8.0 if ('flat1' in _TOKENS or BIOMEC
 #             the planned wrist path the refine tracks.
 LOW_HAND_MM = 6.0 if 'lowhand' in _TOKENS else (4.0 if 'lowhand1' in _TOKENS else 0.0)
 LOW_HAND_BLK_MM = 6.0 if 'lowhand' in _TOKENS else 0.0   # 'lowhand1' / 'biomech': white-key floor 4 mm lower, black-key floor unchanged
+#  'idlegap'  fingers that are not pressing keep IDLE_GAP_MM from the keys instead of KEY_MARGIN_MM (0.8). With 'flat2' the
+#             flatter idle fingers reached into neighbouring keys (keysMm bigass 4.38 -> 6.09, heart 3.59 -> 4.37 mm).
+IDLE_GAP, IDLE_GAP_MM = 'idlegap' in _TOKENS, 2.0
 TENDON_K = [[0.0, 0.25, 0.0, 0.0], [0.25, 0.0, 0.5, 0.0], [0.0, 0.5, 0.0, 0.5], [0.0, 0.0, 0.5, 0.0]]   # follower x leader, fingers 2-5
+#  'together' (user 2026-11-25: fingers always spread; the middle finger sticks out while a neighbour presses, it should
+#             move with the ring finger). Measured on the biomech default: an idle middle/ring finger next to a pressing
+#             one bends its middle joint 10-16 deg (pressing neighbour 14-22), up to 82 % of those frames under 12 deg,
+#             almost all over the black-key zone at 16-25 mm (the 19 mm black floor); tip gaps 27-32 / 26-30 mm idle or
+#             playing (relaxed side by side ~18-20). So: strong middle-ring coupling (tendon path, TOGETHER_K), black floor
+#             15.5 mm (3 mm over the black tops), idle fingers fold closer (REST_ABD_DEG / own_gen.PLAY_ABD_DEG, spread x2).
+#  DEFAULT since 2026-11-25 as 'together2' (user OK; off: 'notogether'): black floor 17.5 mm (the first draft's 15.5 made
+#  tips slide low over the black keys more). Bench `tasks/variant-bench-t2.json` / `-t2f.json` vs `-bm.json` / `-bmf.json`
+#  (biomech): within fujii 66-74 0.804 -> 0.882, tech 0.953 -> 0.961, bigass/spirit/boyd equal; fujii contact max 10.5 -> 2.4,
+#  slip 15.0 -> 4.5; bigass idle fast moves 25 -> 5 /min; idle index-to-little 79-85 -> 73-74 mm; middle finger nearly
+#  straight next to a pressing neighbour R3 fujii 35 -> 9 %, tech 17 -> 1 %. Costs: tech keys 6.75 -> 7.22 (the C4-C5 octave
+#  ring finger in C#5, an old spot), tech skim 194 -> 275 /min, tech finger overlap 0.12 -> 0.49 mm, boyd keys +0.25.
+#  Clips (fujii, bigass, spirit) in the side-session notes. 'together' still selects the 15.5 mm first draft.
+TOGETHER = 'notogether' not in _TOKENS
+# 'octfan' (opt-in, 2026-11-27; user picture: on an octave the thumb and little finger stretch but index, middle and ring
+#   stay bunched; on a real hand they fan out with the stretch, coupled by the hand's tendons and skin). On wide-span /
+#   octave frames (wide_f, eased in and out over ~0.1 s) the idle fingers aim for a fanned spread instead of the
+#   'together' fold, and the pull of neighbouring spreads toward each other is relaxed.
+#   DEFAULT since 2026-11-27 (user OK; off: 'nooctfan'). tasks/variant-bench-base27*.json vs -octfan1*.json: octInner24
+#   tech 50.4 -> 75.4, boyd 48.3 -> 71.5 mm; within equal or better on all 5 windows (tech 0.953 -> 0.961); keys equal
+#   except fujii 5.89 -> 6.19 mm (its known R3-in-black-key spot); bigass skim +3 %, spirit skim 55 -> 60 /min.
+OCT_FAN = 'nooctfan' not in _TOKENS
+FAN_ABD_DEG = {'L': [10.0, 0.0, -8.0, -13.0], 'R': [-10.0, 0.0, 8.0, 13.0]}   # index out, ring and little out
+TOGETHER_FLOOR_MM = 15.5 if 'together' in _TOKENS else 17.5
+#  'octwrist' while thumb and little finger hold keys 10+ semitones apart (octaves), the wrist must stay OCT_WRIST_MM more
+#             above the striking pad (20 -> 42 mm on white keys): the hand arches. Tech E4+E5 at 1.16 s: wrist 23 mm over
+#             the white keys (~31 over the pad), the free ring finger trapped 5.9 mm below the key tops in C#5's front face
+#             (keys 6.75 old default / 7.22 together2); lifting it needed knuckle hyperextension, which other terms forbid.
+OCT_WRIST_MM = 22.0 if 'octwrist' in _TOKENS else 0.0
+OCT_WRIST_W = 5.0   # octave rows weigh this much more in 'wristh' (x1: wrist unmoved; +22 x20: 23 -> 26 mm; +30 x80: 34 mm but bigass/spirit within fell)
+TOGETHER_K = [[0.0, 0.4, 0.0, 0.0], [0.3, 0.0, 0.6, 0.0], [0.0, 0.6, 0.0, 0.5], [0.0, 0.0, 0.6, 0.0]]   # follower x leader
+if TOGETHER:
+    REST_ABD_DEG = {'L': [-18.0, 0.0, 10.0, 9.0], 'R': [18.0, 0.0, -10.0, -9.0]}
 
 
 def _arm_sink(sch, side, times):
-    """(nf,) wrist sink in mm for one hand from its strike groups (velocity read back from the press time)."""
+    """(nf,) wrist sink in mm for one hand from its strike groups and MIDI velocities."""
     ev = sorted((e for f in range(1, 6) for e in sch.finger[side][f]), key=lambda e: e['on'])
     groups = []
     for e in ev:
-        v = float(np.clip((0.075 - (e['on'] - e['touch'])) / 0.04, 0.0, 1.0))   # inverse of solver.press_time
+        v = e.get('velocity') if motion_profile.LOOKAHEAD else None
+        if v is None:  # Legacy contacts without MIDI dynamics.
+            v = float(np.clip((0.075 - (e['on'] - e['touch'])) / 0.04, 0.0, 1.0))   # inverse of solver.press_time
         if groups and e['on'] - groups[-1][0] < 0.035:
             groups[-1][1] = max(groups[-1][1], v); groups[-1][2] += 1
         else:
@@ -557,7 +599,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             data[s] = dict(si=T(si, torch.long), sf=T(sf, torch.long), w=T(w_samples), Rk=T(Rk), ok=T(ok), regs=regs,
                            same=same, i0=T(i0, torch.long), hold=T(samples[:, 3] >= 1.0), lo=T(hs.lo / scale), hi=T(hs.hi / scale),
                            is_blk_s=T(is_blk_s, torch.bool), is_two_s=T((~is_blk_s) & kb.two[sk], torch.bool), front_w=T(front_w),
-                           wide_f=T(wide_mask.astype(np.float32), torch.float32))
+                           wide_f=T(wide_mask.astype(np.float32), torch.float32),
+                           fan_f=T(np.clip(gaussian_filter1d(wide_mask.astype(float), 6.0, mode='nearest') * 1.25, 0.0, 1.0).astype(np.float32), torch.float32))
             ch_mask = np.zeros(nf, bool)
             if changed_set:
                 for _uid, (nid_, _on, _off, ev_t0, ev_t1, _fi) in ev_meta.items():
@@ -796,7 +839,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     np.where(pf == 0, -1.8, -0.2),
                 )
                 _x = os.environ.get('KEYTYR_EXP', '')   # 'rest': idle pads may touch keys; 'rest2' keeps 0.3 mm (0 let them sink 7 mm)
-                free_key_marg = 0.3 if 'rest2' in _x else 0.0 if 'rest' in _x else KEY_MARGIN_MM
+                free_key_marg = 0.3 if 'rest2' in _x else 0.0 if 'rest' in _x else IDLE_GAP_MM if IDLE_GAP else KEY_MARGIN_MM
                 data[s]['marg'] = T(np.where(pressing, press_m[None, :], free_key_marg))
             else:
                 data[s]['marg'] = T(np.where(pressing, PRESS_MARGIN_MM, KEY_MARGIN_MM))
@@ -1024,6 +1067,12 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     rest_mcp_t = torch.tensor([12.0, 13.0, 14.0, 15.0] if preserve_source else [11.5, 12.0, 12.5, 13.0], dtype=torch.float32, device=dev)[None, :]
     rest_pip_t = torch.tensor([18.0, 19.0, 20.0, 21.0] if preserve_source else [19.5 - FLAT_PIP, 20.0 - FLAT_PIP, 20.5 - FLAT_PIP, 20.0 - FLAT_PIP], dtype=torch.float32, device=dev)[None, :]
     couple_lim_t = torch.tensor([24.0, 20.0, 20.0], dtype=torch.float32, device=dev)[None, :, None]
+    kt_t = torch.tensor(TOGETHER_K if TOGETHER else TENDON_K, dtype=torch.float32, device=dev) if (TENDON or TOGETHER) else None
+    exp_str = os.environ.get('KEYTYR_EXP', '')
+    couple_exp_gain = 3.0 if 'rest2' in exp_str else 5.0 if 'rest' in exp_str else 1.0
+    holdy_exp_gain = 40.0 if 'holdy2' in exp_str else 6.0 if 'holdy' in exp_str else 1.0
+    fold_exp = 'fold' in exp_str
+    blk_floor = 14.5 if 'rest2' in exp_str else 13.0 if 'rest' in exp_str else LOW_IDLE_BLK_MM if LOW_IDLE else TOGETHER_FLOOR_MM if TOGETHER else 19.0   # 'rest': may rest on black-key tops (12.5 mm)
     c19 = torch.full((nf,), 19.0, dtype=torch.float32, device=dev)
     c0406 = torch.full((nf,), 0.406, dtype=torch.float32, device=dev)
     for s in sides:
@@ -1044,6 +1093,12 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             d['sink'] = T(sink)
             d['sink_w'] = T(np.clip(sink / 4.0, 0.0, 1.0))
             d['wh_min'] = d['wh_min'] - ARM_FLOOR * d['sink'][d['si']]   # the wrist may come nearer the striking pad while it sinks
+        if OCT_WRIST_MM and natural_hand and not preserve_source:   # see OCT_WRIST_MM
+            o = own[s]
+            oct_f = (o[:, 0] >= 0) & (o[:, 4] >= 0) & (np.abs(o[:, 4] - o[:, 0]) == 12)   # exact octaves (>= 10 also hit wide pop chords: bigass/spirit within fell)
+            oct_row = T(oct_f.astype(np.float32))[d['si']]
+            d['wh_min'] = d['wh_min'] + OCT_WRIST_MM * oct_row
+            d['wh_w'] = 1.0 + OCT_WRIST_W * oct_row   # the plain weight (1.0) lost to the other terms: wrist unmoved
         if hold_lock and natural_hand and not preserve_source and 'grip' in d:
             d['g_m'] = (d['grip'][1:-1] * d['grip'][2:] * d['grip'][:-2])[:, None]
         d['free_mcp'] = d['Fw'][:, 16:28:3]
@@ -1052,6 +1107,9 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         d['free_abd'] = d['Fw'][:, 9:13]
         d['hand_idle'] = d['Fw'][:, 13:28:3].min(dim=1).values
         d['rest_abd'] = T(REST_ABD_DEG[s])[None, :]
+        if OCT_FAN:
+            fan_row = d['fan_f'][:, None]
+            d['rest_abd'] = d['rest_abd'] + fan_row * (T(FAN_ABD_DEG[s])[None, :] - d['rest_abd'])
     hist = []
 
     def key_pen(d, pts, rad, skip, sl, marg):
@@ -1226,7 +1284,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         # style (ruler): wrist high enough above the striking pad, pad not too steep, no high lift before a strike
         tipy = tp[..., 1].min(1).values
         h = (pw[d['si'], 1] - tipy) * 1000
-        L['wristh'] = (d['nt'] * torch.relu(d['wh_min'] - h).pow(2)).sum() / nf
+        L['wristh'] = (d['nt'] * d.get('wh_w', 1.0) * torch.relu(d['wh_min'] - h).pow(2)).sum() / nf
         if anatomical:
             steep_all = distal_curl_deg(R2[:, 1:, :, 1], palm_axis)
         else:
@@ -1339,8 +1397,12 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         d_abd = sgn_s * (Zs[:, 10:13] - Zs[:, 9:12])
         wide_f = d['wide_f']
         d_abd_cap = 9.0 + 4.0 * wide_f[:, None]
+        pull = 0.1
+        if OCT_FAN:
+            d_abd_cap = d_abd_cap + 6.0 * d['fan_f'][:, None]
+            pull = 0.1 * (1.0 - 0.85 * d['fan_f'][:, None])
         cp = cp + 3.0 * torch.relu(-1.0 - d_abd).pow(2).sum() + 1.0 * torch.relu(d_abd - d_abd_cap).pow(2).sum() \
-            + 0.1 * d_abd.pow(2).sum() + 0.2 * Zs[:, 10].pow(2).sum()
+            + (pull * d_abd.pow(2)).sum() + 0.2 * Zs[:, 10].pow(2).sum()
         pip_curl = Zs[:, 17:28:3]
         pip_cap = 42.0 if (natural_hand and not preserve_source) else 35.0
         cp = cp + 0.6 * torch.relu(pip_curl - pip_cap).pow(2).sum()
@@ -1364,8 +1426,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 if hold_lock and preserve_source:
                     aim = aim * (0.25 + 0.75 * d['focus_w'][d['pi']])
                 L['ready'] = aim.sum()/nf
-        _x = os.environ.get('KEYTYR_EXP', '')
-        L['couple'] = cp / nf * (3.0 if 'rest2' in _x else 5.0 if 'rest' in _x else 1.0)   # 'rest': tendon coupling followed firmly
+        L['couple'] = cp / nf * couple_exp_gain   # 'rest': tendon coupling followed firmly
         acc = Zs[2:] - 2 * Zs[1:-1] + Zs[:-2]
         L['acc'] = (acc.pow(2) * wsm).sum() / nf
         if hold_lock and natural_hand and not preserve_source and 'g_m' in d:
@@ -1409,10 +1470,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 wy_track = ((0.14 + 0.24 * hi_w) * (Zs[:, 1] - Z0[s][:, 1]).pow(2)).sum()
                 if 'sink' in d:   # arm weight: around each strike the wrist is drawn down by the planned sink, firmly
                     wy_track = (((0.14 + 0.24 * hi_w) + ARM_PULL * d['sink_w']) * (Zs[:, 1] - (Z0[s][:, 1] - d['sink'])).pow(2)).sum()
-                if 'holdy2' in os.environ.get('KEYTYR_EXP', ''):   # experiment: hold the planned height very firmly
-                    wy_track = wy_track * 40.0
-                elif 'holdy' in os.environ.get('KEYTYR_EXP', ''):   # experiment: keep the planned wrist height (hop arcs)
-                    wy_track = wy_track * 6.0
+                if holdy_exp_gain != 1.0:   # experiment: hold the planned wrist height (hop arcs)
+                    wy_track = wy_track * holdy_exp_gain
                 wf_track = ((0.22 * hi_w) * (Zs[:, 6] - Z0[s][:, 6]).pow(2)).sum()
             else:
                 wy_track = 0.25 * (Zs[:, 1] - Z0[s][:, 1]).pow(2).sum()
@@ -1475,19 +1534,16 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             over_blk = torch.clamp((-0.042 - tip_c[:, 1:5, 2]) / 0.024, 0.0, 1.0).detach()
             rest_mcp_eff = rest_mcp_t * (1.0 - (0.25 if CURL_HIDE else 0.65) * over_blk)
             rest_pip_eff = rest_pip_t + 18.0 * over_blk if CURL_HIDE else rest_pip_t
-            if TENDON:   # neighbours' bend away from rest pulls an idle finger's target along (detached: one-way per step)
-                Kt = torch.tensor(TENDON_K, dtype=torch.float32, device=mcp_25.device)
-                rest_mcp_eff = rest_mcp_eff + ((mcp_25.detach() - rest_mcp_t) @ Kt.T).clamp(-8.0, 20.0)
-                rest_pip_eff = rest_pip_eff + ((pip_25.detach() - rest_pip_t) @ Kt.T).clamp(-8.0, 25.0)
-            idle_dome = id_sc * (2.0 if TENDON else 1.0) * (
+            if kt_t is not None:   # neighbours' bend away from rest pulls an idle finger's target along (detached: one-way per step)
+                rest_mcp_eff = rest_mcp_eff + ((mcp_25.detach() - rest_mcp_t) @ kt_t.T).clamp(-8.0, 20.0)
+                rest_pip_eff = rest_pip_eff + ((pip_25.detach() - rest_pip_t) @ kt_t.T).clamp(-8.0, 25.0)
+            idle_dome = id_sc * (2.0 if (TENDON or TOGETHER) else 1.0) * (
                 0.35 * (free_mcp * (mcp_25 - rest_mcp_eff).pow(2)).sum()
                 + 0.25 * (free_pip * (pip_25 - rest_pip_eff).pow(2)).sum()
             )
-            if 'fold' in os.environ.get('KEYTYR_EXP', ''):   # experiment: idle fingers keep their curled dome firmly
+            if fold_exp:   # experiment: idle fingers keep their curled dome firmly
                 idle_dome = idle_dome * 4.0
             sub_min_y = sub[:, 1:5, :, 1].amin(dim=2)
-            _x = os.environ.get('KEYTYR_EXP', '')
-            blk_floor = 14.5 if 'rest2' in _x else 13.0 if 'rest' in _x else LOW_IDLE_BLK_MM if LOW_IDLE else 19.0   # 'rest': may rest on black-key tops (12.5 mm)
             blk_hover_pen = 3.0 * (free_mcp * over_blk * torch.relu(blk_floor - sub_min_y * 1000.0).pow(2)).sum()
             slot_depth_pen = sph.sum() * 0.0
             if not preserve_source and len(tp):
@@ -1515,8 +1571,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 + 0.30 * (free_th * (Zs[:, 28] - rot_rest).pow(2)).sum()
             )
             free_abd = d['free_abd']
-            idle_spread = (0.45 if preserve_source else 0.36) * (free_abd * (Zs[:, 9:13] - d['rest_abd']).pow(2)).sum()
-            if 'fold' in os.environ.get('KEYTYR_EXP', ''):   # experiment: idle fingers fold back to their rest spread firmly
+            idle_spread = (0.45 if preserve_source else 0.36) * (2.0 if TOGETHER else 1.0) * (free_abd * (Zs[:, 9:13] - d['rest_abd']).pow(2)).sum()
+            if fold_exp:   # experiment: idle fingers fold back to their rest spread firmly
                 idle_spread = idle_spread * 8.0
             hand_idle = d['hand_idle']
             roll_rest = (12.0 if preserve_source else 9.0) * (1.0 if s == 'L' else -1.0)

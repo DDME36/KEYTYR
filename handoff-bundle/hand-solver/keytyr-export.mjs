@@ -110,7 +110,7 @@ export function createExporter(app) {
         for (const [i, pass] of LAYER_PASSES.entries()) {
           if (cancelled) break;
           app.status(label(pass.id, i + 1, LAYER_PASSES.length));
-          app.engine.setLayers({ ...pass.layers, alphaBg: false });
+          app.engine.setLayers({ ...pass.layers, alphaBg: false, cinemaLook: false });   // no grade or grain on a key colour
           app.setBackdrop(pass.backdrop ? { color: pass.backdrop } : before.backdrop);
           const done = await offline(withAudio && pass.id === 'piano', pass.id, label(pass.id, i + 1, LAYER_PASSES.length), false);
           if (done !== undefined) { if (done) results.push(done); continue; }

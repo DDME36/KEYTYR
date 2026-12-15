@@ -2059,3 +2059,532 @@ with connection tips; recording with chosen layers.
   - Fujii 66-74 s (`fl0` default / `fl1` / `fl2`): idle bend 27.4 / 22.3 / 18.4 deg (middle joint about 20 / 14 / 10); within 0.78 / 0.77 / 0.80; keys 8.28 / 8.25 / 8.26 mm; contact max 11.9 / 10.4 / 10.5 mm; idle straight 5.5 / 2.2 / 1.2 %; idle tips rise 18 -> 21-23 mm (a flatter finger reaches further and higher with the same knuckle).
   - Picture, left hand close at 70.27 s (`flat-levels.jpg` in the side-session notes): idle middle and ring fingers get longer and less hooked from default to flat2. The pressing index still hooks at the knuckle (pressing-finger shape, unchanged by these tokens). The user picks the level by eye; then run the other windows before any default flip.
   - Backup: side-session notes `backup-2026-11-24-flat/` (own_gen.py, gpu_refine.py). Kept for viewing: `vb-fujii66s-fl0/fl1/fl2-final`. Not committed.
+- **Autonomous round: flat fingers on 5 windows, lower hand `lowhand` / `lowhand1` (Claude, 2026-11-24/25, user goal: "keep trying")**:
+  - `flat2` vs default, 5 windows (`tasks/variant-bench-d24.json` vs `-f2.json`): within boyd 0.979 = 0.979, bigass 0.981 =, heart 1.0 =, spirit 0.895 -> 0.947, tech 0.961 -> 0.953; keys boyd 3.98 -> 4.22, bigass 4.38 -> 6.09, heart 3.59 -> 4.37, spirit 4.08 -> 4.11, tech 6.95 -> 6.21 mm; idle fast moves boyd 0 -> 10, bigass 10 -> 20 /min; skim spirit 135 -> 35 /min. Fails the keys rule on bigass and heart.
+  - `flat1` (`-f1.json`, boyd/bigass/heart): within equal on all three; keys boyd 3.98 = 3.98, bigass 4.38 -> 3.90, heart 3.59 -> 4.16 mm. Heart re-run kept (`vb-heart-hd/hf1-final`): the worst spot is the right thumb in both (default key 65 at 63.8 s, flat1 key 60 at 67.8 s), so the rise is an indirect hand-position change, not an idle finger sinking. Not run on spirit/tech yet.
+  - `lowhand` (`own_gen.LOW_HAND_M` 8 mm, refine wrist floors -6 mm): wrist 32 -> 26 mm (L), 36 -> 29 (R); pressing knuckle 22 -> 20 deg; fujii within 0.784 -> 0.824 but tech 0.961 -> 0.891, keys 6.95 -> 8.10 mm. `lowhand1` (4 mm, white floor -4, black floor kept): tech 0.961 -> 0.915, keys 7.77 mm. Both rejected. Picture `lowhand-compare.jpg` (side-session notes): the visible gain in the left hand comes from flat2, not from the lower hand.
+  - Verdict: keep `letgo` and `flat1` as default candidates (letgo: checked; flat1: needs spirit/tech + a viewer pass); `flat2` too costly on keys; `lowidle`, `curvepress`, `lowhand`, `lowhand1` rejected. All still opt-in; default engine unchanged. Not committed.
+- **Defaults: user chose `letgo` + `flat1` (Claude, 2026-11-25)**: already in place. Another session made the "v1.1-biomech" engine the default (git `79ffa04`, 2026-11-25 00:54; off: `KEYTYR_EXP=nobiomech`), and it switches on `fingering.LETGO` and `FLAT_PIP` 8 in `own_gen` and `gpu_refine` (checked: default LETGO True, home pose finger 3 middle joint 24 -> 16 deg; `nobiomech` restores both). Library builds after the switch: Fujii, Spirited Away, Big Ass, Tattoo (00:57-01:19); My Heart and two older studio takes are still from 2026-11-24, and `~/Downloads/My-Heart-Will-Go-On...mid` is no longer on disk (the bench `heart` window is skipped). My benches before 21:38 on 2026-11-24 compare against the old default; a new bench of the biomech default vs `tasks/variant-bench-d24.json` is running (`bm`, `bmf`, `bmg`). Also added opt-in `idlegap` (`gpu_refine.IDLE_GAP`, idle key clearance 2.0 mm instead of 0.8) to test `flat2` without fingers reaching into neighbouring keys. Not committed.
+- **Bench: biomech default vs the old default (Claude, 2026-11-25)**: `tasks/variant-bench-bm.json` (+ `-bmf.json` fujii 66-74 s, kept) vs `-d24.json` / `-fl0.json` (old default, run 2026-11-24 before the switch); heart skipped (MIDI no longer in Downloads).
+  - boyd: within 0.979 =, keys 3.98 -> 3.60 mm, slip 7.38 -> 6.95, approach jitter 0.99 -> 0.91.
+  - spirit: within 0.895 -> 0.947, contact max 2.24 -> 1.80, keys 4.08 -> 4.21, skim 135 -> 35 /min.
+  - bigass: within 0.981 =, keys 4.38 -> 4.09, slip 11.15 -> 11.63, idle fast moves 10 -> 25 /min, finger overlap 1.16 -> 1.33 mm.
+  - tech: within 0.961 -> 0.953 (see json), keys 6.95 -> 6.75, warps 10.6 -> 0, finger overlap 0 -> 0.12 mm.
+  - fujii 66-74: within 0.784 -> 0.804, contact max 11.86 -> 10.48.
+  - Verdict: the new default holds or improves on every window; watch Big Ass idle-finger fast moves.
+  - `flat2,idlegap` on top (`-bmg.json`, bigass): keys 4.09 -> 3.70 mm, within equal, idle bend 20 -> 15 deg; running on tech/boyd/spirit/fujii (`bmg2`, `bmgf`).
+- **`flat2,idlegap` on top of biomech; release drag found; `relgap` opt-in (Claude, 2026-11-25)**:
+  - `flat2,idlegap` vs biomech (`-bmg.json`, `-bmg2.json`, `-bmgf.json` vs `-bm.json`, `-bmf.json`): within boyd/bigass/spirit equal, tech 0.953 -> 0.961, fujii 66-74 0.804 -> 0.882; keys bigass 4.09 -> 3.70, tech 6.75 -> 6.28, but fujii 8.22 -> 10.10 mm; tech contact max 3.30 -> 3.97, slip 10.2 -> 11.5; boyd idle fast moves 0 -> 10 /min; idle bend 20 -> 15 deg, skim lower everywhere. Not adoptable yet.
+  - Fujii worst spot (default and flat2 alike, already in the first-stage output): R3 lifts off G5 (Key79, off 66.947 s) while R5 lands on D6 (Key86) at the same instant; the hand opens 7 semitones and R3's middle segment drags 8.2 mm into G#5 (Key80). Cause: a finger counts as pressing from touch to `end` (release done), so during the release it keeps the pressing allowance (-1.5 mm) into neighbouring keys (`own[s]` in `gpu_refine`).
+  - `relgap` (`gpu_refine.REL_GAP`): the pressing margin only covers touch..off (`own_hold`); after off the lifting finger keeps the free clearance (`KEY_MARGIN_MM`). Its own key stays exempt (`prep_key_masks` still uses `own`). Bench queued: fujii 66-74 (kept, `rgf`), bigass/tech/spirit (`rg`). REALISM-CHECKLIST item 10 (lift before moving) is the visual check.
+- **`relgap` tried and removed; Big Ass idle jumps located; thumb-under pictures (Claude, 2026-11-25)**:
+  - `relgap` (`-rg.json`, `-rgf.json` vs `-bm.json`, `-bmf.json`): fujii worst spot 8.22 -> 10.58 mm (same spot, R3 middle segment in Key80), tech within 0.953 -> 0.853, spirit 0.947 -> 0.912. The deepest frame (66.9458 s) is just before R3's off, so it is the hold, not the release: R3 presses G5 deep between the black keys while the hand stretches to R5 on D6, and its middle segment lies over G#5. Code removed from `gpu_refine.py`. The tech worst spot is the same pattern (R3 middle segment in Key68 at 8.94 s).
+  - Big Ass idle fast moves under biomech (`vb-bigass-bmk-final`, `find-warps` rule = technique-measure's): only 3 events in 12 s, peaks 610-667 mm/s (threshold 600): L2 190.98 s; R3+R4 194.45 s flick up to 26 mm as R2 strikes F#4. Mild.
+  - Thumb-under, tech scale (`vb-tech-bmk-final`): the right hand fingers the scale 1-2-3 / 1-2-3 / 1-2-3-4-5; from a low thumb-side camera the thumb is already tucked under the palm at 4.50 s for the 4.68 s strike. Comparison with `nobiomech` (`nbk`) running.
+  - `.claude/skills/keytyr-motion-engine/SKILL.md`: defaults line now names the biomech bundle and the bench reference tags; "Already tried" gains lowidle, curvepress, lowhand/lowhand1, flat2(+idlegap), relgap, plus the open R3 middle-segment issue.
+- **Thumb-under check: biomech vs nobiomech look the same (Claude, 2026-11-25)**: tech scale, right thumb passing under at F4 -> G4 (strike 4.68 s), low thumb-side camera, frames 4.50 / 4.60 / 4.68 s (`vb-tech-nbk-final` vs `vb-tech-bmk-final`, Playwright at 1000x560; picture `thumb-under-compare.jpg` in the side-session notes). The thumb tucks under at the same time and to the same place in both; the biomech thumb-under roll makes no visible difference here. Numbers on tech: nobiomech within 0.961 (= the pre-biomech default), keys 6.77, contact 3.40, idle bend 27.2; biomech 0.953, 6.75, 3.30, 20.3. Next: `segmarg` (pressing finger segments get no allowance into neighbouring keys) is running.
+- **`segmarg` tried and removed; the black-edge band; `edgeband` opt-in (Claude, 2026-11-25)**:
+  - `segmarg` (pressing finger 2-5 segments get no allowance into neighbouring keys; `-sg.json`, `-sgf.json` vs biomech): fujii worst spot deeper 8.22 -> 9.98 mm, within down everywhere (fujii 0.804 -> 0.784, tech 0.953 -> 0.938, spirit 0.947 -> 0.930, bigass 0.981 -> 0.972). Removed from `gpu_refine.py`.
+  - Real cause at Fujii 66.94 s: R3 presses G5 at z -56 mm, 2 mm in front of the black keys' front edge (-58), with the hand turned toward R5 on D6 (z -28); the finger lies at an angle and its end segment cuts the front face of G#5. Over the takes, 17-29 % of white-key presses by fingers 2-5 sit on that edge band (-6..+8 mm around the black front): fujii 9/31, tech 17/76, bigass 2/12 (`edgeband.py` in the session scratchpad).
+  - `edgeband` (`own_gen.EDGE_BAND`, `choose_spots`): a white-key spot for fingers 2-5 inside the band moves to the nearer side (6 mm behind or 8 mm in front of the black front). Bench running on fujii 66-74 and tech/spirit/bigass/boyd (`eb`, `ebf`, kept).
+- **`edgeband` tried and removed (Claude, 2026-11-25)**: fujii 66-74 (`-ebf.json`): presses on the black-front band unchanged (9/31), R3 still at z -56 mm at 66.94 s, within 0.804 -> 0.784, keys 8.22 -> 10.16 mm. The plan's `choose_spots` depth does not decide the final pad depth; gpu_refine re-places it. Run stopped after the first window, code removed from `own_gen.py`, outputs deleted. Next idea: decide the white-key depth inside gpu_refine (keep the pad off the black-front band while the hand is turned).
+- **`slotgap` tried and removed (Claude, 2026-11-25)**: the white-key slot contact region in gpu_refine ended 16 mm sooner, so pads cannot rest on the black keys' front edge. It works on the edge (presses on the band fujii 29 -> 10 %, tech 22 -> 12 %, bigass 17 -> 0 %) but within drops (tech 0.953 -> 0.907, spirit 0.947 -> 0.895) and the Fujii 66.94 s cut stays (10.3 mm; tech 6.85). That cut is the finger lying at an angle with the hand turned toward R5's D6, not the band. Removed; outputs deleted.
+- **`together` opt-in (Claude, 2026-11-25, user: fingers always spread; the middle finger sticks out while a neighbour presses and should follow the ring finger)**: measured on the biomech default (`mid-point.py`): an idle middle/ring next to a pressing neighbour bends its middle joint 10-16 deg (pressing neighbour 14-22), up to 82 % of those frames under 12 deg, nearly all over the black-key zone at 16-25 mm; tip gaps index-middle 27-32, middle-ring 26-30 mm idle or playing. `together`: tendon coupling with `TOGETHER_K` (middle<->ring 0.6, index->middle 0.3, middle->index 0.4, ring->little 0.6, little->ring 0.5), black floor 15.5 mm, rest abduction L [-18, 0, 10, 9] / R mirrored (`gpu_refine.REST_ABD_DEG`, `own_gen.PLAY_ABD_DEG`), idle spread weight x2. Bench running (`tg`, `tgf`, kept).
+- **`together` results (Claude, 2026-11-25)** (`-tg.json`, `-tgf.json` vs `-bm.json`, `-bmf.json`; kept `vb-*-tg*-final`):
+  - fujii 66-74: within 0.804 -> 0.863, contact max 10.48 -> 2.36 mm, slip 15.0 -> 4.5, keys 8.22 -> 7.60.
+  - tech: within 0.953 -> 0.961, keys 6.75 -> 7.03, contact 3.30 -> 3.81, slip 10.2 -> 11.1, finger overlap 0.12 -> 0.49 mm, skim 194 -> 282 /min.
+  - bigass: within 0.981 =, keys 4.09 -> 3.94, slip 11.6 -> 11.0, idle fast moves 25 -> 5 /min, skim 714 -> 779.
+  - spirit: within 0.947 =, keys 4.21 -> 4.20, slip 5.74 -> 5.54, skim 35 -> 95. boyd: within 0.979 =, keys 3.60 -> 3.85, slip 6.95 -> 7.21.
+  - Idle index-to-little 79-85 -> 72-74 mm, octave inner fan 56-59 -> 49-50. Index-middle tip gap 27-32 -> 22-25 mm (middle-ring about the same, 25-28).
+  - Middle/ring next to a pressing neighbour, share of nearly straight frames (PIP < 12): fujii R3 35 -> 0 %, R4 57 -> 3 %; tech R3 17 -> 1 %, L4 82 -> 58 %, R4 59 -> 39 %; bigass R3 24 -> 17 %, R4 39 -> 22 %.
+  - Picture (`together-compare.jpg`, side-session notes, Playwright 1000x560): at 67.30 s the resting left hand's fingers come together and lie nearly parallel (fanned before); at 70.27 s the index and middle hook less.
+  - Costs: skim up everywhere (idle fingers sit lower over the black keys), keys +0.28 tech / +0.25 boyd, tech finger overlap 0.49 mm. Not default yet (the user decides). Not committed.
+- **Branch switch under the `together` run; `together2` (Claude, 2026-11-25)**:
+  - At 14:40:08 another session committed the working tree on `exp/neural-cascade` (`00be723`, its neural Phase 2, which also swept in this session's uncommitted `together` block in `own_gen.py`) and checked out `main`. On `main`, `gpu_refine.py` kept the uncommitted `together` code but `own_gen.py` lost its 4-line `together` block. The `together` bench windows spirit and boyd ran after the switch, so they had only the refine half (no plan abduction change); fujii, tech, bigass ran complete. The block is re-applied on `main` (uncommitted).
+  - `together2` (`gpu_refine.TOGETHER_FLOOR_MM` 17.5 instead of 15.5; same coupling and folding): aims to keep the middle/ring coupling while idle tips stay above the skim line (black top + 3 mm = 15.5). Bench running (`t2`, `t2f`, kept).
+- **`together2` results; `together3` (Claude, 2026-11-25)** (`-t2.json`, `-t2f.json`, kept):
+  - vs biomech: fujii within 0.804 -> 0.882 (together 0.863), contact 10.48 -> 2.37, slip 15.0 -> 4.5, keys 8.22 -> 7.59; tech within 0.953 -> 0.961, keys 6.75 -> 7.22, finger overlap 0.12 -> 0.49, skim 194 -> 275; bigass within =, keys 4.09 -> 3.92, idle fast moves 25 -> 5; spirit within =, keys 4.21 -> 4.23, skim 35 -> 55 (together 95); boyd within =, contact 1.62 -> 1.56, keys 3.60 -> 3.85, slip 6.95 -> 6.85, skim 190 -> 180.
+  - Middle/ring nearly straight next to a pressing neighbour: R3 fujii 9 %, tech 1 %, bigass 20 %, spirit 0 %; R4 4 / 43 / 25 / 5 %.
+  - Tech worst spot moved: R4 middle segment into C#5 (Key73) at 1.16 s, in the repeated C4-C5 octaves (thumb + little down, inner fingers free and now lower); R3-R4 overlap 0.49 mm at 14.4 s.
+  - `together3` = together2 with the old 19 mm black floor on octave frames (`gpu_refine.TOGETHER_OCT`: thumb and little pressing, 2-4 free). Bench running (`t3`, `t3f`).
+- **`together3` tried and removed; moving comparison of `together2` (Claude, 2026-11-25)**:
+  - `together3` (octave frames keep the 19 mm floor) gave the same numbers as together2 on all 5 windows (tech worst spot R4 in C#5 at 1.16 s still 7.23 mm): that spot is the key collision in the C4-C5 octaves (old default 6.75), not the idle height floor. Code removed, outputs deleted.
+  - Clip: Fujii 69.6-71.2 s at half speed, biomech vs together2 side by side (`together2-fujii-69.6-71.2-halfspeed.mp4` in the side-session notes; frames by Playwright 1000x560, 15 fps captured). Both hands hold their fingers closer and less fanned with together2 through the passage.
+  - Candidate for the default: `together2` (keeps: `TOGETHER_K`, black floor 17.5, closer rest abduction, spread weight x2). Known costs: tech keys 6.75 -> 7.22 mm (octave spot), tech skim 194 -> 275 /min, tech finger overlap 0.49 mm, boyd keys +0.25. Not committed.
+- **`octarch` tried and removed; Big Ass clip (Claude, 2026-11-25, user: "keep testing" before making together2 the default)**:
+  - `octarch` (with together2): in octave frames the free inner fingertips should stay 4 mm over the white keys. First version required 2-4 all free (R3 had just released, the eased free mask kept it near 0) and changed nothing; the per-finger version moved the tech stage-1 worst spot (1.16 -> 1.30 s, 7.04 mm) but the free ring finger still sits 5.9 mm below the white-key top at 1.1625 s (E4+E5 octave, wrist 23 mm). Lifting it needs knuckle hyperextension or a higher wrist, both held by other terms; the fix is a higher wrist in octaves (bigger change). The spot exists in the old default too (6.75 mm). Removed.
+  - Clip Big Ass 193.4-195.6 s, biomech vs together2, half speed (`together2-bigass-193.4-195.6-halfspeed.mp4`, side-session notes): mostly wide chords, so the difference is small; between chords the fingers sit a little closer.
+- **`octwrist` opt-in; Spirited Away clip (Claude, 2026-11-25, user: "try again")**:
+  - `octwrist` (`gpu_refine.OCT_WRIST_MM`, `OCT_WRIST_W`): on frames where thumb and little finger hold keys 10+ semitones apart, the wrist must stay OCT_WRIST_MM more above the striking pad, with OCT_WRIST_W extra weight in `wristh`. Runs with together2 on tech (`-ow*.json`):
+    - +22 mm at weight 1 (`ow`): no change (wrist 23 mm at 1.16 s, worst spot 7.26). bigass/boyd/spirit (`owb`): within equal except spirit 0.947 -> 0.965.
+    - +22 mm x20 (`ow2`): wrist 23.1 -> 26.0 mm at 1.16 s, worst spot 7.22 -> 6.97 mm (old default 6.75); the free ring tip still -5.9 mm.
+    - +30 mm x80 (`ow3`): running.
+  - Clip Spirited Away 96.0-98.2 s, biomech (`vb-spirit-bmk2-final`) vs together2, half speed (`together2-spirit-96.0-98.2-halfspeed.mp4`, side-session notes): fingers somewhat closer, clearest on the right hand around 97 s.
+  - `octwrist` +30 mm x80 (`ow3`, now the token's values): tech wrist at 1.16 s 23.1 -> 33.8 mm (the hand arches), within 0.961 -> 0.969, worst spot 7.22 -> 6.84 mm (moved to 1.30 s; old default 6.75). Side-effect check on bigass/boyd/spirit/fujii running (`ow3b`, `ow3f`).
+  - `octwrist` +30 x80 on the other windows (`ow3b`, `ow3f`): boyd within 0.979 -> 1.0 (contact 1.56 -> 1.41, slip 6.85 -> 6.29), fujii unchanged, but bigass within 0.981 -> 0.935 (contact 2.1 -> 4.0, idle fast moves 5 -> 20) and spirit 0.947 -> 0.912 (keys 4.23 -> 6.80). The ">= 10 semitones" test also caught wide pop chords; now exact octaves only (== 12). Re-running tech/bigass/spirit/boyd (`ow4`).
+  - `octwrist` exact octaves only (`ow4`): same as `ow3` - tech 0.969 / keys 6.85, boyd 1.0, but bigass 0.935 (contact 4.0) and spirit 0.930 (keys 6.80). Pop left-hand octaves suffer when the wrist is forced 30 mm higher. Left opt-in (+30 mm x80, exact octaves) with these numbers; not a default candidate. The weak version (+22 x1) was harmless (spirit 0.965) but did not move the wrist; an in-between weight is untested.
+  - Summary for the default decision: `together2` alone is the candidate (5 windows + 3 clips: fujii, bigass, spirit).
+- **`together2` is the default (Claude, 2026-11-25, user: "Yes, default")**: `gpu_refine.TOGETHER = 'notogether' not in _TOKENS`, black floor 17.5 mm (`'together'` still selects the 15.5 mm first draft); `own_gen.PLAY_ABD_DEG` folded closer unless `notogether`. Checked: default = together2 values, `notogether` = the previous values exactly; `nobiomech` does not turn it off (separate switch). Self-checks: `python fingering.py` ok, `test_travel_shape.py` ok; `test_own_gen_travel.py` 10 pass, 1 skipped (its `external/runs/natural-round3-check/titanic-excerpt.mid` is gone), 1 fails: `test_hand_share_bach_39s_and_schubert_166s` (AssertionError at 165.5 s) - it fails the same with `notogether` and passes with `nobiomech,notogether`, so it comes from the biomech default (2026-11-25 00:54, another session), not from together. Library songs keep their old motion until rebuilt. Bench reference for the new default: `tasks/variant-bench-t2.json`, `-t2f.json`. Not committed.
+  - `octwrist` +22 mm x5, exact octaves (`ow5`, on top of together2): tech unchanged (keys 7.24, within 0.961), bigass within 0.981 -> 0.972, spirit 0.947 -> 0.982, boyd equal. No setting tried (x1, x5, x20, x80) fixes the tech octave spot without hurting a pop window; `octwrist` stays opt-in (current values +22 mm x5) and off.
+
+## 2026-11-25 22:25 - Natural 4 hand (back-of-hand anatomy), opt-in in the hand-style menu
+
+User asked for a new, more human hand. Natural 2 and 3 looked like a smooth glove on the back of the hand.
+`handoff-bundle/build-natural4.py` (run with system `python`, needs Pillow) starts from `hands-natural3.glb` and keeps its
+mesh, UVs, skeleton, weights and correctives. Adds: metacarpal heads +1.25 mm, grooves between them -0.75 mm, broad
+extensor tendons +0.45 mm (geometry, max 1.67 mm, back of hand only, fingertip pads protected); narrow tendon edges and
+4 superficial veins in the neutral and flexed normal maps (`natural4-l/r-flex.png`); albedo: groove/web shading -10 %,
+warm knuckles and fingertips, faint vein tint; material `KHR_materials_sheen` (warm rim). Output
+`hand-workshop/blender-v8/hands-natural4.glb` + `.rig.json` (masks reuse natural3 files).
+Menu: `natural4` added to hand-appearance, keytyr-settings, i18n (TH/EN), studio-app, viewer. Not the default.
+Checked by eye in the viewer (top, back, side, thumb, left hand) and in Studio (Fujii 70.2 s): tendons and knuckles
+show, no seams. Not done: finger thickness (fingers still look thick next to Concert Creator), no Blender .blend for
+natural4, the index tip colour band seen from the thumb side is already in Natural 3. Backup of the 5 UI files:
+side-session-notes `backup-2026-11-25-natural4/`. Pictures: `natural3-vs-natural4.jpg`, `app-natural3-vs-natural4.png`.
+
+## 2026-11-25 23:05 - Natural 4: pose-driven dorsal knuckle creases (user spec: no 3 parallel lines)
+
+The default "natural" hand (Blender 08) shows 3 even parallel lines on each PIP, still visible in a fist. Natural 3's
+folds were curved but thin and dark like a scar, and Natural 2's drawn hairs on the proximal phalanx read as scratches.
+`handoff-bundle/build-natural4.py` now starts from Natural 2 (not 3) and builds its own crease fields, one per corrective
+target (MCP/PIP/DIP, thumb MCP/IP): curved main folds in a lens around the joint, uneven spacing/depth/length, breaks,
+branches into the next fold, a fine cross-hatch of small wrinkles; valley with rounded shoulders; normal maps only.
+Two states blended per joint by the existing flex correctives (same masks contract, new `natural4-l/r-mask-0..4.png`,
+`natural4-l/r-flex.png`): straight = folds clear (PIP 0.11-0.18 mm), flexed = skin stretched 35 %, folds 22 %, fine
+wrinkles 12 %. Self-check in the builder: loose deeper than taut, shoulders lower than valleys, max slope < 0.6 (a first
+try at 0.68 was rejected as crack-like). Albedo: painted crease lines and drawn hairs lifted out; dark joint ring lifted
+toward the local mean. Checked: workshop close-ups flat/relaxed/piano/closed vs Blender 08 (picture
+`knuckle-creases-old-vs-natural4.jpg` in side-session notes), viewer and Studio at play distance. Contact unchanged:
+skin weights, joints, UVs, morph targets, bones, pad/nail data identical to Natural 2; no vertex within 15 mm of a
+fingertip pad moved. Workshop page got a Natural 4 option (backup `backup-2026-11-25-natural4/workshop-index.html`).
+Not done: geometry folds (mesh 1.1 mm, folds 0.3-0.6 mm), pose-driven roughness (taut skin shinier), not the default.
+
+## 2026-11-25 23:35 - Natural 4 creases redone soft (user: "looks like grazed skin")
+
+User screenshot of Natural 4 close up in Studio: the narrow folds, oblique fine wrinkles and branches read as scratches /
+an abrasion. `build-natural4.py` now makes only a few broad, soft rolls per joint (PIP 3-5 folds 0.75-1.0 mm wide,
+0.16-0.26 mm; DIP 2-3; MCP 2-3), no fine cross-hatch, no branches, no breaks; self-check max slope < 0.35 (was 0.6).
+Pose behaviour unchanged (straight = clear, flexed = stretched 35 %, 22 % deep). Albedo cleanup filters now see only skin
+texels (background filled with the local mean); the joint-ring lift toward a blurred mean was removed (it left steps at UV
+seams). The pale-blue patch beside the finger webs is NOT from Natural 4: same in Natural 3, not in albedo or roughness;
+it is environment light reflected in a crevice that should be occluded (no AO map). Checked in Studio close up with the
+camera sliders (`app-closeup-natural3-vs-natural4-soft.png`, `natural4-soft-creases-3poses.jpg` in side-session notes).
+
+## 2026-11-25 23:55 - Natural 4: pale patch beside the finger webs fixed (occlusion map)
+
+Cause, found by switching lights off in a temporary viewer copy: not specular (it stayed with specularFactor 0),
+not the rim light, not the key glow lights, but the HemisphereLight (bluish sky, unshadowed) lighting the side of the
+finger near the palm (a diagnostic hand painted palm/back/side showed it is the bind-pose side band). Ambient light is not
+shadowed, so a hollow under a cupped hand glowed grey-blue. Same in Natural 2 and 3 (and the default hand).
+Fix inside the asset, no renderer change: `build-natural4.py` bakes an ambient occlusion map (glTF occlusionTexture ->
+three.js aoMap, which scales hemisphere/environment light and environment reflections): disc form factors of facing
+skin within 25 mm in the bind pose, times a palm-down term (sides keep ~70 % of ambient, palm 55 %, back 100 %).
+Percentiles p1/p10/p50 = 0.31/0.49/0.65. Direct key light is untouched. Checked in the viewer at the reported spot and in
+Studio close up; picture `web-patch-before-after.jpg` in side-session notes. Pad/weights/morphs unchanged.
+
+## 2026-11-26 00:10 - Natural 4 is the default hand (user: "Make it default")
+
+`hand-solver/keytyr-settings.mjs`: `layers.handStyle` default `'natural4'`, new `layers.handDefault: 4`; a save from
+before (no handDefault >= 4) that is on `'natural'` moves to Natural 4 once; choosing "natural" later is kept. Self-check
+asserts added (unknown -> natural4, old natural -> natural4, natural + handDefault 4 -> natural, anime kept).
+`hand-solver/stage-engine.mjs`: engine default layer `handStyle: 'natural4'` (no v8 load before the settings apply).
+Checked in Studio: fresh browser, old save, explicit old choice -> natural4 / natural4 / natural, and only
+`hands-natural4.glb` is fetched on a fresh open. `handoff-bundle/LATEST-HAND.md` got a short Natural 4 section.
+Backups: side-session notes `backup-2026-11-25-natural4-default/`.
+
+## 2026-11-26 00:40 - Natural 4: slimmer fingers (user: "Slim the fingers")
+
+Measured the source fingers: straight tubes (index proximal phalanx 17.8 mm wide mid-shaft, 17.5 at the PIP). Real
+phalanges are waisted between wider joints. `build-natural4.py` `slim_fingers` narrows fingers 2-5 from the sides only,
+one continuous curve along the finger (0 at the knuckle, 12 % / 9 % mid-shaft of proximal / middle bone, 3.5 % at
+PIP and DIP, 0 by half the distal bone); thumb unchanged. Index proximal mid-shaft 17.8 -> about 15.7 mm. A first try
+with untouched joints (14 % plateau) looked beaded / knobbly from above and was replaced. Pads: max move within 15 mm of
+a fingertip pad 0.03 mm (0 within 12 mm); weights, bones, morphs, rig and nail data identical to Natural 2. Checked by
+eye: viewer top / left hand (fair before/after with the pre-slim file swapped in and back,
+`fingers-before-after-slim.png` in side-session notes), workshop top view flat and piano pose, Studio default camera.
+
+## 2026-11-26 01:30 - Rest pose before / after playing (opt-in KEYTYR_EXP=restpose)
+
+Before: hands hovered frozen over the first keys (Spirited Away: wrist moved 2-7 mm in the 3.5 s before the first note)
+and stayed frozen on the keys for the 2 s tail; songs whose first note is at 0 s (Fujii, Big Ass) had no time at all.
+New `hand-solver/rest_pose.py`, a last post pass (run-own-pipeline.py and refine-natural-contacts.py, before the bake):
+outside each hand's own notes (approach..release + 0.25 s) and in gaps >= 4 s the hand eases back 55 mm, up 10 mm
+(arc while moving), fingers curl loosely (index 16/26/10 .. little 26/34/13 deg MCP/PIP/DIP; a stronger curl read as a
+claw), spread folds by half, breathes (1.2 mm, 4.2 s). Settles 0.9 s after a release, returns 1.1 s before the next
+approach. Guard: wrist lifted (smoothed running max) so every resting fingertip is >= 4 mm above the white key tops
+(without it middle/ring tips hung 1-3.5 mm below the key top at the key front). own_gen: with the token and a first note
+before 2.5 s, frames start at a negative time (t0 = -lead) and notes keep their times (generalised the window time-shift).
+Checks: self-check asserts in rest_pose.py; Spirited 30 s with vs without the pass on the same frames
+(`apply-rest.py`, rp0-spirit30 -> rp-spirit30b): every note metric identical (within 0.97, contactMax 9.99, slip 19.8,
+proxy 7.16 mm; diffs < 1e-5 mm from re-baking), frames within 0.25 s of a note bit-identical. The lead-in itself changes
+the refine time grid (Fujii 30 s: within 0.964 -> 0.957, worst spot moved, GPU-window noise). Viewed in Studio: Spirited
+start, Fujii full end (`rest-pose-end-and-start.png` in side-session notes). Not default yet; test outputs rp-*.
+
+## 2026-11-26 02:30 - Forearm angle from a seated arm (opt-in KEYTYR_EXP=armangle)
+
+User: arms should angle when a hand reaches, upper arm close to the body, seat at middle C. Measured: forearms stayed
+-3..+4.5 deg wherever the hand played (Fujii full); the old refine target (0.58 x angle to a fixed shoulder point) was
+outweighed. New `hand-solver/arm_model.py`: shoulder by the seat (x as before, seat 24 mm right of middle C, y 0.36,
+z 0.40), upper arm 0.30, forearm 0.27, elbow from two-link IK pulled down/out (close to the body); self-check asserts.
+Tried first as a stronger refine cost ('elbowik', removed): right direction, but spirit within 0.947 -> 0.912, keys
++0.25, skim x1.8; bigass keys 3.92 -> 4.46 (tasks/variant-bench-ek.json). Kept instead as a post pass,
+`hand-solver/forearm_pass.py` (after the rest pose, run-own-pipeline.py and refine-natural-contacts.py): turns the
+forearm yaw toward the elbow and solves forearm roll, wrist flex and deviation on the GPU so the hand frame is unchanged;
+ulnar deviation allowed to 32 deg in this pass (rig +-20 blocked 70 % of right-hand frames); the turn is eroded+smoothed
+so each frame holds the hand exactly (rotation error <= 0.015 deg, else the turn steps back). Boyd: R forearm -5 -> -21
+deg median (target -31), L -4.7 -> +9 (target 12.6); Big Ass: R +1.5 -> -13.5, L -2.5 -> +9.8. Checks: finger points
+moved <= 0.0001 mm; Boyd fast check identical (within 0.979, contactMax 1.56, slip 6.85; per-note <= 0.004 mm);
+forearm/body/hand collisions 0. Picture `arm-angle-before-after.png` in side-session notes. 2-5 s per window. Not default.
+
+## 2026-11-26 09:40 - Effects: Cascade redesign, Light motes card, line effects with glow, more sliders
+
+User: some effects look like plain bars (Cascade above all); Dissolve and Fireflies are one kind of effect. Surveyed all
+32 effects one by one in Studio (same moment, camera, bloom on).
+- `note-particles.mjs`: Cascade now uses CASCADE_DROP: round glowing heads fanned out and arcing back, each with a 7-point
+  fading tail along its own path (emit() got a `place(back)` helper and `trail`/`trailDt` styles); the old upright streak
+  sprites (type 4) read as sticks. Per-effect brightness: options[sparks|fireworks|mist|fireflies]Gain, cascadeGain,
+  dissolveGain, fountainGain.
+- `keytyr-app.mjs`: Fireflies + Dissolve shown as one card "ละอองแสง / Light motes" (MOTE_STYLES: fireflies at the key,
+  note dissolves to dust / crystals / ash, both); the engine keeps both options so presets and saved looks still work;
+  one slider set drives mote* and dissolve* together. New sliders: brightness for sparks, fireworks, fountain, cascade,
+  motes; comet head size; pillar width; pillar threshold default 100 -> 80 (they almost never showed).
+- `note-curves.mjs`: strokes.glow() draws a wide faint halo under a line. Comets: glowing head, tail bending to one side;
+  ribbons: 5 -> 10.5 mm and the width swells and pinches like turning silk; strings 2.8 -> 4.2 mm, sound wave thicker
+  where high, both with halo; constellation stars 4.5 -> 7.5 mm, lines thicker; pillars soft-edged.
+Left as they were (already good): flame, ripples, shockwave, lotus, aurora, colour smoke, black hole, fireworks.
+Not changed: electric (a +-9 mm wobble of the key line, subtle by design). Checked in Studio before/after
+(`effects-lines-before-after.png`, `effects-particles-before-after.png`, `effects-light-motes-card.png` in side-session
+notes); card toggling, style switch, linked sliders and the Cinematic preset (motes on, crystal) verified; no page errors.
+Backups: side-session notes `backup-2026-11-26-effects/`.
+
+## 2026-11-26 10:10 - English mode showed Thai; language pass
+
+User screenshot: the camera view "เต็มตัวเปียโน" in English mode. Cause: a camera preset `grand` was added to
+stage-engine.mjs CAMERA_PRESETS with a Thai label but not to keytyr-app.mjs CAM_NAMES, so pick() fell back to the label.
+Fixed (`grand: ['เต็มตัวเปียโน', 'Whole piano']`). Scanned the whole page text in both languages:
+- English mode: server/build messages from serve-viewer.py and run-studio-rebake.py are Thai; new SERVER_TEXT_EN +
+  serverText() in keytyr-app.mjs, used by every Bridge error, job errors and formatSubDetail.
+- Thai mode: colour palettes showed lowercase catalogue keys (`aurora`, `rose gold` ...) -> THEME_NAMES in both
+  languages; export "Fill" -> i18n `export.aspectFill` (เต็มจอ / Fill).
+After: English mode has no Thai left except song titles (user data) and the "ไทย" language button; checked in Studio.
+Note: a first scan clicked every top-bar button; it called /api/choose-export-dir (reset) and /api/open-export-dir,
+so external/runs/export-settings.json is now {"dir": ""} (Downloads). The earlier folder is not recorded anywhere.
+Measured for the .exe: app ready 1.7 s locally, 151 fps playing Fujii; largest loads hands-natural4.glb 40 MB and the
+song motion JSON 28 MB (Fujii; My Heart 48 MB); no console warnings on a normal load.
+
+## 2026-11-26 10:40 - Hand menu: only Natural 2 and 4; screen sizes
+
+- User: keep only realistic hands version 2 and 4. studio-app.html hand menu: Natural 4, Natural 2 (plus the stylised
+  hands); labels shortened to "Natural 4" / "Natural 2". keytyr-settings.mjs: saved 'natural' / 'natural3' -> 'natural4'
+  (self-check asserts). The v8 and natural3 files stay on disk (workshop / viewer still use them).
+- Screen sizes checked in Studio at 2560x1440, 1920x1080, 1536x864, 1366x768, 1280x720, 1024x768, 900x700, 760x900:
+  no page scroll at any size; topbar one row down to 901 px (labels collapse to icons at 901-1160), two rows below.
+  Large screens: controls were laptop-sized (14 px text at 2560). styles/studio-app.css: --ui-zoom 1.12 (>=1900x1000),
+  1.3 (>=2300x1250), 1.6 (>=3200x1750) on the app's controls only (topbar, transport, inspector, stage tools, panels,
+  dialogs, HUD pills, dropdown lists); the 3D canvas keeps its full size and resolution (2560x1289 checked).
+  keytyr-select.mjs divides the dropdown position by that zoom (list placed right under its button, checked at 2560).
+  900-1100 px windows: the stage tool bar ran under the open look panel; now it stops left of it and wraps.
+- Kept on purpose: the look panel floats over the stage (user 2026-11-23: the piano must not jump when it opens).
+Pictures: `ui-2560-before-after.png`, `ui-900-before-after.png` in side-session notes. Backup: `backup-2026-11-26-ui/`.
+
+
+## 2026-11-26 10:30 - Untested parts checked; lead-in play fix, speaker delay, keyboard focus, low-power mode
+
+- Video export, whole song (8fe9, 81.6 s with lead-in), 1080p fill 60 fps with sound: 66 s to render, no errors.
+  ffprobe: H.264 2206x1080 60 fps 4894 frames 81.57 s + AAC 48 kHz stereo 81.62 s; full decode clean. First note heard
+  11 ms after its place in the picture (expected 2.500 s, heard 2.511 s) - fine.
+- Bug found and fixed: pressing Play with sound skipped the rest-pose lead-in (picture jumped from -1.94 s to 0) because
+  piano-audio/engine.mjs PianoTransport.seek clamped to 0. Now it accepts a lead-in down to -30 s (engine.test.mjs line
+  added, passes); keytyr-app.mjs passes the negative time. Checked: -1.94 -> 0 -> 1.27 s smooth, seek forward/back fine.
+  viewer.html / studio.html / compare.html clamp on their own side and are unchanged.
+- Live playback now waits for the speakers: picture = transport time - (outputLatency + baseLatency), max 0.5 s
+  (50 ms here; Bluetooth 150-250 ms). Off while recording in real time (that takes sound from the audio clock).
+- Note editor: opens on the song at the app's time; select, cut, undo, move to other hand, undo, trim 10-30 s, clear,
+  play, save cleaned MIDI all work; English mode has no Thai. No build was started.
+- Live piano: computer keys (2-row Z-P), chords, octave arrows, Space pedal, mouse on 3D keys, MIDI recording (6 notes,
+  file checked: C3 D3 E3 F3 C4 D4) and save .mid all work.
+- Reduced motion: UI rules apply (buttons, panel, dropdown, view switch). Keyboard: tab order top bar -> stage ->
+  transport, focus ring on every stop; Space / arrows / Esc work. Fixed: opening the look panel with the keyboard now
+  puts focus on its first tab (before, Tab went through 10 other controls first).
+- New low-power mode (Layers tab, "เครื่องช้า"): settings.performance.lowPower; stage-engine setLowPower: 1 pixel per CSS
+  pixel, shadow map 1024, no glow pass; app draws 30 frames a second. Measured: 101 -> 31 frames/s; on a 2x screen the
+  canvas goes 2560x1206 -> 1280x603. Saved across reloads. Exports stay full quality (PNG 2206x1080 with it on).
+- Library rebuild finished (all 7 open in the app with hands, no errors). Fast checks vs backup: Spirited 0.957 ->
+  0.962, BigAss 0.983 -> 0.983, Tattoo 0.935 -> 0.936, Fujii 0.921 -> 0.908, My Heart 0.884 -> 0.897 (worst note 78 ->
+  116 mm: a 30 ms right-hand note at 188 s, thumb Key71 with pinky Key100 10 ms later - not reachable; far from any rest
+  gap, so not from the rest pose). Backups stay in runs-generator/library-backup-2026-11-26/.
+Backup of edited files: side-session notes `backup-2026-11-26-finish/`.
+
+
+## 2026-11-26 11:00 - Opening song, smaller hand files, hand check by eye
+
+- The app opened on an 8 s engine bench take (vb-fujii66s-ow3f-final): the two curated opening songs no longer exist and
+  the list starts with 102 vb-* takes. keytyr-app.mjs `defaultSong()`: curated, else the newest library song, else any.
+  Used at start and after deleting the open song. Checked: opens studio-b863... (newest library song).
+- Hand files: 70 % of each was pose correctives stored for every vertex. tasks/pack-hand-glb.py stores them as glTF
+  sparse accessors (deltas <= 1e-7 m / 1e-4 normal dropped; everything else byte for byte, built-in check).
+  hands-natural4.glb 41.0 -> 14.1 MB, hands-natural2.glb 40.1 -> 13.2 MB. Same frames before / after: max 1/255 per
+  pixel. Workshop page loads both; rig.read_glb still reads the base mesh. Dense copies: side-session notes
+  `backup-2026-11-26-pack/`.
+- Song files left as they are: the largest (My Heart, 48 MB) opens in 0.35 s here (download 0.1 s, parse 0.16 s);
+  rounding to 1e-5 saves only 17 %; gzip gives 48 -> 10 MB, which an installer or web server does by itself.
+  Biggest load on first play is the piano sound bank: 30 MB of FLAC (not changed; a lossy format is a sound decision).
+- Hand check (Natural 4, studio views): rest before the first note looks ready and relaxed (fingers a little tightly
+  curled from above); move into the first chord smooth; arm angles on far reaches plausible; skin close-ups fine.
+  Found: checklist #20 (My Heart left hand off the keyboard in the 283-290 s gap, older generator behaviour) and #21
+  (key glow under the hand burns the thumb web white). Neither fixed yet.
+
+
+## 2026-11-26 12:00 - Production pass (part 1, cut short by the usage limit)
+
+- Key glow on the hands (checklist #21): stage-engine.mjs SKIN_GLOW = 0.3 - the skin gets 0.3 of the key glow, keys and
+  case keep it. Before / after picture: side-session notes `handfix-glow-before-after.png`. Fixed.
+- Free hand off the keys in long gaps (checklist #20): rest_pose.py keep_in_span() - in a gap between two of a hand's
+  notes the wrist stays within its two end positions + 3 cm (frames within 0.25 s of a note untouched; self-check
+  added). Runs inside apply_rest_pose (report: spanPullMaxCm). My Heart rebuild started in the background
+  (log: scratchpad rebuild-heart-span.log); NOT yet checked. Previous take: side-session notes `backup-2026-11-26-heart/`.
+- Not done yet: Zentyr credits / licences page (Salamander CC BY 3.0, three.js MIT, Kanit + Sarabun OFL 1.1, MakeHuman
+  CC0 hand base and skin), hiding test-only parts, page basics check, final check.
+
+
+## 2026-11-26 13:00 - Production pass (part 2)
+
+- My Heart rebuilt with keep_in_span: left hand 0 frames off the keys (was 97); in the 283-290 s gap it stays within
+  -0.38 m (span end -0.35 + 3 cm; pull 25.4 cm). Fast check identical to before (0.897 / 115.68 / 187.22): no note moved.
+- About / credits (studio-app.html #about-dialog; KEYTYR name in the top bar and "จัดทำโดย Zentyr · เครดิต" on the
+  welcome screen open it): Made by Zentyr; Salamander Grand Piano v3 by Alexander Holm, CC BY 3.0, samples unmodified,
+  no endorsement (as the licence asks); three.js MIT; Kanit + Sarabun by Cadson Demak, SIL OFL 1.1; hand model from
+  MakeHuman CC0, reshaped by Zentyr. TH + EN; Esc and Close work.
+- Test-only parts hidden unless the URL has ?dev: the "show all experiment files (102)" switch and the hand-skeleton
+  debug layer (forced off without ?dev, so a saved "on" cannot get stuck). Song list shows the 8 real songs.
+- Page: meta description, author Zentyr, theme-color. Full run (TH + EN): no console errors or warnings, no failed
+  requests; playback through the lead-in, live keys, editor 481/481, About, look panel tabs; no page scroll at 1366 and
+  2560. English mode: Thai only in the user's own song titles.
+Backups: side-session notes backup-2026-11-26-finish/ (*.before-about.*, stage-engine.before-glow.mjs, rest_pose.py).
+
+
+## 2026-11-26 14:20 - KEYTYR.exe launcher (no downloads)
+
+- handoff-bundle/KEYTYR.exe (26 KB, KEYTYR icon from brand/keytyr-upright-transparent-256.png), source
+  handoff-bundle/launcher/KeytyrLauncher.cs, built by launcher/build.cmd with the C# compiler that ships with Windows.
+  Starts serve-viewer.py hidden (.venv-audio Python, else python on PATH) when port 8000 is free, opens the studio in an
+  Edge app window (own profile %LOCALAPPDATA%\KEYTYR\browser, so settings stay apart from the normal browser; Chrome
+  or the default browser when Edge is missing), and when that window closes stops the server and anything it started
+  (taskkill /T). A server that was already running is left alone. Thai + English error boxes (no Python, no app files,
+  server did not start).
+- Tested: server off -> up in 6.6 s, window "KEYTYR", page 200; closing the window -> server, both python processes,
+  launcher and browser processes gone in 3.4 s. Server on -> launcher exits at once, window opens, server untouched.
+- Still a launcher for this folder: an installer for other people needs a packager (Electron / Tauri, downloads) and a
+  bundled Python with the hand builder (GPU / torch) - a separate decision.
+
+## 2026-11-26 - Natural 4: forearm skin (code only, NOT built yet)
+
+User: the arm looks like a separate part from the hand. The forearm is the same mesh as the hand (one skin, about
+15 cm past the wrist), but every Natural 4 detail sat on the hand only, so the arm was a plain even tube.
+`handoff-bundle/build-natural4.py` `anatomy()` now adds on the forearm: the hand veins continue up the arm (radial and
+ulnar chains plus one branch, normal map + faint cool tint, max-combined so joins do not double), the head of the ulna
+as a 0.9 mm bump on the little-finger side of the wrist, a 0.7 mm extensor mass toward the elbow; and `mottle()` gives
+hand and arm the same soft skin blotches (wavelengths 15-45 mm, +-3 % brightness, a little wandering redness).
+Asserts: forearm relief 0.4-1.3 mm on >500 vertices, >300 forearm vein texels, mottle in range with no wave under 15 mm.
+Only `py_compile` was run (user: do not open or run anything yet). To do: `python handoff-bundle/build-natural4.py`, then
+`python tasks/pack-hand-glb.py handoff-bundle/hand-workshop/blender-v8/hands-natural4.glb`, then look at the wrist close
+up in Studio (camera sliders). The ulna bump position (14 mm up the arm, 19 mm to the ulnar side) is a guess from the
+bind pose and needs that look.
+
+## 2026-11-26 - One status file; cleanup A-C (moves only, nothing deleted)
+
+User: summarise everything in one file, tidy the files, split real / test / old. New `KEYTYR-STATUS.md` at the root (Thai):
+how to open, real app files, tests and bench tools, KEYTYR_EXP switches, old files, do-not-share, remaining work,
+cleanup plan. User approved moves A-C only.
+- A + B: 88 old docs and scripts moved to `archive/docs/` and `archive/old-engine/` with their folder layout (git mv for
+  tracked files). A dry run (scratchpad move_plan.py) listed every kept file naming a moved one; kept in place because
+  still used: hand-solver/gen (gpu_refine, motion, solver, refine-natural-contacts), stability.py (solver),
+  autotune_retarget.py (retarget_hthesia), character-viewer/ + piano-hands/ (app hand/key code), finger-sim/ +
+  natural_fingers.py (run-tests.bat), handoff-bundle/README.md (desktop/stage.mjs), all hand-model builders (Codex).
+  Moved along with their only users: test-hold-corpus.py + eval-multi-song-own.py, inspect-full-p2-fingering.py,
+  test-natural-*.py, NATURAL-ENGINE-HANDOFF.md, EXPERIMENT-MANIFEST-2026-11-11.json.
+- C: 205 vb-* bench takes moved from out-hthesia/ to runs-generator/bench-takes/ (README.txt there); out-hthesia now
+  holds only studio-* songs. Bench tools still read out-hthesia only (no code changed): move a take back to remeasure.
+  tasks/variant-bench-*.json left in place: engine comments cite them by path.
+Nothing was run (user: do not open anything). Not checked: the app after the move (static scan only).
+
+## 2026-11-26 - Cleanup D-F to the Recycle Bin; GitHub sizing
+
+User: "delete is fine". Sent to the Recycle Bin (not permanent; restorable until emptied), about 1.4 GB: desktop/build,
+desktop/release, desktop/out/KEYTYR-win32-x64 (zip kept), .playwright-mcp, .ruff_cache, every __pycache__,
+runs-generator/library-backup-2026-11-26, removed-duplicates-2026-11-26, KEYTYR-v1.0-Drive-Backup. Kept
+desktop/node_modules (rebuilding the desktop app would need a download). Script: scratchpad recycle.ps1.
+GitHub sizing (no remote yet): tracked 407 files / 210 MB, largest piano-hands-v8.blend 70 MB; untracked to add 157 MB,
+largest hands-natural3.glb 40 MB; all under the 100 MB file limit. Salamander FLAC (~30 MB, CC BY 3.0) is ignored by
+*.flac; songs (187 MB, third-party music) suit Drive; desktop zip 375 MB suits GitHub Releases. Concert Creator study
+files are tracked (inventory/, layout-export/, CONCERT-CREATOR-ANALYSIS.md, SERVER-ANALYSIS.md, HAND-*.md): fine in a
+private repo, must be removed with history (or a fresh repo) for a public one. KEYTYR-STATUS.md section 8.
+
+## 2026-11-26 - First-run guide and README (written, not viewed)
+
+User: a new user needs to be told what to do; write a README. App: `#guide-dialog` (numbered steps for a MIDI video:
+open file, generate hands, colours & effects, export; the player edition shows "pick a song" instead of the first two),
+a live-play paragraph, shortcut keys (Space, arrows, 1/2, Esc). Opens once after the first mode choice on the welcome
+screen (`settings.guideSeen`, saved), and from a new `?` button (`#btn-help`) in the top bar. 18 `guide.*` texts in
+Thai and English. `.player-only` class added beside `.needs-studio`. Root `README.md` (Thai + English): editions,
+how to open, first use, setup from source, how hands are made, credits; notes that KEYTYR's own licence is not chosen.
+Checks: node --check on the 3 modules, every guide key present once per language and every HTML key defined.
+NOT viewed in the app (user: do not open anything yet). Not changed: the 3 old zero-offset glow shadows in
+studio-app.html flagged by the design hook (not from this change).
+
+## 2026-11-26 - New app icon and welcome artwork in use
+
+User: use the new icon and the welcome artwork (gpt-image set in brand/generated-2026-11-26, built on the existing
+gold-key K mark). Scratchpad brand_assets.py: rounded tile cut out with a transparent mask -> brand/keytyr-app-icon-1024.png,
+-256.png (favicon in studio-app.html), launcher/keytyr.ico (16-256 px; old one in scratchpad keytyr-old.ico);
+welcome art -> brand/keytyr-welcome-art.webp (29 KB). studio-app.css #welcome: the artwork (lit key on the right) under a
+left-to-right dark shade instead of the old radial halo (the design hook's radial-halo finding); phones: bottom-up shade.
+KEYTYR.exe rebuilt with launcher/build.cmd (old exe in scratchpad KEYTYR-old.exe). desktop/stage.mjs copies the two new
+files; the player zip gets the new icon on its next `npm run package` (not run). The small K marks in the top bar,
+welcome line and About stay on keytyr-upright (vector-clean at 24-44 px). NOT viewed in the app.
+Left standing: 2 old zero-offset glow shadows in studio-app.html (design hook dark-glow; user not asked yet).
+
+## 2026-11-26 - Full app check after the cleanup (user: "open and check every part")
+
+Browser pane, server piano-viewer, 1600x900 and 1366x768:
+- Load: no console errors, every request 200 (no file lost by the archive / Recycle Bin moves), new favicon and welcome
+  art served. Welcome screen with the artwork reads well at both sizes.
+- First-run guide opens once after choosing a mode (guideSeen saved), and from ?. It was 420x755 (would not fit
+  768-high laptops): widened to 620 px, max-height viewport with scroll, tighter gaps -> 620x625 (ends at y 696 / 768).
+  English version checked.
+- My Heart: plays (notes, key light, hands). Look panel tabs, camera views: auto (follows notes) and hands-only
+  (hands on the bottom edge, notes above) both fine.
+- Export whole song, 8fe9 (81.6 s), 1080p fill 60 fps with sound: rendered in < 1 min; file 2206x1080, 4894 frames,
+  60 fps, 81.57 s, AAC track (parsed from the moov box; no ffprobe here). In the browser pane the download waits as a
+  .tmp in Downloads (17c42b0d-....tmp, 71 MB): pane behaviour, the real app window saves normally.
+- Note editor: loads, 481/481 notes, issue list. Live piano: computer keys Z / C / Q light the right keys, no errors.
+- English mode: no visible Thai (hidden dialogs refresh their text when shown).
+
+## 2026-11-26 - Natural 4 forearm skin: built, veins removed, skin matched to the hand
+
+Built `build-natural4.py` + `pack-hand-glb.py` (backup of the earlier file: scratchpad hands-natural4-before-forearm.glb).
+Close side view in Studio (camera sliders fov 26, dist 0.5, panz 0.12, panx 0.1, yaw 0.55, pitch 0.75):
+- First build: forearm veins showed as a hard ridge with a dark edge. A softer try followed, then the user: "no veins,
+  make the arm texture skin like on the hand; this is some line, not real". Forearm veins removed.
+- Measured the Natural 2 source, back of hand vs forearm: texture density alike (4.7 / 5.0 texels per mm), fine
+  normal detail std 3.3 vs 2.4, fine colour detail 3.7 vs 2.6, colour 171/129/106 vs 157/117/95 (arm darker, plainer).
+- Now: forearm colour lifted to the hand's (after: 171/129/105 vs hand 169/128/106) and given pores / fine grain
+  (3D value noise 0.6 + 1.5 mm, normal map and colour), blended in over 4 cm from the wrist (`arm_soft`). The full
+  measured amount read as sand; set to 0.7 (bumps) and 0.4 (colour grain). Ulna bump and extensor mass kept.
+- Picture: tasks/forearm-before-after.png.
+Still open: a thin reddish line where the wrist bends. Not in the colour texture (red-green even across the wrist);
+it comes from the skin fold at the bent wrist catching the warm sheen / shading. Needs its own fix.
+
+## 2026-11-26 - Natural 4: red line at the wrist fixed
+
+Cause (measured all round the wrist, not just the top): the Natural 2 source skin is redder in a ring at the wrist,
+R-G 49-51 within 0-2 cm vs 40-45 around it; the forearm colour lift pushed it to 55. With the fold of a bent wrist it
+read as a thin red line. `build-natural4.py`: a ring (gaussian around 1 cm, 1.6 cm wide, `wrist_s` from anatomy())
+pulls R-G back to 43 keeping brightness (R -0.66 x excess, G +0.34 x excess). After: R-G 44-47 across the wrist.
+Picture: tasks/wrist-line-before-after.png. Previous file: scratchpad hands-natural4-arm-skin.glb.
+
+## 2026-11-26 - Natural 4: dark streaks on the back of the hand softened
+
+User: "black lines on the hand". Close-ups showed dark streaks from the knuckles to the wrist: the Natural 4 superficial
+veins (1.1 mm wide, 0.30 mm relief, cool tint -7/-3/+3) and the grooves between metacarpals (10 % darker). Now: veins
+1.9 mm wide, 0.12 mm, tint -2.5/-1/+1; groove darkening 5 %. Tendons and knuckles unchanged. Picture:
+tasks/hand-lines-before-after.png. Previous: scratchpad hands-natural4-wristfix.glb and build-natural4-before-soft.py.
+Not confirmed yet that these are the lines the user meant.
+
+## 2026-11-26 - Natural 4: texture seams on the arm, finger creases on top only
+
+User screenshot: thin dark lines across the forearm. Cause: UV seams. The bake writes only texels whose centre lies in
+a triangle; the texels just outside each island kept the source values, so after the forearm colour lift and grain
+they were darker than the island and showed along every seam. `build-natural4.py` `dilate()`: edited normal (neutral +
+flexed) and colour texels grow 16 texels outward over the uncovered border (self-check added). Seen in Studio at the
+user's angle (side view, near forearm): the faint diagonal line in the previous file is gone in the new one.
+User: finger lines blurred, fading down, clear on top (a bent finger shows creases only on top). Crease field blur
+0.15 -> 0.28 mm; the new folds are weighted by `show = weight * ramp((n.up - 0.35) / 0.55)` (top only), while `weight`
+still clears the source's painted straight lines over the whole joint. Checked close up: soft folds on top of the
+knuckles, sides smooth. Picture: tasks/arm-seams-before-after.png. Previous files in scratchpad:
+hands-natural4-softlines.glb, build-natural4-before-seams.py.
+
+## 2026-11-26 - Natural 4: back-of-hand tendon stripes faded
+
+User (screenshot, circled the long stripes from knuckles to wrist): fade them; with curled fingers they hardly show,
+only on a lean hand with fingers fully spread. `build-natural4.py`: extensor tendon ridge 0.45 -> 0.12 mm (width 3.6 ->
+2.8 mm), fine edge 0.40 -> 0.10 mm (1.6 -> 1.2 mm), fading out at both ends (ridge = rise from the wrist x fall before the
+knuckle); grooves between metacarpals 0.75 -> 0.30 mm; groove darkening 5 % -> 2.5 %. Knuckle heads (1.25 mm) kept.
+Top view close-up in Studio: stripes mostly gone. Picture tasks/hand-tendons-before-after.png. Approved previous file:
+scratchpad hands-natural4-approved.glb, build-natural4-before-tendons.py.
+Not done: pose-driven tendons (showing only when the fingers are spread); the correctives' masks cover only the joints.
+
+## 2026-11-27 - Black hole effect redrawn (more realistic)
+
+User: make the black hole beautiful and realistic. Before: black disc, an even white glow all round, a thin grey line.
+`hand-solver/note-blackhole.mjs` HOLE_FS rewritten (same uniforms, card, sparks and pulled notes): a thin gas disc seen
+almost edge-on (inner 1.32, outer 6.6 shadow radii, elevation sine 0.17) with turbulent lanes turning faster inside;
+colour by heat (white-hot inside -> gold -> amber -> ember); Doppler beaming (approaching left side brighter and whiter,
+smooth across the middle, no seam); the far half lensed into a band over the top and a thin one under the bottom; a
+hair-thin photon ring; a faint warm glow instead of the white halo; the near disc passes in front of the shadow.
+Shadow radius 0.068 -> 0.062 m (the disc is wider). Checked in Studio (Event Horizon preset, 12 s): no console errors.
+Picture tasks/blackhole-before-after.png. Old module: scratchpad note-blackhole.before.mjs.
+The user's saved settings were restored after testing (camera set back to auto; my earlier tests had left it on top).
+
+## 2026-11-27 - New effects: stage light beams and film look; Concert Hall preset
+
+User: build the suggested effects, different from and nicer than other apps.
+- `hand-solver/note-stage-lights.mjs` (new, self-check on import): 6 follow spots above the far end of the lane shine
+  onto the keys. Each swings toward the notes in its zone (beamFollow), takes their colour and flares with velocity,
+  rests as warm haze; volumetric cone (view-facing core, moving smoke, drifting dust specks), lens card with an
+  anamorphic streak, a pool of light on the keys. Pure function of song time (trails list: age decay + held). Wired in
+  `falling-notes.mjs` for song and live. Fixes while viewing: the cone's wide end read as a blurry blob (lower half
+  faded out) and the pools sat behind the keyboard (NOTE_LINE is the back of the keys; moved +7 cm onto the keys).
+- `stage-engine.mjs` composite pass, `film` option: colour fringing toward the corners, halation (red glow from the
+  glow pass, only with Glow on), soft film grade with lifted blacks and split tone, light leaks from the edges in the
+  hands' colours (warmed) that swell with music energy (fallingNotes.cameraEnergy), vignette, grain (~1.6 px, new
+  every 1/24 s of song time, mid tones), optional 2.39:1 bars. The film option alone now routes through the composite.
+  Off in alpha mode and in the green-screen layer passes (`layers.cinemaLook`, set false in keytyr-export layers()).
+- `effect-presets.mjs`: keys stageLights, film; defaults beamGain/beamFollow/beamHaze, filmGrain/filmLeak/filmHalation/
+  filmVignette/filmBars; preset "Concert Hall". `keytyr-app.mjs`: names TH/EN, new section "Stage & picture look",
+  sliders. Live mode keeps drawing when these are on.
+Checked in Studio: song (auto and whole-keyboard cameras), live keys, panel cards; no console errors; effect tests
+pass. Not checked: a full offline video export with the film look (same composite pass as the screen).
+Picture tasks/concert-hall-preview.png. Backups: scratchpad stage-engine.before-film.mjs, note-blackhole.before.mjs.
+
+## 2026-11-27 - Light motes / dissolve: zigzag cut on the key replaced
+
+User picture: a jagged wavy line where a note touches its key with Light motes (dissolve) on. Cause: falling-notes.mjs
+bar shader cut the touching end along sin(x*510 + clock*7) with a bright line on the cut. Now the last 7 mm break up
+into grainy specks of light (two-scale value noise, 0.5-1 mm, drifting up slowly) and fade, no hard edge; the glowing
+specks keep the "turning to light" look. Checked in Studio (Cinematic preset, close top view): no zigzag, no errors.
+Picture tasks/dissolve-edge-before-after.png. Old file: scratchpad falling-notes.before-dissolve.mjs.
+
+## 2026-11-27 - Dissolve end: no see-through grain; dust more visible
+
+User (tiny screenshot): red speckle at the note's end and "the effect shows nothing". Their look: Practice preset +
+Light motes card on "note dissolves to dust" (dissolve true, fireflies false), Glow off, flat notes. Causes: (1) my
+grainy dissolve cut holes in the alpha and the crimson key felt behind the keys showed through as red speckle;
+(2) dust specks were size .008 / 4 per slot, nearly invisible without Glow. Now: the end only half fades and glows
+toward white, the specks are added light (no holes); dust .013, 6 per slot, alpha .95, life 1.4. Checked at the
+user's settings and camera, and close up: no red speckle, dust reads as small gold/blue lights. The red strip is the
+key felt (`key-felt` in stage-engine, wine 0x4c2227 in the Practice room mood, crimson in the others).
+
+## 2026-11-27 - Key felt dark
+
+User: make the red strip behind the keys dark. stage-engine.mjs `key-felt`: start colour 0x73111f -> 0x161314, per mood
+0x4c2227 (Practice room) / 0x73111f (others) -> 0x1c1918 / 0x161314. Checked in Studio at the user's camera; no errors.
+
+## 2026-11-27 - Octave finger fan (opt-in KEYTYR_EXP=octfan)
+
+User (picture of a hand fanning; ours on an octave: thumb and little finger stretched, index/middle/ring bunched).
+gpu_refine.py: on wide-span / octave frames (`wide_f`, smoothed by a 6-frame gaussian into `fan_f`) the idle fingers'
+rest spread eases from the 'together' fold to FAN_ABD_DEG (index out 10, ring 8, little 13 deg), the neighbour-spread
+pull (0.1 d_abd^2) drops by up to 85 % and the allowed neighbour gap grows by 6 deg. Opt-in token `octfan`.
+Bench (tasks/variant-bench-base27.json vs -octfan1.json, tech + bigass): tech octInner24 50.4 -> 75.4 mm, within
+0.953 -> 0.961, keys 6.97 -> 6.84; bigass unchanged (within 0.981, keys 3.92 -> 3.93, skim 764 -> 789 /min).
+Viewed in Studio, tech take at 3.8 s top view: the hand fans like the user's reference (tasks/octave-fan-before-after.png).
+Not yet: the other windows (boyd, spirit, fujii) and adoption as the default. Takes kept: out-hthesia/vb-tech-*, vb-bigass-*.
+
+## 2026-11-27 - octfan adopted as the default (user: "Test and adopt")
+
+All 5 windows (tasks/variant-bench-base27*.json vs -octfan1*.json): within equal or better everywhere (tech 0.953 ->
+0.961); keysMm equal except fujii 5.89 -> 6.19 mm (the known R3-in-black-key spot); octInner24 tech 50.4 -> 75.4,
+boyd 48.3 -> 71.5 mm; bigass skim 764 -> 789, spirit skim 55 -> 60 per min. gpu_refine OCT_FAN = 'nooctfan' not in
+tokens; engine skill defaults updated. Bench takes (vb-*) deleted. Songs built earlier keep their old motion until
+rebuilt with "Generate hands".

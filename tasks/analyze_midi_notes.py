@@ -712,7 +712,8 @@ def analyze_raw_midi(midi_path: Path, muted_ids: set[str] | None = None,
     with _isolated_imports(SOLVER_DIR):
         midi_io = importlib.import_module('midi_io')
         planner = importlib.import_module('midi_note_plan')
-        base_notes, pedals_raw, _info = midi_io.read_midi(str(midi_path))
+        raw_notes, pedals_raw, _info = midi_io.read_midi(str(midi_path))
+        base_notes = midi_io.piano_strikes(raw_notes)
         for n in base_notes:
             n['pitch'] = midi_io.piano_pitch(n['pitch'])
         score = midi_io.trim_restrikes(n for n in base_notes if n['id'] not in muted)
@@ -940,6 +941,7 @@ def analyze_raw_midi(midi_path: Path, muted_ids: set[str] | None = None,
         'optimizationPlan': _build_optimization_plan(physical, issues),
         'summary': {
             'noteCount': len(notes_out),
+            'mergedUnisons': len(raw_notes) - len(base_notes),
             'activeNoteCount': len(active),
             'mutedCount': len(notes_out) - len(active),
             'redCount': sum(1 for x in issues if x['severity'] == 'red'),

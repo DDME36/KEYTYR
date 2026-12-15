@@ -45,6 +45,46 @@ function gaussianSmooth(a, sigma) {
 const runMin = (a, r) => a.map((_, i) => Math.min(...a.slice(Math.max(0, i - r), i + r + 1)));
 const runMax = (a, r) => a.map((_, i) => Math.max(...a.slice(Math.max(0, i - r), i + r + 1)));
 
+// Close-ups follow the recorded wrists, independent of the render rate or seek order.
+// Widen ahead of a jump so smoothing the camera never leaves the fast hand behind.
+export function buildWristCamera(motion) {
+  const step = motion?.step, start = motion?.t0 ?? 0;
+  const l = motion?.hands?.L?.dofs, r = motion?.hands?.R?.dofs;
+  if (!(step > 0) || !l?.length || !r?.length) return null;
+  const stride = Math.max(1, Math.round(.05 / step)), dt = step * stride;
+  function track(frames) {
+    const xs = [], zs = [];
+    for (let i = 0; i < frames.length; i += stride) {
+      const p = frames[i];
+      if (!Number.isFinite(p?.[0]) || !Number.isFinite(p?.[2])) return null;
+      xs.push(p[0]); zs.push(p[2]);
+    }
+    const smooth = values => gaussianSmooth(values, .16 / dt);
+    const x = smooth(xs), z = smooth(zs);
+    const reach = smooth(runMax(xs.map((v, i) => Math.abs(v - x[i])), Math.ceil(.24 / dt)));
+    return { x, z, reach };
+  }
+  const left = track(l), right = track(r);
+  if (!left || !right) return null;
+  return (time, aspect, side) => {
+    const sample = a => {
+      const u = Math.max(0, Math.min(a.length - 1, (time - start) / dt)), i = Math.floor(u);
+      return a[i] + (a[Math.min(i + 1, a.length - 1)] - a[i]) * (u - i);
+    };
+    const scale = 2 * Math.tan(17 * Math.PI / 180) * Math.max(.3, aspect);
+    if (side === 'both') {
+      const a = sample(left.x), b = sample(right.x);
+      const width = Math.abs(b - a) + .32 + 2 * Math.max(sample(left.reach), sample(right.reach));
+      return { target: [(a + b) / 2, .022, -.044], distance: Math.max(.45, width / scale),
+        pitch: 1.24, yaw: 0, fov: 34 };
+    }
+    const hand = side === 'left' ? left : right;
+    const width = .274 + 2 * sample(hand.reach);
+    return { target: [sample(hand.x), .026, sample(hand.z) - .106],
+      distance: Math.max(.33, width / scale), pitch: .82, yaw: side === 'left' ? 2.82 : -2.82, fov: 34 };
+  };
+}
+
 // motion: the take; keyX(keyId) -> key centre x in metres
 export function buildAutoCamera(motion, keyX) {
   const t0 = motion.t0 || 0, t1 = t0 + (motion.step || 1 / 60) * Math.max(1, (motion.frameCount || 1) - 1);

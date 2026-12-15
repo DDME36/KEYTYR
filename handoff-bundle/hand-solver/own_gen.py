@@ -18,9 +18,11 @@ import torch
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fingering  # noqa: E402
+import motion_profile  # noqa: E402
 from midi_note_plan import CHORD_S, REPEAT_GAP_S, ROLL_SPAN, ROLL_STEP_S, finger_notes, source_notes
 import gpu_refine as g  # noqa: E402
 import hand_path  # noqa: E402
+import rest_pose  # noqa: E402
 import retarget_hthesia as rt  # noqa: E402
 import solver  # noqa: E402
 from calibrate import load_overlay  # noqa: E402
@@ -96,6 +98,10 @@ if FLAT_PIP:
 # 'lowhand' (experiment, 2026-11-24): the wrist rides LOW_HAND_M lower (baseline and floor), so pressing fingers need less
 # knuckle bend to reach (Fujii 70.27 s left index: knuckle 42 deg from a wrist 28-37 mm over the white keys; Concert
 # Creator's hands lie lower and flatter). Keep in step with gpu_refine.LOW_HAND_MM.
+# 'together' (default since 2026-11-25, off: 'notogether'): idle fingers fold closer (home tip gaps toward ~18-20 mm). Keep
+# in step with gpu_refine.TOGETHER (REST_ABD_DEG).
+if 'notogether' not in _TOKENS:   # DEFAULT since 2026-11-25 (see gpu_refine.TOGETHER)
+    PLAY_ABD_DEG = {'L': [3.0, -18.0, 0.0, 10.0, 9.0], 'R': [3.0, 18.0, 0.0, -10.0, -9.0]}
 LOW_HAND_M = 0.008 if 'lowhand' in _TOKENS else (0.004 if 'lowhand1' in _TOKENS else 0.0)   # lowhand1: milder (tech within 0.96 -> 0.89 with 8 mm)
 WRIST_BASE_Y_M -= LOW_HAND_M
 # Keep 'steep' and 'wristh' ON in gpu_refine so fingers never hook/stab straight down; only 'lift' is set by choreography.
@@ -117,6 +123,7 @@ def load_source(path):
         import midi_io
         ns, ps, info = midi_io.read_midi(path)
         advisories = []
+        ns = midi_io.piano_strikes(ns)
         out_notes = source_notes(midi_io.trim_restrikes(ns), advisories=advisories)
         dur = info['durationS'] + 2.0
         return {'t0': 0.0, 'fps': FPS, 'frames': int(round(dur * FPS)), 'notes': out_notes,
@@ -383,6 +390,33 @@ def _crossing_roll_wave(sch, side, times):
     return wave
 
 
+def _anticipate_wrist(times, ev, T, pos, target):
+    """Bias the pre-IK wrist toward an approaching leap only after release."""
+    count = 0
+    events = iter(ev)
+    nxt = next(events, None)
+    held_until = -np.inf
+    for k in range(1, len(T)):
+        t = T[k]
+        while nxt and nxt[0]['on'] < t - CHORD_S:
+            held_until = max(held_until, nxt[0]['off'])
+            nxt = next(events, None)
+        distance = abs(pos[k, 0] - pos[k-1, 0])
+        if distance < .055:
+            continue
+        lead = min(.42, .14 + 1.3 * distance)
+        start = max(t - lead, T[k-1], held_until)
+        if t - start < .085:
+            continue
+        a, b = times.searchsorted([start, t])
+        u = (times[a:b] - start) / (t - start)
+        # Zero value and derivative at both ends. Keep every strike target.
+        bias = np.clip(.14 * (pos[k, 0] - pos[k-1, 0]), -.018, .018)
+        target[a:b] += bias * (4 * u * (1 - u)) ** 3
+        count += 1
+    return count
+
+
 def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
     """Steps 2-3: hand position per strike group (with the fingers still holding keys) -> minimum-jerk wrist (nf,3), wflex_wave (nf,), stats."""
     nf = len(times)
@@ -451,6 +485,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         tg = np.interp(np.arange(nf), kf, pos[:, ax] * 1000)
         w = np.full(nf, hand_path.W_FREE); w[kf] = w_key_sm; w[0] = w[-1] = hand_path.W_KEY
         wrist[:, col] = hand_path._solve(tg, w) / 1000
+    anticipations = _anticipate_wrist(times, ev, T, pos, wrist[:, 0]) if motion_profile.LOOKAHEAD else 0
     pos_y = np.array([
         wrist_y
         + (-0.0032 + 0.0030 * (float(np.mean(q['blk'])) if q['blk'] else 0.0))
@@ -570,7 +605,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
     wrist[:, 1] = wy
     step = np.abs(np.diff(wrist[:, 0])) * 1000
     reach = np.abs(pos - own) * 1000
-    return wrist, wflex_wave, {'groups': len(G), 'wristStepP99Mm': round(float(np.percentile(step, 99)), 1), 'wristStepMaxMm': round(float(step.max()), 1),
+    return wrist, wflex_wave, {'groups': len(G), 'anticipatedLeaps': anticipations, 'wristStepP99Mm': round(float(np.percentile(step, 99)), 1), 'wristStepMaxMm': round(float(step.max()), 1),
                                'coverShiftMaxMm': [round(float(reach[:, 0].max()), 1), round(float(reach[:, 1].max()), 1)]}
 
 
@@ -990,6 +1025,10 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
     kb = Keyboard()
     src = load_source(source)
     end = end if end is not None else src.get('frames', 3600) / src.get('fps', 60)
+    if rest_pose.RESTPOSE and start == 0.0 and src.get('notes'):
+        # room to rest before a song that starts at once: frames begin at a negative time, notes keep their times
+        first = min(n['start'] for n in src['notes']) - src.get('t0', 0.0)
+        start = -round(max(0.0, rest_pose.LEAD_IN_S - first), 4)
     t0_src = src.get('t0', 0.0) + start
     min_s = 0.0 if start == 0.0 else 0.15
     plan_advisories = [
@@ -1086,7 +1125,7 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
                 os.remove(cpath)
             except OSError:
                 pass
-    if start > 0.0 and motion.get('t0', 0.0) == 0.0:
+    if start != 0.0 and motion.get('t0', 0.0) == 0.0:   # a window, or a rest-pose lead-in (negative start)
         motion['t0'] = start
         for n in motion.get('notes', ()):
             n['on'] = round(n['on'] + start, 6); n['off'] = round(n['off'] + start, 6)

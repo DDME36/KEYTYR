@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KEYTYR</title>
-<link rel="icon" type="image/png" sizes="256x256" href="../brand/keytyr-upright-transparent-256.png">
+<meta name="description" content="KEYTYR: turn MIDI files into piano videos with 3D hands that really play, or play live. Made by Zentyr.">
+<meta name="author" content="Zentyr">
+<meta name="theme-color" content="#0b0c10">
+<link rel="icon" type="image/png" sizes="256x256" href="../brand/keytyr-app-icon-256.png">
 <link rel="stylesheet" href="styles/tokens.css">
 <link rel="stylesheet" href="styles/controls.css">
 <link rel="stylesheet" href="styles/studio-app.css">
@@ -12,10 +15,10 @@
 <body>
 <div id="app" data-view="file">
   <header class="topbar">
-    <div class="brand">
+    <button type="button" class="brand" id="btn-about" data-i18n-title="about.open" data-i18n-aria="about.open">
       <img class="brand-mark" width="24" height="24" src="../brand/keytyr-upright-transparent-256.png" alt="">
       <span class="brand-title">KEYTYR <small style="opacity:.6;font-weight:500;font-size:.75em">v1.0</small></span>
-    </div>
+    </button>
 
     <div class="segmented" role="tablist" data-i18n-aria="mode.aria">
       <button type="button" role="tab" data-mode="live" aria-selected="false">
@@ -47,12 +50,12 @@
           <input id="chk-show-dev-songs" type="checkbox">
         </label>
       </div></details>
-      <button type="button" id="btn-open-midi" class="btn"><span data-i18n="song.open"></span></button>
-      <button type="button" id="btn-build" class="btn primary">
+      <button type="button" id="btn-open-midi" class="btn needs-studio"><span data-i18n="song.open"></span></button>
+      <button type="button" id="btn-build" class="btn primary needs-studio">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8M6 12a2 2 0 0 0-4 0v3a7 7 0 0 0 14 0v-2a2 2 0 0 0-4 0"/></svg>
         <span data-i18n="hands.build"></span>
       </button>
-      <button type="button" id="btn-edit" class="btn">
+      <button type="button" id="btn-edit" class="btn needs-studio">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18M3 12h18M3 17h18M8 5v4M15 10v4M11 15v4"/></svg>
         <span data-i18n="notes.edit"></span>
       </button>
@@ -99,7 +102,7 @@
         <span data-i18n="export"></span></summary><div class="flyout">
         <span class="slider-head" data-i18n="export.aspect"></span>
         <div class="segmented">
-          <button type="button" data-aspect="fill" class="active">Fill</button>
+          <button type="button" data-aspect="fill" class="active" data-i18n="export.aspectFill">Fill</button>
           <button type="button" data-aspect="16:9">16:9</button>
           <button type="button" data-aspect="9:16">9:16</button>
           <button type="button" data-aspect="1:1">1:1</button>
@@ -160,7 +163,7 @@
         <p class="help file-only" data-i18n="export.layers.help"></p>
       </div></details>
 
-      <button type="button" id="btn-queue" class="btn queue-pill" hidden aria-expanded="false" aria-controls="queue-panel" data-i18n-aria="queue.pill.aria">
+      <button type="button" id="btn-queue" class="btn queue-pill needs-studio" hidden aria-expanded="false" aria-controls="queue-panel" data-i18n-aria="queue.pill.aria">
         <span class="queue-pill-dot" aria-hidden="true"></span>
         <span id="queue-pill-text"></span>
         <span id="queue-pill-eta" class="queue-pill-eta"></span>
@@ -169,6 +172,9 @@
 
       <button type="button" id="btn-fullscreen" class="btn icon stage-tool" data-i18n-title="camera.full" data-i18n-aria="camera.full">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+      </button>
+      <button type="button" id="btn-help" class="btn icon" data-i18n-title="guide.open" data-i18n-aria="guide.open">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.3-2.5 3.9"/><path d="M12 17.2h.01"/></svg>
       </button>
       <button type="button" id="btn-lang" class="btn icon" data-i18n-title="welcome.lang" data-i18n-aria="welcome.lang">TH</button>
     </div>
@@ -188,7 +194,7 @@
         </button>
       </div>
     </div>
-    <p class="queue-safe-hint" data-i18n="queue.safeHint"></p>
+    <p class="queue-safe-hint" id="queue-hint" role="status" data-i18n="queue.safeHint"></p>
     <div class="queue-body" id="queue-body">
       <div id="queue-active"></div>
       <div id="queue-waiting"></div>
@@ -214,7 +220,9 @@
         <button type="button" class="btn" id="stage-note-labels"><span data-i18n="labels.quick"></span></button>
         <label class="stage-hand-style file-only"><span data-i18n="hand.style"></span>
           <select id="hand-style" class="compact">
-            <option value="natural" data-i18n="hand.natural"></option>
+            <option value="natural4" data-i18n="hand.natural4"></option>
+            <option value="natural5" data-i18n="hand.natural5"></option>
+            <option value="natural6" data-i18n="hand.natural6"></option>
             <option value="natural2" data-i18n="hand.natural2"></option>
             <option value="pencil" data-i18n="hand.pencil"></option>
             <option value="marionette" data-i18n="hand.marionette"></option>
@@ -255,7 +263,7 @@
         <div id="live-take-bar" class="glass-card live-only" role="region" aria-live="polite" hidden>
           <span class="take-dot" aria-hidden="true"></span>
           <strong id="live-take-title"></strong>
-          <button type="button" class="btn primary" id="live-take-open"><span data-i18n="live.rec.open"></span></button>
+          <button type="button" class="btn primary needs-studio" id="live-take-open"><span data-i18n="live.rec.open"></span></button>
           <button type="button" class="btn" id="live-take-save"><span data-i18n="live.rec.save"></span></button>
           <button type="button" class="btn ghost icon" id="live-take-close" data-i18n-title="live.rec.discard" data-i18n-aria="live.rec.discard">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -576,6 +584,13 @@
               <label class="toggle-item"><span data-i18n="layer.bones"></span><input type="checkbox" data-layer="skeleton"></label>
             </div>
           </div>
+          <div class="group">
+            <div class="group-title" data-i18n="perf.title"></div>
+            <div class="toggle-list">
+              <label class="toggle-item"><span data-i18n="perf.lowPower"></span><input type="checkbox" id="opt-lowpower" aria-describedby="perf-hint"></label>
+            </div>
+            <p class="group-help" id="perf-hint" data-i18n="perf.hint"></p>
+          </div>
         </div>
 
         <div class="insp-panel" data-panel="camera">
@@ -652,6 +667,7 @@
       <div class="lang-row"><span data-i18n="welcome.lang"></span>
         <div class="segmented" id="welcome-lang"><button type="button" data-lang="th">ไทย</button><button type="button" data-lang="en">English</button></div>
       </div>
+      <p class="welcome-credit"><span data-i18n="about.by"></span> · <button type="button" class="link-btn" id="welcome-about" data-i18n="about.credits"></button></p>
     </div>
   </div>
 
@@ -717,6 +733,48 @@
       </div>
     </div>
   </dialog>
+  <dialog id="about-dialog" aria-labelledby="about-title">
+    <form method="dialog" class="glass-card modal-compact about-card">
+      <div class="about-head"><img width="44" height="44" src="../brand/keytyr-upright-transparent-256.png" alt="">
+        <div><h2 id="about-title">KEYTYR <small>v1.0</small></h2><p class="about-by" data-i18n="about.by"></p></div></div>
+      <p class="help" data-i18n="about.what"></p>
+      <h3 data-i18n="about.creditsTitle"></h3>
+      <ul class="about-credits">
+        <li><strong data-i18n="about.sound"></strong><span>Salamander Grand Piano v3 · Alexander Holm · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a> <small data-i18n="about.soundNote"></small></span></li>
+        <li><strong data-i18n="about.engine"></strong><span>three.js · <a href="https://github.com/mrdoob/three.js/blob/dev/LICENSE" target="_blank" rel="noopener">MIT</a></span></li>
+        <li><strong data-i18n="about.fonts"></strong><span>Kanit, Sarabun · Cadson Demak · <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL OFL 1.1</a></span></li>
+        <li><strong data-i18n="about.hands"></strong><span>MakeHuman · CC0 <small data-i18n="about.handsNote"></small></span></li>
+      </ul>
+      <div class="row"><span class="spacer"></span><button class="btn primary" value="close"><span data-i18n="about.close"></span></button></div>
+    </form>
+  </dialog>
+
+  <!-- first-run guide: opens once after the first mode choice on the welcome screen, then from the ? button -->
+  <dialog id="guide-dialog" aria-labelledby="guide-title">
+    <form method="dialog" class="glass-card modal-compact guide-card">
+      <h2 id="guide-title" data-i18n="guide.title"></h2>
+      <h3 data-i18n="guide.fileTitle"></h3>
+      <ol class="guide-steps">
+        <li class="needs-studio"><strong data-i18n="song.open"></strong><span data-i18n="guide.open1"></span></li>
+        <li class="needs-studio"><strong data-i18n="hands.build"></strong><span data-i18n="guide.build"></span></li>
+        <li class="player-only"><strong data-i18n="guide.pickTitle"></strong><span data-i18n="guide.pick"></span></li>
+        <li><strong data-i18n="visuals"></strong><span data-i18n="guide.look"></span></li>
+        <li><strong data-i18n="export"></strong><span data-i18n="guide.export"></span></li>
+      </ol>
+      <h3 data-i18n="guide.liveTitle"></h3>
+      <p class="help" data-i18n="guide.live"></p>
+      <h3 data-i18n="guide.keysTitle"></h3>
+      <dl class="guide-keys">
+        <dt><kbd>Space</kbd></dt><dd data-i18n="guide.keyPlay"></dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd data-i18n="guide.keySeek"></dd>
+        <dt><kbd>1</kbd> <kbd>2</kbd></dt><dd data-i18n="guide.keyMode"></dd>
+        <dt><kbd>Esc</kbd></dt><dd data-i18n="guide.keyEsc"></dd>
+      </dl>
+      <div class="row"><span class="help guide-again" data-i18n="guide.again"></span><span class="spacer"></span>
+        <button class="btn primary" value="close"><span data-i18n="guide.start"></span></button></div>
+    </form>
+  </dialog>
+
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
     <form method="dialog" class="glass-card modal-compact">
       <h2 id="confirm-title"></h2>

@@ -44,6 +44,7 @@ instrument.stop();assert.equal(instrument.voices.size,0);
 const transport=new PianoTransport(context,fakeBank);transport.performance=performance;transport.running=true;transport.startedAt=0;transport.offset=.5;
 transport.seek(100);assert.equal(transport.running,false);assert.equal(transport.time,transport.duration);
 transport.setSpeed(.5);assert.equal(transport.time,transport.duration,'speed change should clamp an ended transport');
+transport.seek(-2.5);assert.equal(transport.time,-2.5,'a lead-in before the first note keeps its negative time');
 
 const wave=await wavBlob({numberOfChannels:2,length:3,sampleRate:44100,getChannelData:i=>Float32Array.from(i?[0,-2,.5]:[2,0,-.5])}).arrayBuffer();
 const header=new DataView(wave);assert.equal(wave.byteLength,56);assert.equal(header.getUint32(24,true),44100);assert.equal(header.getInt16(44,true),32767);assert.equal(header.getInt16(50,true),-32768);

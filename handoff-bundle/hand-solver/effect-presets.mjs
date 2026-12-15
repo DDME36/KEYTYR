@@ -4,7 +4,8 @@ export const DEFAULTS = {...studioDefaults,bloom:true,bloomGain:.45,bloomRadius:
   intensity:.8, count:.7, sway:1, neon:true, tail:true, velocity:true, flare:true, hold:true,
   barWidth:.8, fallSeconds:2.6, coreGain:.35, tailFade:.55, curveGain:.65, curveWidth:1.35,
   trailLength:.58, trailLife:2.4, swayAmount:1, waveHeight:1, ribbonStyle:'silk', waveStyle:'silk',
-  sparkSpread:1, sparkCount:1, sparkSize:1, sparkLift:1, moteSpread:1, moteCount:1, moteSize:1, mistSpread:1};
+  sparkSpread:1, sparkCount:1, sparkSize:1, sparkLift:1, moteSpread:1, moteCount:1, moteSize:1, mistSpread:1,
+  beamGain:1, beamFollow:.6, beamHaze:1, filmGrain:1, filmVignette:1, filmLeak:1, filmHalation:1, filmBars:0};
 export const PRESETS = {
   recital:{name:'Practice · คีย์ล้วน',options:{noteStyle:'flat',left:'#8ddaff',right:'#ffbe76',corner:3.5,barWidth:.88,
     neon:false,tail:false,bloom:false,flare:false,hold:false,pedal:false,reflections:false,velocity:false,highlightKeys:true}},
@@ -24,8 +25,9 @@ export const PRESETS = {
   lotus:{name:'Moon Lotus',options:{lotus:true,curveGain:1.35,noteStyle:'glass',left:'#79dacc',right:'#f4a3cc'}},
   strings:{name:'String Resonance',options:{strings:true,curveGain:1.3,noteStyle:'outline',left:'#80bfff',right:'#ffc680'}},
   starlight:{name:'Starlight',options:{constellation:true,shockwave:true,stars:true,bloom:true,bloomGain:.32,noteStyle:'glass',left:'#8fc8ff',right:'#ffd99a',curveGain:.85}},
+  concert:{name:'Concert Hall',options:{stageLights:true,film:true,bloom:true,bloomGain:.38,noteStyle:'glass',left:'#7fb8ff',right:'#ffc27a',beamFollow:.75,filmLeak:.8,coreGain:.4}},
   cosmic:{name:'Cosmic',options:{comets:true,fireworks:true,ripples:true,noteStyle:'outline',left:'#aa85ff',right:'#f69ada'}},
 };
 
-export const EFFECT_KEYS=['neon','tail','velocity','ribbons','arcs','ripples','lotus','strings','spectrum','comets','aurora','sparks','fireworks','fireflies','mist','fountain','flare','electric','flame','pillars','hold','pedal','bloom','dissolve','curlSmoke','cascade','nebula','stars','ambientRings','reflections','blackhole','shockwave','constellation'];
+export const EFFECT_KEYS=['neon','tail','velocity','ribbons','arcs','ripples','lotus','strings','spectrum','comets','aurora','sparks','fireworks','fireflies','mist','fountain','flare','electric','flame','pillars','hold','pedal','bloom','dissolve','curlSmoke','cascade','nebula','stars','ambientRings','reflections','blackhole','shockwave','constellation','stageLights','film'];
 export function presetOptions(id){return {...Object.fromEntries(EFFECT_KEYS.map(key=>[key,false])),...DEFAULTS,customStops:DEFAULTS.customStops.map(s=>({...s})),highlightKeys:true,...PRESETS[id]?.options};}

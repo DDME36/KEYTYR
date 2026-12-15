@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KEYTYR · เทียบการเคลื่อนไหวนิ้ว</title>
+<style>
+:root{color-scheme:dark;--gold:#f3c887;--dim:#aab1bc;--line:#30353d;--pale:#9dddce}
+*{box-sizing:border-box}body{margin:0;background:#0d0f12;color:#f4f3ee;font:15px/1.48 "Segoe UI",Tahoma,sans-serif}
+main{max-width:1780px;padding:18px clamp(14px,3vw,62px) 10px;margin:auto}header,nav,.row,.group,.track,.metrics,.deck,.brand,.badges{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;margin-bottom:19px}.brand{font-weight:750;letter-spacing:3px;font-size:17px}.brand img{width:36px}.title{border-left:1px solid #464a50;padding-left:18px;margin-left:5px;letter-spacing:0;font-weight:500;font-size:16px}
+button,select{background:#1c2027;color:inherit;font:inherit;border:1px solid var(--line);border-radius:9px;cursor:pointer;min-height:40px;padding:7px 14px;white-space:nowrap}
+button:hover,select:hover{border-color:#89919b;background:#292e36}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button[aria-pressed=true]{background:#352d23;color:var(--gold);border-color:#ab8653}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+nav button{display:flex;align-items:center;text-align:left;gap:14px;padding:11px 16px;background:#15181d;min-width:0}
+nav b{font-size:17px;line-height:1.25;display:block}nav small{display:block;color:var(--dim);font-size:13px;margin-top:4px}
+.num{font-size:13px;letter-spacing:1px;color:#848b94;font-variant-numeric:tabular-nums}
+nav button[aria-pressed=true] .num,nav button[aria-pressed=true] small{color:#ddba87}
+.row{justify-content:space-between;flex-wrap:wrap}.group{gap:7px;flex-wrap:wrap}
+.group label,.hint,small,.metrics span{color:var(--dim);font-size:14px}select{padding-right:10px}#style{color:var(--gold)}
+.stages{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0 12px}
+.pane{position:relative;height:clamp(280px,calc(100vh - 415px),42vw);min-width:0;border-radius:14px;overflow:hidden;background:#080a0e;box-shadow:0 0 0 1px var(--line)}
+.view,.view canvas{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+.badges{position:absolute;left:14px;top:14px;gap:7px;padding:6px 12px;border-radius:7px;background:#101317eb;font-size:14px;font-weight:600;border:1px solid #ffffff25}
+.badges i{width:9px;height:9px;background:var(--pale);border-radius:100%}.pane+ .pane i{background:var(--gold)}
+#busy{position:absolute;inset:0;display:grid;place-items:center;background:#101318;color:var(--gold);padding:15px;border-radius:13px}
+[hidden]{display:none!important}
+.marker{width:23px;height:23px;border:2px solid var(--pale);box-shadow:0 0 0 1px #000a,inset 0 0 0 1px #000a,0 2px 8px #0005;position:absolute;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+.pane+ .pane .marker{border-color:var(--gold)}
+#anchor{position:absolute;transform:translate(-50%,-50%);border-radius:50%;width:15px;height:15px;border:2px dashed var(--pale);filter:drop-shadow(0 0 1px #081011);pointer-events:none}
+.marker:after{content:"";position:absolute;inset:7px;background:var(--pale);border-radius:50%;box-shadow:0 0 0 1px #2228}
+.pane+ .pane .marker:after{background:var(--gold)}
+.deck{border:1px solid var(--line);background:#16191e;border-radius:13px;padding:12px 15px;gap:14px}
+#play{font-weight:700;color:#241c11;background:var(--gold);min-width:84px}
+#seek{--pos:0%;background:linear-gradient(to right,var(--gold) var(--pos),#454951 var(--pos));width:100%;height:5px;min-width:50px;border-radius:6px;appearance:none;cursor:pointer;margin:16px 0;accent-color:var(--gold)}
+#seek::-webkit-slider-thumb{appearance:none;width:15px;height:15px;border-radius:50%;background:#f9dbab;box-shadow:0 0 0 3px #18181866}
+.track{flex:1;min-width:160px;font-variant-numeric:tabular-nums;position:relative;gap:13px}.track output{font-weight:600;min-width:64px}.track span{font-size:13px;color:var(--dim)}
+.input{position:relative;display:flex;align-items:center;flex:1}#tick{position:absolute;width:2px;top:6px;height:9px;pointer-events:none;background:#fff8dc}
+.metrics{justify-content:space-between;margin-top:12px;padding:0 4px;flex-wrap:wrap}.metrics b{font-weight:500;margin-left:7px;font-variant-numeric:tabular-nums;color:#fff}
+.metrics strong{font-size:16px;color:var(--gold)}.metrics em{font-style:normal;color:var(--pale)}
+details{margin:12px 4px 0;color:#919aa7;font-size:13px}summary{cursor:pointer;width:fit-content}a{color:var(--pale)}
+@media(max-width:1080px){nav button{gap:8px;padding:8px}.num{display:none}.deck{gap:7px;flex-wrap:wrap}.group label{display:none}.track{min-width:200px}.pane{height:33vw}button,select{padding:6px 9px;font-size:14px}}
+@media(max-width:760px){header{margin-bottom:10px}.title{display:none}nav{grid-template-columns:1fr 1fr;gap:6px}nav b{font-size:15px}nav small{font-size:12px}.stages{grid-template-columns:1fr;gap:6px}.pane{height:clamp(190px,28vh,330px)}.badges{top:6px;left:6px;font-size:12px;padding:4px 6px}.deck{padding:8px}.group{gap:5px}.track{order:-1;flex-basis:100%}.metrics{align-items:flex-start;gap:4px;flex-direction:column}.metrics span{font-size:13px}.row{gap:6px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><img alt="" src="data:image/png;base64,LOGO_PNG">KEYTYR<span class="title">เทียบการเคลื่อนไหวนิ้ว</span></div>
+<button id="sound" aria-pressed="false">เปิดเสียงเปียโน</button></header>
+<nav aria-label="เลือกท่อนเพลง" id="songs"></nav>
+<div class="row">
+<div class="group">
+<label for="style">น้ำหนักมือ</label>
+<select id="style" aria-label="น้ำหนักมือฝั่งใหม่">
+<option value="natural">Natural · ธรรมชาติ</option><option value="soft">Soft · นุ่มนวล</option>
+<option value="expressive">Expressive · เน้นวลี</option><option value="virtuoso">Virtuoso · กระชับ</option>
+<option value="dramatic">Dramatic · เน้นจังหวะ</option></select>
+<select id="side" aria-label="เลือกมือ"><option value="auto">มือที่ต่างชัด</option><option value="R">มือขวา</option><option value="L">มือซ้าย</option><option value="both">สองมือ</option></select>
+<select id="view" aria-label="มุมกล้อง"><option value="close">ซูมนิ้ว</option><option value="side">มุมข้าง</option><option value="top">มุมบน</option></select>
+</div>
+<div class="group">
+<button id="mark" aria-pressed="true">ชี้ปลายนิ้ว</button><button id="jump">ดูจุดต่าง</button>
+<button id="loop" aria-pressed="true">วนช่วงสั้น</button>
+</div></div>
+<div class="stages">
+<div class="pane"><div class="view" id="original"></div><div class="badges"><i></i><span id="before">ก่อนปรับ</span></div><div class="marker"></div></div>
+<div class="pane"><div class="view" id="modified"></div><div class="badges"><i></i><span id="after">หลังปรับ</span></div><div id="anchor" hidden></div><div class="marker"></div></div>
+<div id="busy" role="status">กำลังเตรียมมือและแป้นเปียโน…</div>
+</div>
+<div class="deck">
+<button id="play">เล่น</button><div class="track"><output id="clock">00:00.00</output><div class="input"><input id="seek" aria-label="ตำแหน่งในเพลง" type="range" min="0" max="1" step="any" value="0"><i id="tick"></i></div><span id="end"></span></div>
+<div class="group"><button id="prev" aria-label="ถอย 1 เฟรม" title="ถอย 1 เฟรม">−1 เฟรม</button><button id="next" aria-label="เดินหน้า 1 เฟรม" title="เดินหน้า 1 เฟรม">+1 เฟรม</button>
+<select id="speed" aria-label="ความเร็ว"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option></select></div>
+</div>
+<div class="metrics"><strong id="finger"></strong><span>ปลายนิ้วห่างกัน<b id="delta"></b></span><span>เตรียมเหนือคีย์<b id="prep"></b></span><span>ระยะลงกด<b id="fall"></b></span></div>
+<details><summary>วิธีอ่านค่าและปุ่มลัด</summary>
+<p>วงกลมตามจุดสัมผัสของปลายนิ้วเดียวกันทั้งสองฝั่ง วงประสีเขียวในภาพหลังปรับบอกตำแหน่งเดิมเมื่อสองจุดแยกกันชัด ระยะห่างวัดสามมิติ ณ เฟรมที่เห็น กด “ดูจุดต่าง” เพื่อหยุดดูช่วงเตรียมกด หรือปิด “วนช่วงสั้น” เพื่อดูทั้งท่อน</p>
+<p>ตัวเลขคู่แสดงค่ากลางของทั้งท่อน เรียงก่อนและหลังปรับ เวลาที่ปลายนิ้วอยู่ห่างแนวกลางคีย์ไม่เกิน 10 มม. ก่อนคีย์ลงสุด และระยะที่ลงกดต่อเนื่องรวมระยะคีย์ยุบ ค่าทั้งสองวัดจากเฟรมที่สร้างไว้ก่อนการแทรกเฟรมในจอ</p>
+<p>Space เล่นหรือหยุด ลูกศรซ้ายและขวาเลื่อนทีละเฟรม ลากแถบเวลาเพื่อเลือกจุดเอง เสียงใช้โน้ตชุดเดียวกันทั้งสองฝั่ง</p>
+<p>Salamander Grand Piano v3 by Alexander Holm · <a href="https://github.com/sfzinstruments/SalamanderGrandPiano">Source</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Samples trimmed, mixed to mono and converted to MP3 for preview.</p>
+</details>
+</main>
+<!--LICENSE-->
+<!--DATA-->
+<script>
+function failure(error) {
+  const busy=document.getElementById('busy')
+  busy.hidden=false
+  const message=String(error?.message||error).slice(0,180)
+  busy.textContent=(/creating WebGL context|WebGL 2 is not supported/i.test(message)
+    ? 'สร้างภาพ 3 มิติไม่ได้ ตรวจสอบว่าเบราว์เซอร์ใช้ WebGL 2 ได้'
+    : 'เปิดตัวอย่างไม่ได้')+' · '+message
+}
+window.addEventListener('error',e=>failure(e.error||e.message))
+window.addEventListener('unhandledrejection',e=>failure(e.reason))
+</script>
+<!--RENDERER-->
+<script>
+async function startPreview(){
+const {createStageEngine}=KeytyrStage
+const $=id=>document.getElementById(id)
+const results=/*INFO*/{}, assets=/*ASSETS*/{}
+const models=!!assets['hands-natural5.glb']
+const baseVersion=assets['hands-natural6.glb']?5:4
+if(models){
+  const left='Natural '+baseVersion, right='Natural '+(baseVersion+1)
+  document.title='KEYTYR · '+left+' / '+right
+  document.querySelector('.title').textContent='เทียบโมเดลมือ'
+  $('before').textContent=left
+  $('after').textContent=right
+  $('busy').textContent='กำลังโหลด '+left+' และ '+right+'…'
+  $('style').hidden=document.querySelector('label[for=style]').hidden=true
+  $('view').add(new Option('มองจากหน้าเปียโน','front'),0)
+  $('view').value='front'
+  $('side').querySelector('[value=auto]').remove()
+  $('side').value='R'
+  $('jump').textContent='ดูตอนกดค้าง'
+  $('mark').setAttribute('aria-pressed','false')
+  $('loop').setAttribute('aria-pressed','false')
+  $('prep').parentNode.hidden=$('fall').parentNode.hidden=true
+  $('delta').parentNode.firstChild.nodeValue='ตำแหน่งปลายนิ้วทั้ง 10 ต่างกันสูงสุดในเฟรมนี้'
+  const notes=document.querySelectorAll('details p')
+  notes[0].textContent='ทั้งสองรุ่นใช้ท่ามือ เวลา แสง และกล้องชุดเดียวกัน ลองมองจากหน้าเปียโนเพื่อดูเล็บและปลายนิ้ว หรือเลือกมุมบนเพื่อดูข้อและเอ็นหลังมือ'
+  notes[1].textContent='ระยะที่แสดงวัดจากจุดแตะคีย์ตามโครงกระดูกของนิ้วเดียวกันในสองรุ่น ปุ่มชี้ปลายนิ้วแสดงนิ้วที่กดค้างนานที่สุดของมือที่เลือก'
+}
+const titles={titanic:'Titanic',bigass:'Big Ass',fujii:'Fujii Kaze',spirit:'Spirited Away'}
+const names=['นิ้วโป้ง','นิ้วชี้','นิ้วกลาง','นิ้วนาง','นิ้วก้อย']
+const bytes=id=>Uint8Array.from(atob($(id).textContent),c=>c.charCodeAt(0))
+const urls={}
+function assetURL(url){
+  const name=url.split('/').pop()
+  if(!assets[name]) throw Error('Missing asset '+name)
+  return urls[name]??=URL.createObjectURL(new Blob([bytes(name)],{type:assets[name]}))
+}
+async function clip(id){
+  const stream=new Blob([bytes(id)]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return new Response(stream).json()
+}
+const pretty=t=>[Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')
+const isOn=id=>$(id).getAttribute('aria-pressed')==='true'
+const toggle=id=>$(id).setAttribute('aria-pressed',String(!isOn(id)))
+let song='titanic', playing=false, ready=false, tick=0, t=0, start=0, end=0, before, focus, track, speed=.5
+let context, buffers={}, voices=[], soundOn=false
+function silence(){
+  for(const source of voices) source.stop()
+  voices=[]
+}
+function schedule(){
+  silence()
+  if(!soundOn||!playing||!ready)return
+  const now=context.currentTime
+  for(const n of before.notes){
+    const off=Math.min(bounds()[1],before.soundEnd[n.id]??n.off)
+    if(off<=t||n.on>=off)continue
+    const root=Math.min(108,Math.max(21,Math.round(n.pitch/3)*3))
+    const rate=2**((n.pitch-root)/12)
+    const offset=Math.max(0,(t-n.on)/speed)*rate
+    if(offset>=buffers[root].duration)continue
+    const source=context.createBufferSource(), volume=context.createGain()
+    const onTime=now+Math.max(0,(n.on-t)/speed), offTime=now+(off-t)/speed
+    source.buffer=buffers[root]
+    source.playbackRate.value=rate
+    source.connect(volume).connect(context.destination)
+    const gain=.38*Math.pow(n.velocity,1.25)
+    volume.gain.setValueAtTime(gain,onTime)
+    volume.gain.setTargetAtTime(.0001,offTime,.065)
+    source.start(onTime,offset)
+    source.stop(offTime+.45)
+    voices.push(source)
+  }
+}
+$('sound').onclick=async()=>{
+  $('sound').disabled=true
+  try{
+    if(!context)context=new AudioContext()
+    await context.resume()
+    if(!soundOn){
+      await Promise.all(Array.from({length:30},async(_,i)=>{
+        const pitch=21+i*3
+        buffers[pitch]??=await context.decodeAudioData(bytes('p'+pitch).buffer)
+      }))
+    }
+    soundOn=!soundOn
+    toggle('sound')
+    $('sound').textContent=soundOn?'ปิดเสียงเปียโน':'เปิดเสียงเปียโน'
+    schedule()
+  }finally{$('sound').disabled=false}
+}
+const panes=[$('original'),$('modified')]
+const markers=[...document.querySelectorAll('.marker')]
+const engines=await Promise.all(panes.map(p=>createStageEngine(p,{assetURL})))
+await Promise.all(engines.map(async(e,i)=>{
+  e.setLowPower(true)
+  if(models)e.setMood('recital')
+  await e.setLayers({fallingNotes:false,cinemaLook:false,handUnderGlow:false,handStyle:'natural'+(baseVersion+(models?i:0)),hands:true,keys:true,pianoCase:false})
+  e.resize(panes[i].clientWidth,panes[i].clientHeight)
+}))
+function camera(){
+  const u=(t-start)/before.step, a=Math.min(before.frameCount-1,Math.max(0,Math.floor(u))), b=Math.min(a+1,before.frameCount-1)
+  const point=s=>track[s][a].map((v,i)=>v+(track[s][b][i]-v)*(u-a))
+  const both=$('side').value==='both', side=focus.hand, top=$('view').value==='top', lateral=$('view').value==='side'
+  const c=point(side), other=point(side==='R'?'L':'R')
+  const aspect=panes[0].clientWidth/Math.max(1,panes[0].clientHeight)
+  if(models){
+    const front=$('view').value==='front', sign=side==='R'?1:-1
+    const yaw=front?(both?Math.PI:-2.86*sign):top?0:(lateral?.94:.28)*sign*(both?.16:1)
+    const width=both?Math.abs(c[0]-other[0])+.265:.197
+    const distance=Math.max(both?.46:front?.252:.30,width/(.60*aspect))
+    const z=both?(c[2]+other[2])*.5-.033:c[2]+(front?.021:.041)
+    return {target:[both?(c[0]+other[0])*.5:c[0],.024,z],
+            distance,yaw,pitch:front?.92:top?1.51:lateral?.46:1.02,fov:34,overhead:false}
+  }
+  const width=both?Math.abs(c[0]-other[0])+.32:.255
+  const yaw=top?0:(lateral?1.22:.50)*(side==='L'?-1:1)*(focus.finger<3?-1:1)*(both?.35:1)
+  const distance=Math.max(both?.48:.286,width/(.61*aspect))
+  return {target:[both?(c[0]+other[0])*.5:c[0],.025,c[2]+.023],distance,yaw,pitch:top?1.55:lateral?.32:.89,fov:34,overhead:false}
+}
+function draw(){
+  if(!ready)return
+  const view=camera()
+  const tips=engines.map((e,i)=>{
+    e.setCameraState(view,false)
+    e.seek(t)
+    const tip=e.fingerPad(focus.hand,focus.finger)
+    markers[i].hidden=!isOn('mark')
+    markers[i].style.left=tip.x*100+'%'
+    markers[i].style.top=tip.y*100+'%'
+    return tip
+  })
+  const [old,current]=tips
+  $('anchor').hidden=!isOn('mark')||Math.hypot((old.x-current.x)*panes[1].clientWidth,(old.y-current.y)*panes[1].clientHeight)<18
+  $('anchor').style.left=old.x*100+'%'
+  $('anchor').style.top=old.y*100+'%'
+  const gap=(a,b)=>1000*Math.hypot(...a.world.map((v,i)=>v-b.world[i]))
+  let delta=gap(old,current)
+  if(models)for(const s of ['L','R'])for(let f=1;f<=5;f++)
+    delta=Math.max(delta,gap(engines[0].fingerPad(s,f),engines[1].fingerPad(s,f)))
+  $('delta').textContent=delta.toFixed(models?3:1)+' มม.'
+  const hundredths=Math.round(t*100)
+  $('clock').textContent=pretty(hundredths/100)+'.'+String(hundredths%100).padStart(2,'0')
+  $('seek').value=t
+  $('seek').style.setProperty('--pos',100*(t-start)/(end-start)+'%')
+}
+function bounds(){
+  return isOn('loop')?[Math.max(start,focus.time-.52),Math.min(end,focus.time+.80)]:[start,end]
+}
+function run(on){
+  playing=on
+  $('play').textContent=on?'หยุด':'เล่น'
+  tick=performance.now()
+  schedule()
+}
+function scrub(at, pause=true){
+  if(!ready)return
+  t=Math.max(start,Math.min(end,at))
+  if(isOn('loop')&&(t<bounds()[0]||t>bounds()[1]))toggle('loop')
+  if(pause)run(false)
+  draw()
+}
+function animate(now){
+  if(ready&&playing){
+    const range=bounds()
+    t+=Math.max(0,now-tick)/1000*speed
+    tick=now
+    if(t>=range[1]){
+      t=range[0]
+      schedule()
+    }
+    draw()
+  }
+  requestAnimationFrame(animate)
+}
+function setFocus(){
+  const options=results[song][$('style').value].focus
+  focus=options[$('side').value]||Object.values(options).sort((a,b)=>b.score-a.score)[0]
+  $('finger').textContent=names[focus.finger-1]+'มือ'+(focus.hand==='R'?'ขวา':'ซ้าย')
+  $('tick').style.left=100*(focus.time-start)/(end-start)+'%'
+}
+const times={}
+for(const id of Object.keys(titles)){
+  const base=await clip(id+'-off')
+  const button=document.createElement('button')
+  const stop=base.t0+(base.frameCount-1)*base.step
+  times[id]=[base.t0,stop]
+  button.innerHTML='<span class="num">0'+($('songs').children.length+1)+'</span><span><b>'+titles[id]+'</b><small>'+pretty(base.t0)+' – '+pretty(stop)+(stop%1?'.5':'')+' · '+base.notes.length+' โน้ต</small></span>'
+  button.dataset.song=id
+  button.onclick=()=>load(id)
+  $('songs').append(button)
+}
+let request=0
+async function load(id,keep=false){
+  const ticket=++request, style=$('style').value, initial=!before
+  const wasPlaying=playing
+  ready=false
+  $('busy').hidden=false
+  silence()
+  const [a,b]=await Promise.all([clip(id+'-off'),models?null:clip(id+'-'+style)])
+  if(ticket!==request)return
+  await Promise.all([engines[0].loadMotion(a),engines[1].loadMotion(models?structuredClone(a):b)])
+  if(ticket!==request)return
+  before=a
+  song=id
+  ;[start,end]=times[id]
+  $('seek').min=start
+  $('seek').max=end
+  $('end').textContent=pretty(end)+(end%1?'.5':'')
+  document.querySelectorAll('[data-song]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.song===id)))
+  const result=results[song]
+  track=result.off.camera
+  setFocus()
+  if(!models){
+    $('after').textContent='หลังปรับ · '+$('style').selectedOptions[0].textContent.split(' ')[0]
+    const pair=(key,fn)=>'<em>'+fn(result.off.style[key][1])+'</em> / '+fn(result[style].style[key][1])
+    $('prep').innerHTML=pair('tip_over_key_before_strike_s',v=>Math.round(1000*v))+' ms'
+    $('fall').innerHTML=pair('lift_before_strike_mm',v=>v.toFixed(2))+' มม.'
+  }
+  if(!keep||t<bounds()[0]||t>bounds()[1])t=bounds()[0]
+  if(models&&initial)t=Math.min(start+1.16,end)
+  ready=true
+  draw()
+  $('busy').hidden=true
+  run(models?wasPlaying:initial||wasPlaying||!keep)
+}
+$('play').onclick=()=>{if(ready)run(!playing)}
+$('seek').oninput=e=>scrub(+e.target.value)
+$('prev').onclick=()=>scrub(t-before.step)
+$('next').onclick=()=>scrub(t+before.step)
+$('speed').onchange=()=>{speed=Number($('speed').value);run(playing)}
+$('style').onchange=()=>load(song,true)
+$('side').onchange=()=>{
+  if(!ready)return
+  setFocus()
+  if(isOn('loop'))t=playing?bounds()[0]:focus.time
+  draw()
+  run(playing)
+}
+$('view').onchange=draw
+$('mark').onclick=()=>{toggle('mark');draw()}
+$('jump').onclick=()=>{if(ready)scrub(focus.time)}
+$('loop').onclick=()=>{
+  if(!ready)return
+  toggle('loop')
+  t=bounds()[0]
+  draw()
+  run(true)
+}
+window.addEventListener('keydown',e=>{
+  if(!ready||e.target.matches('select,input')||e.altKey||e.ctrlKey||e.metaKey)return
+  if(e.code==='Space'){e.preventDefault();run(!playing)}
+  if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();scrub(t+(e.code==='ArrowLeft'?-1:1)*before.step)}
+})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)run(false)})
+new ResizeObserver(()=>{
+  engines.forEach((e,i)=>e.resize(panes[i].clientWidth,panes[i].clientHeight))
+  draw()
+}).observe(document.querySelector('.stages'))
+await load(song)
+requestAnimationFrame(animate)
+}
+startPreview().catch(failure)
+</script>
+</body>
+</html>

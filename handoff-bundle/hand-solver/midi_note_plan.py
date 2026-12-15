@@ -5,6 +5,7 @@ import re
 
 import numpy as np
 import fingering
+import motion_profile
 
 CHORD_S = 0.035                 # strikes of one hand this close together are one group
 ROLL_SPAN, ROLL_STEP_S = 12, 0.04   # a one-hand block chord wider than an octave is rolled up from its lowest note, this far
@@ -183,6 +184,12 @@ def _try_share_rim_note(notes, orig_start, phys_off, pre_hand, cand, orig_h, alt
                 for j in h_idxs_ord
             ]
             _, warns_h, cost_h = fingering.plan_hand(fn_h, h)
+            # Local scoring cannot trim a long hold like the final planner can.
+            # Before rejecting a hand swap, try a fingering that keeps that key down.
+            if warns_h and fingering.LETGO:
+                _, strict_warns, strict_cost = fingering.plan_hand(fn_h, h, allow_letgo=False)
+                if len(strict_warns) < len(warns_h):
+                    warns_h, cost_h = strict_warns, strict_cost
             total_cost += cost_h + 300.0 * len(warns_h) + extra_pen
             total_warns += len(warns_h)
         return total_cost, total_warns
@@ -267,6 +274,94 @@ def source_notes(ns, *, advisories=None, allow_auto_share=None):
                 if len(oth) <= 5 and max(oth) - min(oth) <= 14:
                     cand['lockedHand'] = alt
     return out_notes
+
+
+def _separate_octave_restrikes(groups, notes, starts, ends, side, advisories):
+    """Separate repeated octave keys grouped as a single onset by CHORD_S."""
+    prior = float('-inf')
+    for k, group in enumerate(groups):
+        if k:
+            prior = max(prior, *(ends[h] for h in groups[k-1]))
+        if len(group) != 4:
+            continue
+        order = sorted(group, key=lambda i: (notes[i]['pitch'], starts[i]))
+        a, b, c, d = [notes[i]['pitch'] for i in order]
+        t = min(starts[i] for i in group)
+        if a == b and c == d and d - a == 12:
+            # Two short strikes on each key. Make room for release and
+            # re-attack instead of asking four fingers to share two keys.
+            if any(starts[j] <= starts[i] for i, j in (order[:2], order[2:])):
+                continue
+            onset = [t - .020, t + .040, t - .020, t + .040]
+        elif b == c and b - a == d - c == 12:
+            # Two octaves sharing the middle key. Roll across the keyboard
+            # with both middle attacks kept in their original order.
+            onset = [t - .060, t - .010, t + .040, t + .090]
+        else:
+            continue
+        if min(onset) < max(0., prior + .035):
+            continue
+        if k + 1 < len(groups) and min(starts[i] for i in groups[k+1]) < max(onset) + .080:
+            continue
+        if any(notes[i]['end'] < s + .030 for i, s in zip(order, onset)):
+            continue
+        if any(i not in group and n['pitch'] in (a, b, c, d)
+               and starts[i] < max(onset) + .060 and ends[i] > min(onset) - .030
+               for i, n in enumerate(notes)):
+            continue
+        for i, s in zip(order, onset):
+            starts[i] = notes[i]['start'] = s
+            ends[i] = max(ends[i], s + .030)
+            if s < t:
+                ends[i] = s + .030
+        _record_advisory(advisories, dict(code='OCTAVE_RESTRIKE', hand=side,
+            t=round(t, 4), message=f'{side} separated octave restrikes, audio unchanged.'))
+
+
+def _spread_linked_octaves(groups, notes, starts, ends, side, advisories):
+    """Roll the outer keys of two fast octave dyads sharing a repeated key.
+
+    Keep both centre strikes, audio, and hand locks. Only borrow time from
+    empty space on both sides. A chain with no space keeps its original timing.
+    """
+    prior_end = float('-inf')
+    for k, (a, b) in enumerate(zip(groups, groups[1:])):
+        if k:
+            prior_end = max(prior_end, *(ends[h] for h in groups[k-1]))
+        if len(a) != 2 or len(b) != 2:
+            continue
+        shared = {notes[i]['pitch'] for i in a} & {notes[i]['pitch'] for i in b}
+        if len(shared) != 1:
+            continue
+        centre = shared.pop()
+        outer = [i for i in a + b if notes[i]['pitch'] != centre]
+        if len(outer) != 2:
+            continue
+        i, j = outer
+        if {notes[i]['pitch'], notes[j]['pitch']} != {centre - 12, centre + 12}:
+            continue
+        t, u = starts[i], starts[j]
+        if not CHORD_S < u - t < .105:
+            continue
+        shift = min(.060, (.175 - (u - t)) / 2)
+        if t < shift or min(ends[j], notes[j]['end']) < u + shift + .030:
+            continue
+        if prior_end > t - shift - .045:
+            continue
+        if k + 2 < len(groups) and min(starts[h] for h in groups[k+2]) < u + shift + .080:
+            continue
+        # A key can also belong to the other hand. Never borrow its time.
+        if any(h not in a + b and (
+                (n['pitch'] == notes[i]['pitch'] and starts[h] < t and ends[h] > t - shift - .030)
+                or (n['pitch'] == notes[j]['pitch'] and u < starts[h] < u + shift + .060))
+               for h, n in enumerate(notes)):
+            continue
+        starts[i] = notes[i]['start'] = t - shift
+        starts[j] = notes[j]['start'] = u + shift
+        ends[i] = min(ends[i], starts[i] + .035)
+        _record_advisory(advisories, dict(code='LINKED_OCTAVE_ROLL', hand=side,
+            t=round(t, 4), shiftMs=round(shift * 1000, 2),
+            message=f'{side} linked octaves: spread outer key contacts by ±{shift*1000:.1f} ms, audio unchanged.'))
 
 
 def finger_notes(notes, *, rolled_groups=None, advisories=None):
@@ -361,6 +456,11 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None):
         idx_h = sorted([i for i in range(len(notes)) if pre_hand[i] == s], key=lambda i: (notes[i]['start'], notes[i]['pitch']))
         start_map = [n['start'] for n in notes]
         cgroups = _group_by_chord(idx_h, start_map)
+        if motion_profile.LOOKAHEAD:
+            _spread_linked_octaves(cgroups, notes, start_map, phys_off, s, advisories)
+            _separate_octave_restrikes(cgroups, notes, start_map, phys_off, s, advisories)
+            idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
+            cgroups = _group_by_chord(idx_h, start_map)
         for pos_g, grp in enumerate(cgroups):
             ps = [notes[i]['pitch'] for i in grp]
             span = max(ps) - min(ps)

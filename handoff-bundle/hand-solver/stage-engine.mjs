@@ -5,8 +5,8 @@ import { createKeyFinishes } from './key-finishes.mjs';
 import { createKeyModels } from './key-models.mjs';
 import { GLTFLoader } from '../character-viewer/vendor/loaders/GLTFLoader.js';
 import { setupCorrectives } from '../hand-workshop/correctives.mjs';
-import { createHandAppearance } from './hand-appearance.mjs';
-import { sampleMotion } from './motion-player.mjs?v=2';
+import { createHandAppearance, naturalRigForStyle } from './hand-appearance.mjs';
+import { sampleMotion } from './motion-player.mjs?v=3';
 import { createFallingNotes, NOTE_COLORS } from './falling-notes.mjs?v=labels-1';
 import { formatNoteName } from './studio-media.mjs?v=labels-1';
 import { presetOptions } from './effect-presets.mjs';
@@ -119,7 +119,7 @@ function buildPianoCaseGroup() {
     color: 0xc9a362, metalness: 0.88, roughness: 0.24, envMapIntensity: 1.3,
   });
   const crimsonFelt = new THREE.MeshStandardMaterial({
-    color: 0x73111f, roughness: 0.95, metalness: 0.0,
+    color: 0x161314, roughness: 0.95, metalness: 0.0,   // dark felt (was crimson 0x73111f)
   });
   const part = (w, h, d, mat, pos, shadow = true) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -174,20 +174,70 @@ function createStageBloom(renderer, scene) {
       base: { value: source.texture }, nearGlow: { value: levels[0][1].texture },
       midGlow: { value: levels[1][1].texture }, farGlow: { value: levels[2][1].texture },
       gain: { value: 0.45 }, alphaMode: { value: false },
+      film: { value: false }, filmTime: { value: 0 }, filmEnergy: { value: 0 }, filmGrain: { value: 1 }, filmVignette: { value: 1 },
+      filmLeak: { value: 1 }, filmHalation: { value: 1 }, filmBars: { value: 0 }, filmRes: { value: new THREE.Vector2(1, 1) },
+      leakA: { value: new THREE.Color(1, 0.45, 0.2) }, leakB: { value: new THREE.Color(1, 0.7, 0.35) },
     },
     fragmentShader: `varying vec2 uvOut;
     uniform sampler2D base, nearGlow, midGlow, farGlow;
     uniform float gain;
     uniform bool alphaMode;
+    // Film look (user 2026-11-27): grain, halation, a soft film grade, edge fringing, vignette, light leaks that take the
+    // hands' colours and swell with loud passages, optional 2.39:1 bars. Off for transparent / green-screen passes.
+    uniform bool film;
+    uniform float filmTime, filmEnergy, filmGrain, filmVignette, filmLeak, filmHalation, filmBars;
+    uniform vec2 filmRes;
+    uniform vec3 leakA, leakB;
+    float fh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec4 baseTex = texture2D(base, uvOut);
-      vec3 light = gain > 0.0
-        ? (texture2D(nearGlow, uvOut).rgb * 0.50 + texture2D(midGlow, uvOut).rgb * 0.32 + texture2D(farGlow, uvOut).rgb * 0.18) * gain
+      vec3 glow = gain > 0.0
+        ? texture2D(nearGlow, uvOut).rgb * 0.50 + texture2D(midGlow, uvOut).rgb * 0.32 + texture2D(farGlow, uvOut).rgb * 0.18
         : vec3(0.0);
-      vec3 col = max(baseTex.rgb + light, vec3(0.0));
+      vec3 light = glow * gain;
+      vec3 src = baseTex.rgb;
+      if (film) {
+        vec2 c = uvOut - 0.5;
+        vec2 shift = c * dot(c, c) * 0.012;                            // colour fringing grows toward the corners
+        src = vec3(texture2D(base, uvOut + shift).r, baseTex.g, texture2D(base, uvOut - shift).b);
+        light += glow * vec3(1.0, 0.36, 0.16) * 0.55 * filmHalation;   // halation: red bleed around bright light
+      }
+      vec3 col = max(src + light, vec3(0.0));
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
+      if (film && !alphaMode) {
+        vec3 f = gl_FragColor.rgb;
+        vec2 c = uvOut - 0.5;
+        float aspect = filmRes.x / max(filmRes.y, 1.0);
+        // grade: soft toe and shoulder, lifted blacks, cool shadows and warm highlights
+        f = mix(f, f * f * (3.0 - 2.0 * f), 0.28);
+        float l = dot(f, vec3(0.2126, 0.7152, 0.0722));
+        f += (vec3(-0.010, 0.004, 0.016) * (1.0 - l) + vec3(0.020, 0.006, -0.018) * l);
+        f = mix(vec3(0.030, 0.028, 0.036), vec3(0.985, 0.975, 0.95), f);
+        // light leaks from the left and right edges, slowly drifting, brighter with the music
+        float t = filmTime;
+        vec2 p1 = vec2(-0.08 + 0.05 * sin(t * 0.11), 0.30 + 0.22 * sin(t * 0.07 + 1.3));
+        vec2 p2 = vec2(1.08 + 0.05 * sin(t * 0.09 + 2.0), 0.72 + 0.20 * sin(t * 0.06 + 4.1));
+        vec2 k = vec2(aspect, 1.0) / max(aspect, 1.0);
+        float b1 = exp(-pow(length((uvOut - p1) * k) / 0.42, 2.0)), b2 = exp(-pow(length((uvOut - p2) * k) / 0.38, 2.0));
+        float breath = 0.30 + 0.70 * clamp(filmEnergy * 1.6, 0.0, 1.0);
+        vec3 leak = (leakA * b1 + leakB * b2) * 0.42 * filmLeak * breath;
+        f = 1.0 - (1.0 - f) * (1.0 - clamp(leak, 0.0, 1.0));            // screen blend
+        // vignette
+        float d = length(c * vec2(1.0, 0.82));
+        f *= mix(1.0, smoothstep(0.92, 0.22, d), 0.55 * filmVignette);
+        // grain: about 1.6 px, new every 1/24 s of song time, strongest in the mid tones
+        vec2 cell = floor(uvOut * filmRes / 1.6) + floor(filmTime * 24.0) * vec2(17.31, 9.73);
+        float n = (fh(cell) + fh(cell + 0.5) - 1.0);
+        float mids = 0.35 + 2.6 * l * (1.0 - l);
+        f += n * 0.055 * filmGrain * mids;
+        // letterbox to 2.39:1 (filmBars 0..1 eases the bars in)
+        float bar = filmBars * max(0.0, 1.0 - aspect / 2.39) * 0.5;
+        float px = 1.0 / max(filmRes.y, 1.0);
+        f *= smoothstep(bar - px, bar + px, uvOut.y) * smoothstep(bar - px, bar + px, 1.0 - uvOut.y);
+        gl_FragColor.rgb = clamp(f, 0.0, 1.0);
+      }
       if (alphaMode) {
         float lum = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
         float a = clamp(max(baseTex.a, max(lum, smoothstep(0.012, 0.50, lum))), 0.0, 1.0);
@@ -203,11 +253,13 @@ function createStageBloom(renderer, scene) {
   quad.frustumCulled = false;
   quadScene.add(quad);
   const size = new THREE.Vector2();
+  const warmLeak = new THREE.Color(1.0, 0.5, 0.22);                 // leaks lean warm whatever the note colours
 
   return {
     render(options, bgHex, alphaMode, camera) {
       const wantBloom = !!(options.bloom && (options.bloomGain ?? 0.45) > 0);
-      if (!wantBloom && !alphaMode) {
+      const wantFilm = !!options.film && !alphaMode && options.cinemaLook !== false;
+      if (!wantBloom && !alphaMode && !wantFilm) {
         renderer.setClearColor(bgHex, 1);
         renderer.render(scene, camera);
         return;
@@ -274,6 +326,16 @@ function createStageBloom(renderer, scene) {
         quad.material = composite;
         composite.uniforms.gain.value = wantBloom ? (options.bloomGain ?? 0.45) : 0.0;
         composite.uniforms.alphaMode.value = !!alphaMode;
+        const cu = composite.uniforms;
+        cu.film.value = wantFilm;
+        if (wantFilm) {
+          cu.filmTime.value = options.filmTime ?? 0; cu.filmEnergy.value = options.filmEnergy ?? 0;
+          cu.filmGrain.value = options.filmGrain ?? 1; cu.filmVignette.value = options.filmVignette ?? 1;
+          cu.filmLeak.value = options.filmLeak ?? 1; cu.filmHalation.value = wantBloom ? (options.filmHalation ?? 1) : 0;
+          cu.filmBars.value = options.filmBars ?? 0; cu.filmRes.value.set(w, h);
+          cu.leakA.value.set(options.left || '#ff7a3d').lerp(warmLeak, 0.55);
+          cu.leakB.value.set(options.right || '#ffb340').lerp(warmLeak, 0.55);
+        }
         renderer.render(quadScene, quadCamera);
       } finally {
         for (const [obj, mat] of hidden) obj.material = mat;
@@ -299,6 +361,7 @@ export async function createStageEngine(container, opts = {}) {
     powerPreference: 'high-performance',
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  let lowPower = false, liveLow = false;   // setLowPower below; liveLow = low power and no video being exported
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
@@ -358,7 +421,9 @@ export async function createStageEngine(container, opts = {}) {
   scene.add(pianoCaseGroup);
 
   // Load 88-Key Physical Layout (workshop v2)
-  const layout = await fetch('../hand-workshop/keyboard-layout-v2.json').then(r => r.json());
+  // A portable comparison can supply local blob URLs for the same studio assets.
+  const assetURL = opts.assetURL ?? (url => url);
+  const layout = await fetch(assetURL('../hand-workshop/keyboard-layout-v2.json')).then(r => r.json());
   const keysGroup = new THREE.Group();
   keysGroup.add(pianoCaseGroup.getObjectByName('key-felt'));
   scene.add(keysGroup);
@@ -385,11 +450,11 @@ export async function createStageEngine(container, opts = {}) {
   const spillEmitters = Array.from({ length: 10 }, () => new THREE.Vector4(0, 0, 0, 0));
   const spillTints = Array.from({ length: 10 }, () => new THREE.Color());
   const spillPatched = new WeakSet();
-  function addKeySpill(material) {
+  function addKeySpill(material, onKeys = false) {
     if (!material || spillPatched.has(material) || !(material.isMeshStandardMaterial || material.isMeshPhysicalMaterial)) return;
     spillPatched.add(material);
     const before = material.onBeforeCompile, prevKey = material.customProgramCacheKey.bind(material);
-    material.customProgramCacheKey = () => prevKey() + '-key-spill';
+    material.customProgramCacheKey = () => prevKey() + (onKeys ? '-key-spill-contact' : '-key-spill');
     material.onBeforeCompile = (shader, renderer) => {
       before?.call(material, shader, renderer);
       shader.uniforms.spillEmitters = { value: spillEmitters };
@@ -410,33 +475,37 @@ export async function createStageEngine(container, opts = {}) {
             // next to the fingertip (user report 2026-11-23); the coloured glow on the key and case stays
             reflectedLight.directDiffuse += saturate(dot(geometryNormal, spill.direction)) * spill.color * BRDF_Lambert(material.diffuseColor);
           }`);
+      if (onKeys) {
+        // Shade only the receiving key, including depressed and instanced keys.
+        // A transparent plane just above the key cuts through fingertips during a press.
+        shader.uniforms.handPools = { value: contactShadows };
+        shader.fragmentShader = 'uniform vec4 handPools[2];\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+          vec3 contactWorld = (-vViewPosition - viewMatrix[3].xyz) * mat3(viewMatrix);
+          float upward = smoothstep(.1, .85, dot(geometryNormal, viewMatrix[1].xyz));
+          for (int h = 0; h < 2; h++) {
+            vec4 pool = handPools[h];
+            vec2 delta = (contactWorld.xz - pool.xy) * vec2(1., .8) * pool.z;
+            float shade = (1. - smoothstep(0., 1., length(delta))) * pool.w * upward;
+            outgoingLight -= shade * (outgoingLight - totalEmissiveRadiance);
+          }
+          #include <opaque_fragment>`);
+      }
     };
     material.needsUpdate = true;
   }
-  for (const mat of [whiteMat, blackMat, ...glowMats]) addKeySpill(mat);
-  pianoCaseGroup.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(addKeySpill); });
+  const lightKey = material => addKeySpill(material, true);
+  for (const mat of [whiteMat, blackMat, pressedMat, ...glowMats]) lightKey(mat);
+  pianoCaseGroup.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(mat => addKeySpill(mat)); });
 
   const SPILL_GAIN = 0.8;              // the "key light" slider scales hands and piano together
+  // skin gets 0.3 of the key's glow: at full strength it burnt the thumb-index web white whenever the thumb's key was
+  // down (the web faces the key, within 3 cm). Fingertips still pick up the key colour; the keys and case keep their glow.
+  const SKIN_GLOW = 0.3;
 
   // contact shadow: a soft dark pool on the keys under each hand. The key light's own shadow is faint under the studio
   // environment light, so this is what reads as "the shadow under the hands" (user 2026-11-23). It darkens as the palm
   // nears the keys and slides away from the key light (direction/height sliders).
-  const contactTex = (() => {
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const g = c.getContext('2d'), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(.45, 'rgba(0,0,0,.62)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; return tex;
-  })();
-  const contactShadows = ['L', 'R'].map(() => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
-      map: contactTex, color: 0x000000, transparent: true, depthWrite: false, toneMapped: false,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    }));
-    m.rotation.x = -Math.PI / 2; m.renderOrder = 1; m.visible = false;
-    scene.add(m);
-    return m;
-  });
+  const contactShadows = ['L', 'R'].map(() => new THREE.Vector4(0, 0, 0, 0));
   let contactY = null;
   const palmPos = new THREE.Vector3(), tipPos = new THREE.Vector3();
   function placeContactShadows(show) {
@@ -447,8 +516,7 @@ export async function createStageEngine(container, opts = {}) {
     const strength = lighting.contact * (lighting.shadowOn === false ? 0 : 1);
     ['L', 'R'].forEach((s, n) => {
       const m = contactShadows[n], side = activeRig?.keyLights?.[s];
-      m.visible = Boolean(show && side && strength > 0);
-      if (!m.visible) return;
+      if (!show || !side || strength <= 0) { m.w = 0; return; }
       palmPos.set(0, 0, 0);
       for (const tip of side.tips) palmPos.add(tipPos.copy(tip.offset).applyMatrix4(tip.bone.matrixWorld));
       palmPos.multiplyScalar(1 / side.tips.length);
@@ -456,10 +524,9 @@ export async function createStageEngine(container, opts = {}) {
       // the pool slides away from the light: further when the light is low
       const az = THREE.MathUtils.degToRad(lighting.angle), el = THREE.MathUtils.degToRad(Math.max(15, lighting.height));
       const slide = Math.min(.06, (lift + .02) / Math.tan(el));
-      m.position.set(palmPos.x - Math.sin(az) * slide, contactY, palmPos.z + .018 - Math.cos(az) * slide);
       const spread = (.11 + lift * .9) * (0.85 + lighting.soft * .5);
-      m.scale.set(spread, spread * 1.25, 1);
-      m.material.opacity = THREE.MathUtils.clamp(strength * .55 * (1 - lift / .12), 0, .9);
+      m.set(palmPos.x - Math.sin(az) * slide, palmPos.z + .018 - Math.cos(az) * slide, 2 / spread,
+            THREE.MathUtils.clamp(strength * .55 * (1 - lift / .12), 0, .9));
     });
   }
   const keyFinishes = createKeyFinishes(layout, renderer);
@@ -558,7 +625,7 @@ export async function createStageEngine(container, opts = {}) {
       pivot,
       mesh: m,
       base: baseMat,
-      litMaterial: (() => { const lm = pressedMat.clone(); addKeySpill(lm); keyFinishes.shade(lm,true); return lm; })(),
+      litMaterial: (() => { const lm = pressedMat.clone(); lightKey(lm); keyFinishes.shade(lm,true); return lm; })(),
       labelMesh,
       isWhite: !!k.white,
       pitch: Number.isInteger(pitchNum) ? pitchNum : null,
@@ -586,7 +653,7 @@ export async function createStageEngine(container, opts = {}) {
   keybedBacker.name = 'keybed-backer';
   keysGroup.add(keybedBacker);
 
-  const keyModels = createKeyModels(layout, keysGroup, keyMesh, addKeySpill);
+  const keyModels = createKeyModels(layout, keysGroup, keyMesh, lightKey);
   let lastKeyLabelSig = '';
   function setKeyLabels({ mode = 'off', format = 'sharp', keycaps = null, helperNotes = false } = {}) {
     const kcEntries = keycaps instanceof Map ? [...keycaps.entries()].sort((a, b) => a[0] - b[0]) : [];
@@ -703,8 +770,8 @@ export async function createStageEngine(container, opts = {}) {
     const version = 'v8';
     const ASSET = `../hand-workshop/blender-v8/hands-${variant}`;
     const [gltf, rig] = await Promise.all([
-      new GLTFLoader().loadAsync(ASSET + '.glb'),
-      fetch(ASSET + '.rig.json').then(r => r.json()),
+      new GLTFLoader().loadAsync(assetURL(ASSET + '.glb')),
+      fetch(assetURL(ASSET + '.rig.json')).then(r => r.json()),
     ]);
     const model = gltf.scene;
     const bones = {};
@@ -718,7 +785,7 @@ export async function createStageEngine(container, opts = {}) {
         if (o.material) o.material.envMapIntensity = 0.62;
       }
     });
-    const updateCorrectives = await setupCorrectives(THREE, model, rig, bones, restQ, new URL(ASSET + '.glb', location.href));
+    const updateCorrectives = await setupCorrectives(THREE, model, rig, bones, restQ, new URL(ASSET + '.glb', location.href), false, assetURL);
     const keyLights = {};
     for (const [side, spec] of Object.entries(rig.surfaceCorrectives.hands)) {
       const material = model.getObjectByName(spec.meshName).material;
@@ -757,7 +824,7 @@ export async function createStageEngine(container, opts = {}) {
     const appearance = createHandAppearance(model, rig, addKeySpill);
     return { version, variant, model, bones, helper, updateCorrectives, keyLights, appearance };
   }
-  const wantedRig = () => layers.handStyle === 'natural2' ? 'natural2' : 'v8';
+  const wantedRig = () => naturalRigForStyle(layers.handStyle);
   async function showRig() {
     let variant, next;
     do {
@@ -830,7 +897,7 @@ export async function createStageEngine(container, opts = {}) {
   let fxOptions = presetOptions('cinema');
   const layers = {
     hands: true,
-    handStyle: 'natural', keyFinish: 'classic',
+    handStyle: 'natural4', keyFinish: 'classic',
     pianoCase: false,
     keys: true,
     fallingNotes: true,
@@ -838,6 +905,7 @@ export async function createStageEngine(container, opts = {}) {
     skeleton: false,
     handUnderGlow: true,
     handLightGain: 1,
+    cinemaLook: true,          // the film look; layer passes on a green screen turn it off
   };
   const camState = {
     target: new THREE.Vector3(...CAMERA_PRESETS.concert45.target),
@@ -908,7 +976,8 @@ export async function createStageEngine(container, opts = {}) {
       whiteMat.vertexColors = moodId === 'recital';
       whiteMat.needsUpdate = true;
     }
-    keysGroup.getObjectByName('key-felt').material.color.setHex(moodId === 'recital' ? 0x4c2227 : 0x73111f);
+    // dark felt behind the keys (user 2026-11-27: the red strip read as a red edge on the piano)
+    keysGroup.getObjectByName('key-felt').material.color.setHex(moodId === 'recital' ? 0x1c1918 : 0x161314);
     whiteMat.roughness = moodId === 'recital' ? .48 : .18;
     whiteMat.clearcoat = moodId === 'recital' ? .20 : .85;
   }
@@ -1032,7 +1101,7 @@ export async function createStageEngine(container, opts = {}) {
   function updateVisibility() {
     if (activeRig) {
       activeRig.model.visible = Boolean(layers.hands && motion?.hands);
-      if (activeRig.model.visible) activeRig.appearance.set(layers.handStyle === 'natural2' ? 'natural' : layers.handStyle);
+      if (activeRig.model.visible) activeRig.appearance.set(activeRig.variant === 'v8' ? layers.handStyle : 'natural');
       activeRig.helper.visible = Boolean(layers.hands && motion?.hands && layers.skeleton);
     }
     pianoCaseGroup.visible = layers.pianoCase;
@@ -1049,7 +1118,7 @@ export async function createStageEngine(container, opts = {}) {
     songTime = t;
     needsDraw = true;
     const useSong = Boolean(motion && layers.songNotes !== false);
-    const pose = motion ? sampleMotion(motion, t) : null;
+    const pose = motion ? sampleMotion(motion, t, opts.fingerLead) : null;
     if (useSong && activeRig && motion.hands) {
       for (const s of ['L', 'R']) {
         const names = motion.hands[s].bones;
@@ -1123,7 +1192,7 @@ export async function createStageEngine(container, opts = {}) {
         const key = keyMesh[c.keyId], side = activeRig.keyLights[c.hand], i = c.finger-1;
         const depth = THREE.MathUtils.clamp((pose.keys[c.keyId] || 0)/key.maxAngle,0,1);
         const power = 13 * depth * (sampledFx.intensity ?? .8) * layers.handLightGain;
-        if (power <= side.emitters[i].w) continue;
+        if (power * SKIN_GLOW <= side.emitters[i].w) continue;
         const tip = side.tips[i];
         padPosition.copy(tip.offset).applyMatrix4(tip.bone.matrixWorld);
         const tint = lit[c.keyId] && fallingNotes.keyColor(c.keyId);
@@ -1132,9 +1201,9 @@ export async function createStageEngine(container, opts = {}) {
         const color = side.colors[i];
         const peak = Math.max(color.r,color.g,color.b);
         if (peak > .001) color.multiplyScalar(1/Math.max(.2,peak)).lerp(keyWhite, .12);
-        side.emitters[i].set(key.x-.008, .047, THREE.MathUtils.clamp(padPosition.z,-.14,-.005)-.014, power);
+        side.emitters[i].set(key.x-.008, .047, THREE.MathUtils.clamp(padPosition.z,-.14,-.005)-.014, power * SKIN_GLOW);
         const j = (c.hand === 'L' ? 0 : 5) + i;           // the same light on the keys and case, a little softer than on skin
-        spillEmitters[j].copy(side.emitters[i]); spillEmitters[j].w = power * SPILL_GAIN;
+        spillEmitters[j].copy(side.emitters[i]); spillEmitters[j].w = power * SPILL_GAIN;   // keys: full glow
         spillTints[j].copy(color);
       }
     } else if (layers.handUnderGlow && liveActive.size > 0) {
@@ -1159,7 +1228,7 @@ export async function createStageEngine(container, opts = {}) {
   function hasAmbientLiveVfx() {
     return Boolean(
       layers.fallingNotes && layers.songNotes === false && (
-        fxOptions.nebula || fxOptions.stars || fxOptions.ambientRings || fxOptions.blackhole ||
+        fxOptions.nebula || fxOptions.stars || fxOptions.ambientRings || fxOptions.blackhole || fxOptions.stageLights || fxOptions.film ||
         fxOptions.flare || fxOptions.electric || fxOptions.flame || fxOptions.waterLight ||
         (fxOptions.saberStyle && fxOptions.saberStyle !== 'none') || fxOptions.saberMode === 'video'
       )
@@ -1249,7 +1318,8 @@ export async function createStageEngine(container, opts = {}) {
     updateLiveGeometry(0);
     const sampledFx = sampleEffectTimeline(fxOptions, songTime);
     bloom.render(
-      { ...sampledFx, bloom: Boolean(layers.fallingNotes && sampledFx.bloom) },
+      { ...sampledFx, bloom: Boolean(layers.fallingNotes && sampledFx.bloom) && !liveLow,
+        filmTime: (motion && layers.songNotes !== false) ? songTime : liveClock, filmEnergy: fallingNotes.cameraEnergy(), cinemaLook: layers.cinemaLook },
       moodBgColor,
       layers.alphaBg,
       overheadView ? overhead : camera
@@ -1375,9 +1445,18 @@ export async function createStageEngine(container, opts = {}) {
 
   // while a video is exported the picture is drawn at the export size (1920x1080, 3840x2160...), whatever the window does
   let exportSize = null;
+  // low power (slower PCs): the live picture at 1 pixel per CSS pixel, a smaller shadow map and no glow pass. A video
+  // being exported is always drawn at full quality.
+  function applyQuality() {
+    const low = liveLow = lowPower && !exportSize;
+    renderer.setPixelRatio(exportSize || low ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    const map = low ? 1024 : 2048;
+    if (keyLight.shadow.mapSize.x !== map) { keyLight.shadow.mapSize.set(map, map); keyLight.shadow.map?.dispose(); keyLight.shadow.map = null; }
+  }
+  function setLowPower(on) { lowPower = !!on; applyQuality(); needsDraw = true; draw(); }
   function setExportSize(size) {
     exportSize = size && size.w >= 2 && size.h >= 2 ? { w: Math.round(size.w), h: Math.round(size.h) } : null;
-    renderer.setPixelRatio(exportSize ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    applyQuality();
     if (exportSize) {
       renderer.setSize(exportSize.w, exportSize.h, false);
       camera.aspect = exportSize.w / exportSize.h;
@@ -1474,7 +1553,17 @@ export async function createStageEngine(container, opts = {}) {
     setLayers: setLayerState,
     setBackdrop,
     setExportSize,
+    setLowPower,
+    isLowPower: () => lowPower,
     keyX: id => keyMesh[id]?.x,
+    // Compare the actual displayed poses, including sub-frame finger preparation.
+    fingerPad(side, finger) {
+      const tip = activeRig?.keyLights[side]?.tips[finger - 1];
+      if (!tip) return null;
+      const world = tip.offset.clone().applyMatrix4(tip.bone.matrixWorld);
+      const projected = world.clone().project(overheadView ? overhead : camera);
+      return { world: world.toArray(), x: (1 + projected.x) / 2, y: (1 - projected.y) / 2 };
+    },
     getLayers() { return { ...layers }; },
     setCameraPreset,
     setCameraState,

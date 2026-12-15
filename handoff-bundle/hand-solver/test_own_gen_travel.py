@@ -1,6 +1,100 @@
 """Self-check for own_gen's planned travel helpers (pedal state, pianist travel time) and the hand-split crowding rule."""
+from unittest.mock import patch
+
 import fingering
+import motion_profile
 import own_gen as og
+
+
+@patch.object(motion_profile, 'LOOKAHEAD', False)
+def test_classic_does_not_advance_octaves():
+    ns = [dict(start=1. + (i // 2) * .052, end=1.30, pitch=p, velocity=70, lockedHand='R')
+          for i, p in enumerate([69, 81, 81, 93])]
+    advisories = []
+    with patch.object(fingering, '_future_reach', side_effect=AssertionError('unexpected lookahead')):
+        planned, _, _ = og.finger_notes(ns, advisories=advisories)
+    assert not any(a['code'] == 'LINKED_OCTAVE_ROLL' for a in advisories)
+    assert [n['start'] for n in planned] == [1., 1., 1.052, 1.052]
+    with patch.dict('os.environ', KEYTYR_TOUCH=''):
+        assert motion_profile.touch_style() == 'off'
+
+
+@patch.object(motion_profile, 'LOOKAHEAD', True)
+def test_linked_octaves_preserve_audio_and_locks():
+    for side, pitches in [('R', [69, 81, 81, 93]), ('L', [65, 53, 53, 41])]:
+        def make(t):
+            return [dict(start=t + (i // 2) * .052, end=t + .30, pitch=p,
+                         velocity=70, lockedHand=side) for i, p in enumerate(pitches)]
+
+        adv = []
+        planned, warns, _ = og.finger_notes(make(1.), advisories=adv)
+        assert not warns and any(a['code'] == 'LINKED_OCTAVE_ROLL' for a in adv)
+        assert all(n['hand'] == side and n['finger'] for n in planned)
+        assert [(n['soundStart'], n['soundEnd']) for n in planned] == [
+            (n['start'], n['end']) for n in make(1.)]
+        assert [n['start'] for n in planned[1:3]] == [1., 1.052]
+        assert .94 <= planned[0]['start'] < 1.
+        assert 1.052 < planned[-1]['start'] <= 1.112
+        for ns in (make(0.), make(1.) + [dict(start=1.13, end=1.6, pitch=pitches[1]+1,
+                                              velocity=70, lockedHand=side)]):
+            adv = []
+            og.finger_notes(ns, advisories=adv)
+            assert all(a['code'] != 'LINKED_OCTAVE_ROLL' for a in adv)
+
+
+@patch.object(motion_profile, 'LOOKAHEAD', True)
+def test_octave_restrikes_keep_each_audio_event():
+    for pitches in ([80, 68, 68, 80], [90, 78, 66, 78]):
+        times = [1., 1.006, 1.018, 1.019]
+        notes = [dict(start=t, end=t+.25, pitch=p, velocity=85, lockedHand='R')
+                 for t, p in zip(times, pitches)]
+        adv = []
+        out, warnings, _ = og.finger_notes(notes, advisories=adv)
+        assert not warnings and any(a['code'] == 'OCTAVE_RESTRIKE' for a in adv)
+        assert [n['soundStart'] for n in out] == times
+        assert [n['soundEnd'] for n in out] == [t+.25 for t in times]
+        for p in set(pitches):
+            repeated = [n for n in out if n['pitch'] == p]
+            if len(repeated) == 2:
+                assert repeated[0]['release'] < repeated[1]['press']
+        assert all(n['finger'] and n['hand'] == 'R' for n in out)
+
+
+def test_preview_reach_uses_future_groups_and_rest():
+    options = [(1,), (5,)]
+    groups = [(0., [60]), (.05, [61]), (.09, [72])]
+    costs = fingering._future_reach(groups, 0, [60], options)
+    assert costs[(1,)] < costs[(5,)]
+    groups[-1] = (1., [72])
+    assert not any(fingering._future_reach(groups, 0, [60], options).values())
+
+
+def test_wrist_lead_respects_release():
+    import numpy as np
+    times = np.arange(61) / 60
+    pos = np.array([[0., 0.], [.2, 0.]])
+    ev = [({'on': 0., 'off': .75}, 1), ({'on': 1., 'off': 1.3}, 5)]
+    bias = np.zeros_like(times)
+    assert og._anticipate_wrist(times, ev, [0., 1.], pos, bias) == 1
+    assert not bias[:46].any() and bias[-1] == 0
+    assert 0 < bias.max() <= .018
+    ev[0][0]['off'] = .98
+    assert og._anticipate_wrist(times, ev, [0., 1.], pos, bias) == 0
+
+
+@patch.object(motion_profile, 'LOOKAHEAD', True)
+def test_soft_restrike_keeps_its_dynamics():
+    import numpy as np
+
+    # A repeated key needs a shorter press, but the second note is still soft.
+    notes = [dict(id=str(i), pitch=60, on=on, off=off, velocity=v)
+             for i, (on, off, v) in enumerate([(0.5, .99, .25), (1., 1.2, .25), (2., 2.2, .85)])]
+    assign = {n['id']: dict(hand='R', finger=2) for n in notes}
+    sch = og.solver.Schedule(notes, assign, og.Keyboard())
+    second = sch.finger['R'][2][1]
+    assert second['on'] - second['touch'] < .01
+    soft, loud = og.g._arm_sink(sch, 'R', np.array([1.03, 2.06]))
+    assert soft < 3 and loud > 15, (soft, loud)
 
 
 def test_pedal_and_travel():
@@ -304,6 +398,12 @@ def test_wide_dyad_releases_thumb_blocking_hold():
 
 
 if __name__ == '__main__':
+    test_classic_does_not_advance_octaves()
+    test_soft_restrike_keeps_its_dynamics()
+    test_linked_octaves_preserve_audio_and_locks()
+    test_octave_restrikes_keep_each_audio_event()
+    test_preview_reach_uses_future_groups_and_rest()
+    test_wrist_lead_respects_release()
     test_pedal_and_travel(); test_split_keeps_hands_apart(); test_wide_chord_is_rolled()
     test_wide_chord_roll_never_reverses_next_note()
     test_explicit_locked_hand_never_auto_moved()

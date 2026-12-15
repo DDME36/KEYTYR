@@ -1,0 +1,19 @@
+{
+  "name": "keytyr",
+  "productName": "KEYTYR",
+  "version": "1.0.0",
+  "description": "KEYTYR: MIDI piano videos with 3D hands that really play. Made by Zentyr.",
+  "author": "Zentyr",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "stage": "node stage.mjs",
+    "stage:personal": "node stage.mjs --all-songs",
+    "package": "node stage.mjs && electron-packager build KEYTYR --platform=win32 --arch=x64 --out=out --overwrite --icon=build/keytyr.ico --app-copyright=Zentyr --win32metadata.CompanyName=Zentyr --win32metadata.ProductName=KEYTYR --win32metadata.FileDescription=KEYTYR",
+    "package:personal": "node stage.mjs --all-songs && electron-packager build KEYTYR --platform=win32 --arch=x64 --out=out --overwrite --icon=build/keytyr.ico --app-copyright=Zentyr --win32metadata.CompanyName=Zentyr --win32metadata.ProductName=KEYTYR --win32metadata.FileDescription=KEYTYR"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "electron": "44.11.1"
+  }
+}

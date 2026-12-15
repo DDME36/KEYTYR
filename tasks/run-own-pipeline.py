@@ -28,6 +28,10 @@ import own_gen  # noqa: E402
 from motion import bake_changed_frames  # noqa: E402
 from travel_shape import guard_collisions, shape_travel  # noqa: E402
 from hold_calm import calm_holds  # noqa: E402
+import rest_pose  # noqa: E402
+import forearm_pass  # noqa: E402
+import hand_expression  # noqa: E402
+import motion_profile  # noqa: E402
 
 
 def main() -> None:
@@ -41,6 +45,8 @@ def main() -> None:
     ap.add_argument('--no-release', action='store_true', default=True)
     ap.add_argument('--allow-release', action='store_false', dest='no_release')
     ap.add_argument('--hold-calm', action='store_true')
+    ap.add_argument('--touch', choices=[*hand_expression.TOUCH, 'off'],
+                    help='Finger phrasing preset (default off in classic, natural in lookahead, or KEYTYR_TOUCH)')
     args = ap.parse_args()
 
     if not args.name or Path(args.name).name != args.name:
@@ -88,7 +94,16 @@ def main() -> None:
     grips = RNC['damp_held_sway'](m, poses, hs, sch, kb)
     m['metadata']['heldSway'] = dict(source=args.name + '-own-calm', grips=grips)
     print('Quiet grips adjusted:', len(grips), flush=True)
+    if rest_pose.RESTPOSE:                 # last: it only touches frames away from each hand's notes
+        m['metadata']['restPose'] = rest_pose.apply_rest_pose(m, poses, hs)
+        print('Rest pose frames:', m['metadata']['restPose'], flush=True)
+    if forearm_pass.ARMANGLE:              # after the rest pose: it turns forearms only, every hand frame kept
+        m['metadata']['armAngle'] = forearm_pass.apply_forearm(m, poses, hs)
+        print('Arm angle:', json.dumps(m['metadata']['armAngle']), flush=True)
 
+    m['metadata']['handEngine'] = 'lookahead' if motion_profile.LOOKAHEAD else 'classic'
+    m['metadata']['expression'] = hand_expression.apply_expression(m, poses, hs, sch, kb, args.touch)
+    print('Finger phrasing:', m['metadata']['expression'], flush=True)
     bake_changed_frames(m, poses, hands)
     audit = T['audit'](m, poses, hs, sch, kb, run_mesh=False)
     T['run'].OUT = OUT_DIR

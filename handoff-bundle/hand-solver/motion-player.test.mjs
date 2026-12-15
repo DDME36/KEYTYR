@@ -29,3 +29,54 @@ for (let i = 0; i < xs.length; i++) {
     assert(x >= Math.min(xs[i],xs[i+1]) && x <= Math.max(xs[i],xs[i+1]));
   }
 }
+
+// Reuse one skeleton and one contact list across diagnostic variants.
+const frames = Array.from({length: 72}, (_, i) => i);
+const moving = {
+  bones: ['Piano_R_Index_MCP', 'Piano_R_Middle_PIP'],
+  forearmTranslationM: frames.map(i => [i * .01, 0, 0]),
+  localRotations: frames.map(i => [0, Math.sin(i / 150), 0, Math.cos(i / 150), 0, 0, 0, 1]),
+};
+const strike = (press, release) => ({
+  hand: 'R', finger: 2,
+  phases: {press: [press, press + .04], release: [release - .04, release]},
+});
+const take = {
+  t0: 0, step: 1 / 60, frameCount: frames.length, hands: {L: moving, R: moving},
+  keys: {ids:['Key60'], anglesRad:frames.map(i => [i * .001])},
+  contacts: [strike(.44, .60), strike(.90, 1)],
+};
+const at = (time, lead) => sampleMotion(take, time, lead);
+const time = .275;
+const baked = at(time, 0), half = at(time, .5), current = at(time);
+assert.deepEqual(current, at(time, 1));
+assert.deepEqual(current, at(time, NaN));
+assert.deepEqual(baked, at(time, -1));
+assert.deepEqual(half.L, baked.L);
+assert.deepEqual(current.R.t, baked.R.t);
+assert.deepEqual(current.keys, baked.keys);
+assert.deepEqual(current.R.q.slice(4), baked.R.q.slice(4));
+assert(baked.R.q[1] < half.R.q[1] && half.R.q[1] < current.R.q[1]);
+assert.deepEqual(sampleMotion({...take, contacts:[]}, time), baked);
+for (const c of take.contacts) {
+  const {press, release} = c.phases;
+  for (let t = press[0] - 2 * take.step; t <= release[1]; t += 1 / 240) {
+    assert.deepEqual(at(t), at(t, 0), 'preparation changed a protected sample');
+  }
+}
+assert.deepEqual(at(time), current, 'seeking and changing variants must not leak preparation');
+assert.deepEqual(at(time,'guarded'), current, 'keep the ordinary slow approach');
+for (const turn of [.09,.38]) {
+  const rotations = frames.map(i => {
+    const x = (i-16)*turn/2, sign = i%2 ? 1 : -1;
+    return [0,sign*Math.sin(x),0,sign*Math.cos(x),0,0,0,1];
+  });
+  const fast = {...take,hands:{...take.hands,R:{...moving,localRotations:rotations}}};
+  function difference(t) {
+    const a=sampleMotion(fast,t,0).R.q, b=sampleMotion(fast,t,'guarded').R.q;
+    return 360/Math.PI*Math.acos(Math.min(1,Math.abs(a[1]*b[1]+a[3]*b[3])));
+  }
+  for (let k=0;k<240;k++) assert(difference(k/240) <= 3.00001);
+  if (turn > .3) assert(difference(time)<.00001, 'do not accelerate an already fast joint');
+  else assert(difference(time)>1, 'a moderate rotation should still prepare');
+}

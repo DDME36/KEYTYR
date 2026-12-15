@@ -30,6 +30,8 @@ Owner: S = solver (hand-solver/), M = model/rig (Codex), K = keyboard data (Code
 | 18 | Back of hand shows tendons, varied skin tone | very smooth, uniform | M | open | viewer top close |
 
 | 19 | Hand travels to the first chord early and smoothly | waits at home, then rushes in (wrist 2.5 m/s, 256 m/s^2 just before the first chord in chord-white) | S | open | `smoothness.wristAccMS2` in reports |
+| 20 | A free hand waits near its next notes during a long gap | My Heart 283-290 s: left wrist ran 28 cm past its next notes, off the low end of the keyboard (x -0.63 m, 97 frames), then came back; already in the take before the rest pose (-0.666 m). Only case in the 7 library songs (others < 3 cm) | S | fixed 2026-11-26: rest_pose.keep_in_span (wrist stays within the gap's end positions + 3 cm); My Heart 0 frames off the keys, note metrics identical | gap-detour scan: wrist x beyond the span of its positions at the gap's two ends; studio grand view |
+| 21 | Light from a pressed key only tints the skin | the key glow under the hand (`handUnderGlow`, 13 x depth, full within 2.6 cm) burns the thumb-index web white when the thumb's key is down; with the glow off the skin is natural | R | fixed 2026-11-26: stage-engine SKIN_GLOW 0.3 (keys keep the full glow) | studio side view, glow on vs off at BigAss 61.2 s |
 
 ## Not checked yet (likely to be wrong next)
 

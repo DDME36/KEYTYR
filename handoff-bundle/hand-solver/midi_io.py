@@ -106,6 +106,26 @@ def read_midi(path, drop_drums=True, piano_only=True):
     return notes, pedals, {'format': fmt, 'tracks': ntrk, 'division': div, 'durationS': round(sec, 3), 'droppedNonPiano': dropped}
 
 
+def piano_strikes(notes):
+    """Collapse stacked note-ons within one MIDI voice before planning.
+
+    Keep the first source ID, strongest attack and longest release. Match exact
+    source times only, before pitch folding, editor rounding or restrike trims.
+    Independent tracks, channels, instruments and real re-attacks stay separate.
+    """
+    strikes = {}
+    for n in notes:
+        key = (n.get('track', 0), n.get('channel', 0), n.get('program', 0),
+               n['pitch'], n['on'])
+        if key not in strikes:
+            strikes[key] = dict(n)
+        else:
+            strike = strikes[key]
+            strike['off'] = max(strike['off'], n['off'])
+            strike['velocity'] = max(strike['velocity'], n['velocity'])
+    return list(strikes.values())
+
+
 def trim_restrikes(notes):
     """Prepare piano notes: fit pitches onto 88 keys, restore ends and clip against surviving strikes."""
     result = [dict(n, off=n.get('sourceOff', n['off'])) for n in notes]

@@ -12,8 +12,10 @@ Only frames where no finger of the hand touches a key (approach to release, plus
 Each changed interval is checked against keys, case and the other hand and lifted further or dropped if it would collide.
 """
 import os
+import motion_profile
 import numpy as np
-from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+from scipy.linalg import solveh_banded
+from scipy.ndimage import distance_transform_edt, gaussian_filter1d, maximum_filter1d
 
 MARGIN_S = 0.018           # a hand counts as free this long after its last release and before its next approach
 MIN_TRAVEL_M = 0.030       # shorter moves keep their path
@@ -262,6 +264,7 @@ def penetration(solver, kb, sch, pose, t):
 # equal or better on every bench number; tasks/standard-bench-smooth-compare.json). KEYTYR_EXP=nosmooth restores the old.
 SMOOTH_EXP = 'nosmooth' not in os.environ.get('KEYTYR_EXP', '')
 WRIST_EASE_S = 0.15
+FINGER_GUARD_EASE_S = 0.075
 
 
 def _contact_free_weight(contacts, times, f=None):
@@ -347,6 +350,90 @@ def gather_leap_fingers(x, contacts, times, dt, side):
     return out, count
 
 
+def _plan_approach(path, free, dt, limit, finger):
+    """Minimize tracking error + squared acceleration, with fixed landing poses.
+
+    Solve for corrections on free samples only. D is the second difference.
+    Masking columns of D keeps the velocities on both sides of each landing
+    in the objective, even when the next strike is just a few frames away.
+    """
+    n = len(path)
+    if n < 3 or not free.any():
+        return path
+    weight = 8.0 * (1 / (60 * dt)) ** 4
+    bands = np.zeros((3, n))
+    rhs = np.zeros_like(path, dtype=float)
+    acc = np.diff(path, n=2, axis=0)
+    # Soften the velocity match at contact. A fast downstroke should not
+    # induce a compensating backswing in the free finger.
+    scale = np.ones(n - 2)
+    if finger:
+        scale[~free[1:-1]] = .05
+    for i, a in enumerate((1., -2., 1.)):
+        sl = slice(i, i + n - 2)
+        bands[0, sl] += a * a * scale
+        rhs[sl] -= a * acc * scale[:, None]
+    bands[1, :-2] -= 2 * scale
+    bands[1, 1:-1] -= 2 * scale
+    bands[2, :-2] = scale
+    for k in (0, 1, 2):
+        bands[k, :n-k] *= free[k:] & free[:n-k]
+    bands[0] += 1 / weight
+    if finger:
+        # A low-frequency tracking target anticipates the landing without
+        # copying a one-frame change in angular velocity into the backswing.
+        sigma = 1 / (2 * np.pi * 4 * dt)
+        rhs += (gaussian_filter1d(path, sigma, axis=0) - path) / weight
+    rhs[~free] = 0
+    delta = solveh_banded(bands, rhs, lower=True)
+    return path + np.clip(delta, -limit, limit)
+
+
+def plan_next_contacts(x, contacts, times, dt, other_x):
+    """Plan 200–380 ms ahead according to the next leap and its urgency."""
+    if not contacts or len(x) < 3:
+        return 0
+    # Difference arrays keep work linear even for dense, overlapping chords.
+    windows = np.zeros((2, 6, len(x) + 1), dtype=int)
+    prev = None
+    for c in sorted(contacts, key=lambda c: c['phases']['press'][0]):
+        p = c['phases']
+        t = p['press'][0]
+        b, e = times.searchsorted([t, p['hold'][1]])
+        i = min(b, len(x) - 1)
+        lead_s = .20
+        if prev is not None:
+            distance = abs(x[i, 0] - x[prev, 0])
+            speed = distance / max(dt, (i - prev) * dt)
+            lead_s += min(.18, max(0., distance - .045) * (1 + min(speed, 1.)))
+        if prev is None or (i - prev) * dt > .035:
+            prev = i
+        a = times.searchsorted(t - lead_s)
+        for f in (0, c['finger']):
+            windows[0, f, a] += 1
+            windows[0, f, b] -= 1
+            windows[1, f, max(0, b - 1)] += 1
+            windows[1, f, min(len(x), e + 1)] -= 1
+    lead, locked = windows[:, :, :-1].cumsum(axis=2) > 0
+    changed = 0
+    for f, cols in enumerate([list(range(8)), *FINGER_COLS]):
+        free = lead[f] & ~locked[f]
+        free[[0, -1]] = False
+        limit = np.deg2rad(6.)
+        if f == 0:
+            free &= np.abs(x[:, 0] - other_x) > .13
+            limit = np.array([.004, .002, .003] + [np.deg2rad(2.)] * 5)
+        if not free.any():
+            continue
+        path = x[:, cols]
+        planned = _plan_approach(path, free, dt, limit, f != 0)
+        # Avoid overshooting joint ranges even on takes with custom bounds.
+        planned = np.clip(planned, path.min(axis=0), path.max(axis=0))
+        changed += int(np.any(np.abs(planned - path) > 1e-6, axis=1).sum())
+        x[:, cols] = planned
+    return changed
+
+
 def shape_travel(m, poses, solvers, sch, kb, schedule=None):
     """Edit poses in place; with schedule (a function m -> baked schedule) also release keys early before moves, editing
     contacts and key tracks, and point the solvers at the rebuilt schedule. -> report dict."""
@@ -394,6 +481,14 @@ def shape_travel(m, poses, solvers, sch, kb, schedule=None):
         gathered, n_g = gather_leap_fingers(x, contacts, times, dt, side)
         x[:] = gathered
         report['leapsGathered'] += n_g
+    report['plannedApproachSamples'] = 0
+    if not motion_profile.LOOKAHEAD:
+        return report
+    wrist_x = {s: poses[s][:, 0].copy() for s in ('L', 'R')}
+    for side, other in [('L', 'R'), ('R', 'L')]:
+        contacts = [c for c in m['contacts'] if c['hand'] == side]
+        report['plannedApproachSamples'] += plan_next_contacts(
+            poses[side], contacts, times, dt, wrist_x[other])
     return report
 
 
@@ -636,13 +731,23 @@ def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3,
                 b = wrist_bad if part == 5 else bad[s][:, part]
                 if not b.any():
                     continue
-                if SMOOTH_EXP and part == 5:   # put the arm back over ~0.15 s, not in one or two frames
-                    w = np.maximum(np.clip(gaussian_filter1d(maximum_filter1d(b, int(0.12 / dt) | 1), 0.06 / dt) * 2.5, 0, 1), b)
+                if motion_profile.LOOKAHEAD:
+                    # A boolean Gaussian blur loses the fractional weights. Ease by
+                    # distance to the nearest collision so a cluster has one envelope.
+                    duration = WRIST_EASE_S if SMOOTH_EXP and part == 5 else FINGER_GUARD_EASE_S
+                    u = np.maximum(0., 1. - distance_transform_edt(~b) * (dt / duration))
+                    w = u * u * (3 - 2 * u)
                 else:
-                    w = np.maximum(np.clip(gaussian_filter1d(maximum_filter1d(b, int(0.05 / dt) | 1), 0.025 / dt) * 2.5, 0, 1), b)
+                    # Preserve the November collision mask, including its boolean filtering.
+                    width, sigma = (.12, .06) if SMOOTH_EXP and part == 5 else (.05, .025)
+                    neighborhood = maximum_filter1d(b, int(width / dt) | 1)
+                    w = np.maximum(np.clip(gaussian_filter1d(neighborhood, sigma / dt) * 2.5, 0, 1), b)
                 cols = list(range(8)) if part == 5 else FINGER_COLS[part]
-                poses[s][:, cols] = poses[s][:, cols] * (1 - w[:, None]) + before[s][:, cols] * w[:, None]
-                mod_mask |= (w > 0)
+                affected = w > 0
+                rows = np.ix_(affected, cols)
+                original = before[s][rows]
+                poses[s][rows] = original + (poses[s][rows] - original) * (1 - w[affected, None])
+                mod_mask |= affected
                 touched.update(np.flatnonzero(w > 0.5).tolist())
         active = np.flatnonzero(mod_mask & changed_mask)
     return len(touched)

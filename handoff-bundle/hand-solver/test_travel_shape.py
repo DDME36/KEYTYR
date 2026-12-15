@@ -1,5 +1,6 @@
 """Self-check for travel_shape: the reshaped wrist path joins the original smoothly, lifts, and leaves contacts alone."""
 import os
+from unittest.mock import patch
 import numpy as np
 
 import travel_shape as ts
@@ -128,6 +129,31 @@ def test_guard_collisions_reverts_wrist_on_finger_collision():
         assert touched > 0
         assert abs(poses['L'][15, 0] - before['L'][15, 0]) < 1e-4, poses['L'][15, :3]
         assert abs(poses['L'][40, 1] - before['L'][40, 1]) < 1e-4, poses['L'][40, :3]
+
+        # A one-frame collision should ease the same finger back over neighbouring frames.
+        # A boolean blur used to jump from the edited angle to the original and straight back.
+        poses = {s: x.copy() for s, x in before.items()}
+        poses['L'][:, 16] = .2       # index MCP
+        poses['L'][:, 19] = .1       # unaffected middle MCP
+        poses['L'][:, 2] = .001      # unaffected wrist travel
+        poses['L'][30, 16] = .6
+
+        class _BendingIndex(_MockSolver):
+            def geometry(self, pose):
+                fk, tips, pads, sph = super().geometry(pose)
+                sph[0, 1] -= .05 * pose[16]
+                return fk, tips, pads, sph
+
+        solvers['L'] = _BendingIndex()
+        with patch.object(ts.motion_profile, 'LOOKAHEAD', True):
+            ts.guard_collisions(m, before, poses, solvers, _MockSch(times), _MockKB())
+        curve = poses['L'][:, 16]
+        assert curve[30] == 0 and curve[0] == curve[-1] == .2
+        assert np.any((curve > 0) & (curve < .2))
+        assert np.allclose(curve[20:31], curve[30:41][::-1])
+        assert np.all(np.diff(curve[30:]) >= 0)
+        assert np.all(poses['L'][:, 19] == .1) and np.all(poses['L'][:, 2] == .001)
+        assert np.array_equal(poses['R'], before['R'])
     finally:
         if prev_env is None:
             os.environ.pop('TRAVEL_CPU_GUARD', None)
@@ -179,7 +205,68 @@ def test_gather_leap_fingers_preserves_contacts_and_gathers():
     assert out[mid, 2] >= 0.012
 
 
+def test_future_contacts_prepare_free_fingers_only():
+    dt = 1 / 60
+    times = np.arange(45) * dt
+    def event(f, start, end):
+        return {'finger': f, 'phases': {'press': [times[start], times[start+1]],
+                                        'hold': [times[start+1], times[end]]}}
+    cs = [event(2, 15, 26), event(3, 23, 29), event(2, 32, 36)]
+    x = np.zeros((45, 29))
+    x[14:, 0] = .02
+    x[14:31, 9] = .15
+    x[22:, 10] = .2
+    old = x.copy()
+    assert ts.plan_next_contacts(x, cs, times, dt, np.ones(45)) > 0
+    assert np.array_equal(x[:3], old[:3])
+    assert np.array_equal(x[14:30, :8], old[14:30, :8])
+    assert np.array_equal(x[14:27, 9], old[14:27, 9])
+    assert np.array_equal(x[22:, 10], old[22:, 10])
+    assert np.array_equal(x[31:], old[31:])
+    assert x[13, 9] > 0 and x[21, 10] > 0 and x[30, 9] < .15
+    assert np.linalg.norm(np.diff(x, n=2, axis=0)) < np.linalg.norm(np.diff(old, n=2, axis=0))
+    near = old.copy()
+    ts.plan_next_contacts(near, cs[::-1], times, dt, old[:, 0])
+    assert np.array_equal(near[:, :8], old[:, :8])
+    assert np.array_equal(near[:, 8:], x[:, 8:])
+
+
+def test_large_leap_begins_preparation_earlier():
+    dt = 1 / 60
+    times = np.arange(55) * dt
+    contacts = [dict(finger=f, phases=dict(press=[times[i], times[i+1]],
+                                            hold=[times[i+1], times[i+3]]))
+                for f, i in ((1, 5), (2, 40))]
+    x = np.zeros((55, 29))
+    x[22:25, 9] = .10
+    small, large = x.copy(), x.copy()
+    large[15:41, 0] = np.linspace(0, .22, 26)
+    for poses in (small, large):
+        ts.plan_next_contacts(poses, contacts, times, dt, np.ones(55))
+    assert np.array_equal(small[22:25, 9], x[22:25, 9])
+    assert large[23, 9] < x[23, 9]
+
+
+def test_fractional_contact_anchors_both_interpolation_samples():
+    dt = 1 / 60
+    times = np.arange(42) * dt
+    cs = [{'finger': 1, 'phases': {'press': [15.5 * dt, 17 * dt],
+                                   'hold': [17 * dt, 22.5 * dt]}},
+          {'finger': 1, 'phases': {'press': [26.5 * dt, 28 * dt],
+                                   'hold': [28 * dt, 32 * dt]}}]
+    x = np.random.default_rng(5).normal(0, .02, (len(times), 29))
+    old = x.copy()
+    assert ts.plan_next_contacts(x, cs, times, dt, np.ones(len(x))) > 0
+    assert np.array_equal(x[15:24], old[15:24])
+    assert np.array_equal(x[26:], old[26:])
+    assert np.abs(x[:, 0] - old[:, 0]).max() <= .004 + 1e-12
+    assert np.abs(x[:, 8:] - old[:, 8:]).max() <= np.deg2rad(6) + 1e-12
+
+
 if __name__ == '__main__':
+    test_large_leap_begins_preparation_earlier()
+    test_fractional_contact_anchors_both_interpolation_samples()
+    test_future_contacts_prepare_free_fingers_only()
     test_quintic_end_states(); test_reshape_travel_is_continuous_and_lifts(); test_other_hand_blocks_move()
     test_calm_weight_keeps_contact_exact(); test_calm_idle_wrist_preserves_contacts_and_damps_chatter()
     test_calm_idle_wrist_preserves_xyz_during_crossing_and_damps_angle()

@@ -9,6 +9,7 @@ import math
 import os
 from bisect import bisect_left, bisect_right
 from itertools import accumulate, combinations
+import motion_profile
 
 SPAN = {12: 5, 13: 8, 14: 10, 15: 12, 23: 4, 24: 6, 25: 9, 34: 3, 35: 5, 45: 3}
 ARP_SPAN = {12: 7, 13: 9, 14: 10, 15: 12, 23: 5, 24: 7, 25: 9, 34: 4, 35: 6, 45: 4}
@@ -354,7 +355,32 @@ def trans(a, b):
     return c + 1.5 + tight * (1.8 if yf == 3 else 4.2 if yf == 2 else 3.5) + jump4
 
 
-def plan_hand(notes, side, hold_tolerance=HOLD_EPS):
+def _future_reach(groups, index, hps, options):
+    """Rank partial beams by remaining finger reach into fast, wide passages."""
+    t, _ = groups[index]
+    costs = dict.fromkeys(options, 0.)
+    for when, future in groups[index+1:index+4]:
+        dt = when - t
+        if dt > .32:
+            break
+        low, high = min(future), max(future)
+        span = max(high, max(hps)) - min(low, min(hps))
+        if span < 10:
+            continue
+        horizon = min(.32, .12 + .012 * (span - 10))
+        if dt >= horizon:
+            continue
+        for f in options:
+            # Allow a wrist shift while the fingers travel, then charge for
+            # the stretch that cannot be covered by the remaining fingers.
+            reach = max(max(h - low - (SPAN[10 + x] if x > 1 else 0),
+                            high - h - (SPAN[10*x + 5] if x < 5 else 0))
+                        for h, x in zip(hps, f))
+            costs[f] += .45 * (1 - dt / horizon) * min(8., max(0., reach - 32 * dt)) ** 2
+    return costs
+
+
+def plan_hand(notes, side, hold_tolerance=HOLD_EPS, *, allow_letgo=True):
     m = -1 if side == 'L' else 1
     result, warnings = {}, []
     groups = group_onsets(notes)
@@ -383,6 +409,7 @@ def plan_hand(notes, side, hold_tolerance=HOLD_EPS):
                 options.append(tuple(locked[i] if i in locked else next(it) for i in range(k)))
             warnings.append(f"t={g['t']:.3f} {side}: locked fingers cross the pitch order")
         nxt = []
+        preview = _future_reach(all_th, gi, hps, options) if motion_profile.LOOKAHEAD else None
         transitions = {}
         reform = REFORM and k >= 3 and gi > 0 and len(groups[gi - 1]['notes']) == 1
         for cost, holds, prev, recent, choices in beams:
@@ -392,7 +419,7 @@ def plan_hand(notes, side, hold_tolerance=HOLD_EPS):
             rec = tuple((t_, hp_, f_) for t_, hp_, f_ in recent if g['t'] - t_ <= 1.1)
             rec_map = {hp_: f_ for _, hp_, f_ in rec}
             for f in options:
-                c = cost
+                c = cost + preview[f] if preview is not None else cost
                 clash = []
                 for n_i, x in zip(ns, f):
                     if x in live and live[x][1] > n_i['on'] + hold_tolerance:
@@ -414,7 +441,7 @@ def plan_hand(notes, side, hold_tolerance=HOLD_EPS):
                             elif dt_on < 0.10 and free_on < need_s:
                                 c += 25.0 * (need_s - free_on) * min(d_st, 6)
                 if clash:
-                    long_held = sum(LETGO and g['t'] - live[x][0] >= LETGO_S for x in clash)   # see LETGO
+                    long_held = sum(allow_letgo and LETGO and g['t'] - live[x][0] >= LETGO_S for x in clash)   # see LETGO
                     c += 250.0 * (len(clash) - long_held) + LETGO_COST * long_held
                 # held + new notes together must be playable as one hand shape
                 allh = sorted([(h[2], h[3], x) for x, h in live.items() if x not in f] + list(zip(hps, pitches, f)))

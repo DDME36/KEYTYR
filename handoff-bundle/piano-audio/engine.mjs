@@ -171,7 +171,8 @@ export class PianoTransport {
     schedule();this.timer=setInterval(schedule,25);
   }
   pause(){if(this.running)this.offset=this.time;this.running=false;clearInterval(this.timer);this.instrument.stop();}
-  seek(time){const was=this.running;this.pause();this.offset=Math.max(0,Math.min(this.duration,finite(time,'เวลา')));if(was&&this.offset<this.duration)this.play();}
+  // a negative time is a lead-in before the first note (the hands' rest pose): the clock counts up through it in silence
+  seek(time){const was=this.running;this.pause();this.offset=Math.max(-30,Math.min(this.duration,finite(time,'เวลา')));if(was&&this.offset<this.duration)this.play();}
   setSpeed(speed){if(!Number.isFinite(speed)||speed<.25||speed>2)throw Error('ความเร็วต้องอยู่ระหว่าง 0.25–2');const was=this.running;this.pause();this.speed=speed;this.offset=Math.min(this.offset,this.duration);if(was&&this.offset<this.duration)this.play();}
 }
 

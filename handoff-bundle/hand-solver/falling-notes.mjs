@@ -6,6 +6,7 @@ import { createNoteAtmosphere } from './note-atmosphere.mjs';
 import { sampleEffectTimeline } from './effect-timeline.mjs';
 import { createStrikeLine } from './strike-line.mjs?v=cinema-1';
 import { createBlackHole } from './note-blackhole.mjs';
+import { createStageLights } from './note-stage-lights.mjs';
 import { createCurveLayers, TRAIL_RELEASE_SECONDS, IMPACT_SECONDS } from './note-curves.mjs?v=cinema-1';
 import { createParticleLayers } from './note-particles.mjs?v=cinema-1';
 
@@ -85,6 +86,9 @@ vec3 sampleBarGrad(float t) {
   if (barGradCount >= 5) { float d = barGradP4 - barGradP3; c = mix(c, barGradC4, d > 0.0001 ? clamp((t - barGradP3) / d, 0.0, 1.0) : step(barGradP4, t)); }
   return c;
 }
+float dzHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float dzNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(dzHash(i), dzHash(i + vec2(1, 0)), f.x), mix(dzHash(i + vec2(0, 1)), dzHash(i + vec2(1, 1)), f.x), f.y); }
 void main() {
   float margin = ${GLOW_MARGIN};
   vec2 point = (vUv - 0.5) * (size + 2.0 * margin);
@@ -141,12 +145,19 @@ void main() {
   }
   float fading = tail ? 1.0 - tailFade * smoothstep(0.25, 1.0, barPosition) : 1.0;
   if(disintegrate && touching && !rising){
-    float h=point.y+size.y*.5;
-    float drift=point.x*510.+clock*7.;
-    float cut=.0035+.002*sin(drift)+.0013*sin(drift*2.3+h*240.);
-    float band=max(.0006,fwidth(h));
-    alpha*=smoothstep(cut-band,cut+band,h);
-    core=mix(core,mix(tint,vec3(1.),.65),.8*exp(-abs(h-cut)*520.));
+    // The touching end breaks up into fine light and fades: grainy, soft, rising slowly. A sharp sine-wave cut with a
+    // bright line read as a jagged zigzag stroke on the key (user 2026-11-27).
+    float h=point.y+size.y*.5;                              // metres up from the key
+    vec2 q=vec2(point.x*1100.,h*1100.-clock*5.);
+    float grain=dzNoise(q)*.65+dzNoise(q*2.3+7.1)*.35;      // 0..1, about 0.5-1 mm specks
+    float zone=.007;                                         // 7 mm of dissolve above the key
+    float low=1.-smoothstep(0.,1.,h/zone);                   // 1 at the key, 0 at the top of the zone
+    // No see-through holes: grain cut into the alpha let the red key felt show through as red speckle (user
+    // 2026-11-27). The end glows and only half fades; the specks are light added on top.
+    alpha*=1.-.5*low;
+    float speck=smoothstep(.62,.86,grain)*low;
+    core=mix(core,mix(tint,vec3(1.),.6),.55*low+.4*speck);
+    alpha=max(alpha,body*speck);
   }
   gl_FragColor = vec4(mix(tint, core, body), alpha * fading * velocity);
   #include <colorspace_fragment>
@@ -214,6 +225,7 @@ export function createFallingNotes(scene, keys, line, height) {
   const curves = createCurveLayers(group, line, height, left, right);
   const atmosphere = createNoteAtmosphere(group,line,height,left,right);
   const blackHole = createBlackHole(group, line, height, left, right);
+  const stageLights = createStageLights(group, line, height, left, right);
   const LIVE_POOL = 96;
   const livePool = Array.from({ length: LIVE_POOL }, () => {
     const state = { dye: new THREE.Color(), pitch: 60, width: 0.015, length: 0.02, brightness: 1, touching: true, flashStrength: 0 };
@@ -461,6 +473,9 @@ export function createFallingNotes(scene, keys, line, height) {
       for (const note of notes) note.update(time, lit, options);
       particles.flush();
       blackHole.flush(time, options);
+      stageLights.reset();
+      if (options.stageLights) for (const ev of trails) stageLights.note(ev, time);
+      stageLights.flush(time, options);
       curves.update(time, active, trails, recent, options.particleProfile==='ribbon'?{...options,ribbons:true}:options);
       atmosphere.update(time,trails,options);
     }
@@ -550,6 +565,9 @@ export function createFallingNotes(scene, keys, line, height) {
       }
       particles.flush();
       blackHole.flush(clock, options);
+      stageLights.reset();
+      if (options.stageLights) for (const ev of trails) stageLights.note(ev, clock);
+      stageLights.flush(clock, options);
       curves.update(clock, active, trails, recent, options.particleProfile === 'ribbon' ? { ...options, ribbons: true } : options);
       atmosphere.update(clock, trails, options);
     }

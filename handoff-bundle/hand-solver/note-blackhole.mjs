@@ -6,7 +6,7 @@
 // Positions are pure functions of song time (scrubbing and recording stay in sync). Lives in the note group.
 import * as THREE from 'three';
 
-const R = 0.068;           // event horizon radius (m)
+const R = 0.062;           // shadow radius (m); the disc reaches 6.6 x this
 const LIFT = 0.08;         // the hole floats this far off the note plane, so its lower half is not cut by the floor
 const SPARK_LIFE = 2.6;    // seconds from the strike until a spark is swallowed
 const PULL_S = 1.9;        // seconds from the finger's release until that note is swallowed
@@ -20,45 +20,67 @@ const HOLE_VS = `uniform vec2 halfSize; varying vec2 vP;
     vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); mv.xy += position.xy * halfSize;
     gl_Position = projectionMatrix * mv; }`;
 const HOLE_FS = `uniform float clock, energy; uniform vec3 leftImpact,rightImpact;  varying vec2 vP;
+  // Units: the shadow radius is 1. A thin gas disc seen almost edge-on, after the look of physically traced black holes:
+  // white-hot near the hole, amber then ember further out; the side turning toward the camera brighter and whiter
+  // (Doppler beaming); the far side bent over the top (and a thin image under the bottom) by the hole's gravity; a
+  // hair-thin photon ring on the edge of the shadow (user 2026-11-27: make the black hole beautiful and realistic).
   float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
-  float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+  float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.07; a *= 0.5; } return v; }
+  const float RIN = 1.32, ROUT = 6.6, ELEV = 0.17;     // disc inner / outer radius, sine of the viewing elevation
+  // light from the disc at radius rho, azimuth phi; dop in -1..1: +1 moving straight at the camera (left), -1 away
+  vec3 disc(float rho, float phi, float dop, float detail){
+    if (rho < RIN * 0.92 || rho > ROUT) return vec3(0.0);
+    float inner = smoothstep(RIN * 0.92, RIN * 1.06, rho), outer = 1.0 - smoothstep(ROUT * 0.55, ROUT, rho);
+    float spin = phi - clock * 0.9 / pow(rho, 1.5);                 // inner gas turns faster
+    float gas = fbm(vec2(log(rho) * 6.5, spin * 2.2 + rho * 0.6) * vec2(1.0, 1.6) + detail);
+    float lanes = 0.55 + 0.9 * smoothstep(0.32, 0.78, gas);         // bright and dark lanes of gas
+    float doppler = 1.0 + 0.55 * dop;
+    float beam = doppler * doppler * doppler;
+    float temp = clamp(pow(RIN / rho, 0.85) * (0.75 + 0.25 * doppler), 0.0, 1.35);
+    vec3 ember = vec3(0.55, 0.14, 0.04), amber = vec3(1.0, 0.52, 0.17), gold = vec3(1.0, 0.80, 0.50), white = vec3(1.0, 0.96, 0.90);
+    vec3 col = temp < 0.45 ? mix(ember, amber, temp / 0.45) : temp < 0.8 ? mix(amber, gold, (temp - 0.45) / 0.35)
+             : mix(gold, white, clamp((temp - 0.8) / 0.4, 0.0, 1.0));
+    float bright = pow(RIN / rho, 2.1) * inner * outer * lanes * beam;
+    return col * bright * 1.35;
+  }
   void main(){
-    vec2 p = mat2(.999,-.045,.045,.999)*vP;
-    float x=p.x, y=p.y, r=length(p);
-    float fade=(1.-smoothstep(4.5,7.4,abs(x)))*(1.-smoothstep(2.5,4.,abs(y)));
-    float pulse=.94+.12*energy;
-    vec3 silver=vec3(.79,.84,1.), ivory=vec3(1.,.91,.79);
-    float theta=atan(y,x);
-    // Rotating density knots shear faster along the inner edge.
-    float phase=theta-clock*.58/pow(max(1.,r),1.5);
-    float lanes=fbm(vec2(cos(phase)*3.+r*13.,sin(phase)*3.+r*8.));
-    float sky=smoothstep(-.75,.8,y);
-    float halo=exp(-pow((r-1.29)/.24,2.));
-    float outer=exp(-pow((r-1.48)/.49,2.));
-    float strands=.5+.5*cos(57.*r+5.*sin(phase*2.)+7.*lanes);
-    vec3 arc=mix(silver,ivory,.48)*halo*(.43+.57*sky)*(.58+.31*lanes+.11*strands);
-    arc+=silver*.12*outer*(.35+.65*lanes);
-    arc+=ivory*.65*exp(-abs(r-1.025)*52.);
-    vec3 impact=x<0.?leftImpact:rightImpact;
-    float crescent=exp(-abs(r-1.055)*27.)*exp(-pow((y+.32)/.42,2.));
-    arc+=min(impact,vec3(1.8))*crescent;
-    vec3 shade=vec3(.002,.003,.006);
-    float wings=abs(x);
-    float lip=-.08+.07*exp(-pow((wings-1.2)/.55,2.));
-    float depth=(y-lip)/(.050+.016*wings);
-    float flow=fbm(vec2(x*.74-clock*.56,depth*2.1));
-    float strata=.5+.5*sin(9.*depth+7.*flow+x*.3);
-    float widthFade=1./(1.+.16*x*x);
-    float gas=exp(-abs(depth+.75)*.85)*widthFade;
-    float edge=exp(-abs(depth)*2.)*widthFade;
-    vec3 stream=mix(silver,ivory,.68)*gas*(.34+.60*strata)*(.70+.48*flow)
-                +ivory*edge*.95;
-    float shadow=1.-smoothstep(.98,1.015,r);
-    float dust=clamp(gas*(.53+.32*strata),0.,.87);
-    vec3 colour=((arc*(1.-shadow)+shade*shadow)*(1.-dust)+stream)*fade*pulse;
-    gl_FragColor=vec4(colour, max(shadow,dust*fade));
+    vec2 p = mat2(.999,-.045,.045,.999) * vP;
+    float x = p.x, y = p.y, r = length(p), th = atan(y, x);
+    float box = (1.0 - smoothstep(6.2, 7.8, abs(x))) * (1.0 - smoothstep(3.2, 4.4, abs(y)));
+    float pulse = 0.92 + 0.16 * energy;
+    float side = -x / (abs(x) + 0.6);                                // smooth: no seam down the middle
+    float shadow = 1.0 - smoothstep(0.985, 1.012, r);
+
+    // direct image of the disc: the plane seen from just above, squashed into a band
+    float yd = y / ELEV;
+    float rho = length(vec2(x, yd)), phi = atan(yd, x);
+    vec3 direct = disc(rho, phi, -x / max(rho, 1e-3), 0.0);
+    float near = smoothstep(0.05, -0.05, yd);                       // the near half passes in front of the shadow
+    float soft = exp(-pow(abs(yd) / (0.75 + 0.18 * rho), 2.0));     // gas has some depth, densest in the mid plane
+    direct *= 0.55 + 0.45 * soft;
+
+    // the far half of the disc, bent up over the top of the shadow, and a thinner image under the bottom
+    float up = smoothstep(-0.10, 0.45, sin(th)), down = smoothstep(-0.10, 0.45, -sin(th));
+    float rhoTop = RIN + (r - 1.04) * 4.2, rhoLow = RIN + (r - 1.02) * 7.5;   // a clean band hugging the shadow
+    vec3 lensed = disc(rhoTop, 3.14159 - th, -x / max(r, 1e-3), 3.7) * up * 1.35 + disc(rhoLow, -th, -x / max(r, 1e-3), 7.1) * down * 0.4;
+    lensed *= smoothstep(1.0, 1.06, r);
+
+    // photon ring: a hair-thin bright line right on the edge, a little brighter on the approaching side
+    float ring = exp(-pow((r - 1.024) / 0.010, 2.0)) * (0.85 + 0.35 * side);
+    vec3 ringCol = vec3(1.0, 0.92, 0.80) * ring * 1.6;
+    vec3 impact = x < 0.0 ? leftImpact : rightImpact;              // notes landing light the ring on their side
+    ringCol += min(impact, vec3(1.8)) * exp(-pow((r - 1.03) / 0.05, 2.0)) * exp(-pow((y + 0.32) / 0.5, 2.0));
+
+    // faint warm glow of the whole disc in the surrounding space, never a uniform white halo
+    vec3 glow = vec3(1.0, 0.55, 0.22) * 0.07 * exp(-max(r - 1.0, 0.0) / 1.4) * (0.6 + 0.4 * up) * (1.0 + 0.4 * side);
+
+    vec3 behind = (lensed + ringCol + glow + direct * (1.0 - near)) * (1.0 - shadow);
+    vec3 front = direct * near;
+    vec3 colour = (behind + front) * box * pulse;
+    float dust = clamp(length(front) * 0.35, 0.0, 0.6);              // the near disc dims what falls behind it
+    gl_FragColor = vec4(colour, max(shadow * (1.0 - clamp(length(front), 0.0, 1.0)), dust) * box);
   }`;
 
 export function createBlackHole(group, line, height, left, right) {

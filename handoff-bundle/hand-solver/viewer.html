@@ -71,7 +71,7 @@ import { GLTFLoader } from '../character-viewer/vendor/loaders/GLTFLoader.js';
 import { setupCorrectives } from '../hand-workshop/correctives.mjs';
 import { createKeyFinishes } from './key-finishes.mjs';
 import { createKeyModels } from './key-models.mjs';
-import { createHandAppearance } from './hand-appearance.mjs';
+import { createHandAppearance, naturalRigForStyle } from './hand-appearance.mjs';
 import { loadSettings } from './keytyr-settings.mjs';
 import { SampleBank, PianoTransport, normalizeNoteVelocities } from '../piano-audio/engine.mjs?v=v1';
 import { createPianoRoom } from '../piano-audio/room.mjs';
@@ -192,7 +192,7 @@ const helper = new THREE.SkeletonHelper(model); helper.visible = false; helper.m
   return {model, bones, helper, updateCorrectives, appearance: createHandAppearance(model, rig)};
 }
 async function showRig() {
-  const wanted = () => loadSettings().layers.handStyle === 'natural2' ? 'natural2' : 'v8';
+  const wanted = () => naturalRigForStyle(loadSettings().layers.handStyle);
   let version, next;
   do {
     version = wanted();
@@ -210,8 +210,8 @@ async function showRig() {
     helper.visible = model.visible && $('skeleton').checked;
     scene.add(model, helper);
   }
-  $('hand-version').textContent = version === 'natural2' ? 'Natural 2' : 'Blender v8 hands';
-  appearance.set(version === 'natural2' ? 'natural' : loadSettings().layers.handStyle);
+  $('hand-version').textContent = ({natural2:'Natural 2',natural3:'Natural 3',natural4:'Natural 4',natural5:'Natural 5',natural6:'Natural 6',v8:'Blender v8 hands'})[version];
+  appearance.set(version === 'v8' ? loadSettings().layers.handStyle : 'natural');
 }
 
 let motion = null, report = null, playing = false, time = 0, last = performance.now();

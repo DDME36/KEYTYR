@@ -1,0 +1,611 @@
+{
+  "date": "2026-12-12",
+  "device": "RTX 2070 SUPER",
+  "scope": {
+    "guard": "Frames with rollback above half weight",
+    "titanic": "Independent GPU generation and final polish, studio-My-Heart-Will-Go-On--From--T-314948.mid at 145.0 to 155.5 seconds. Includes both the guard and velocity fixes. 73 contacts. Later hand-sharing change checked against these 73 assignments, all unchanged.",
+    "measurements": "Pad estimated via forward kinematics and Natural 4 distal pad offsets at 60 Hz. Collision proxies and solver anchor points are not rendered skin. Second differences include intentional accelerations.",
+    "pad": "World pad second difference [RMS, p99, max] in mm/frame^2",
+    "local": "Pad second difference in wrist coordinates [RMS, p99, max] in mm/frame^2",
+    "wrist": "Wrist position second difference [RMS, p99, max] in mm/frame^2",
+    "shake": "RMS finger angle residual after subtracting Gaussian smoothing (sigma=1/(2*pi*4) seconds) in degrees [free, approach before touch, press through release]",
+    "peakPen": "Peak proxy penetration in mm [other keys, opposite hand, other fingers]",
+    "over": "Part-frame counts above [1.5, 0.5, 1.5] mm in peakPen order",
+    "gap": "Worst strike gap (mm) from _light_audit",
+    "slip": "Maximum held anchor slide (mm) from _light_audit",
+    "pressDiff": "Finger-frame samples whose joint or wrist DOFs differ from baseline by more than 1e-10 during press or hold",
+    "press": "Count of finger-frame samples from first touch through hold, excluding release"
+  },
+  "guardSummary": {
+    "meanPadRMS": {
+      "before": 1.65845,
+      "after": 1.52143
+    },
+    "meanLocalRMS": {
+      "before": 1.13173,
+      "after": 0.91663
+    },
+    "meanApproachShake": {
+      "before": 0.88275,
+      "after": 0.89178
+    },
+    "pressSamples": 10694
+  },
+  "guardWindows": {
+    "bigass-bmk": {
+      "before": {
+        "pad": [
+          2.3866,
+          9.6407,
+          22.6316
+        ],
+        "local": [
+          1.5014,
+          6.4094,
+          22.769
+        ],
+        "wrist": [
+          1.1386,
+          3.6962,
+          5.6571
+        ],
+        "shake": [
+          0.3064,
+          1.0247,
+          1.0686
+        ],
+        "peakPen": [
+          3.6635,
+          0.0,
+          1.3305
+        ],
+        "over": [
+          102,
+          0,
+          0
+        ],
+        "gap": 0.835535,
+        "slip": 1.0039,
+        "guard": 50,
+        "pressDiff": 0,
+        "press": 2048
+      },
+      "after": {
+        "pad": [
+          2.2739,
+          9.0113,
+          22.6316
+        ],
+        "local": [
+          1.3061,
+          5.434,
+          22.769
+        ],
+        "wrist": [
+          1.1386,
+          3.6962,
+          5.6571
+        ],
+        "shake": [
+          0.3126,
+          1.038,
+          1.0675
+        ],
+        "peakPen": [
+          3.6635,
+          0.0,
+          1.332
+        ],
+        "over": [
+          102,
+          0,
+          0
+        ],
+        "gap": 0.835535,
+        "slip": 1.0039,
+        "guard": 124,
+        "pressDiff": 0,
+        "press": 2048
+      }
+    },
+    "boyd-bmk2": {
+      "before": {
+        "pad": [
+          1.2166,
+          5.7525,
+          13.5392
+        ],
+        "local": [
+          0.7036,
+          3.1207,
+          13.5925
+        ],
+        "wrist": [
+          0.5822,
+          2.4133,
+          4.2711
+        ],
+        "shake": [
+          0.1738,
+          0.7493,
+          0.7163
+        ],
+        "peakPen": [
+          3.6011,
+          0.0,
+          0.0
+        ],
+        "over": [
+          48,
+          0,
+          0
+        ],
+        "gap": 0.209558,
+        "slip": 1.15489,
+        "guard": 19,
+        "pressDiff": 0,
+        "press": 1320
+      },
+      "after": {
+        "pad": [
+          1.1654,
+          5.3311,
+          13.5392
+        ],
+        "local": [
+          0.6068,
+          2.8527,
+          13.4106
+        ],
+        "wrist": [
+          0.5822,
+          2.4133,
+          4.2711
+        ],
+        "shake": [
+          0.1736,
+          0.7493,
+          0.7147
+        ],
+        "peakPen": [
+          3.6011,
+          0.0,
+          0.0
+        ],
+        "over": [
+          47,
+          0,
+          0
+        ],
+        "gap": 0.209558,
+        "slip": 1.15489,
+        "guard": 51,
+        "pressDiff": 0,
+        "press": 1320
+      }
+    },
+    "fujii66s-bmf": {
+      "before": {
+        "pad": [
+          1.6735,
+          7.8032,
+          24.739
+        ],
+        "local": [
+          1.2079,
+          5.6955,
+          24.2621
+        ],
+        "wrist": [
+          0.6791,
+          2.4377,
+          5.6814
+        ],
+        "shake": [
+          0.1724,
+          1.117,
+          0.72
+        ],
+        "peakPen": [
+          6.1075,
+          0.0,
+          0.0
+        ],
+        "over": [
+          151,
+          0,
+          0
+        ],
+        "gap": 0.748636,
+        "slip": 1.690311,
+        "guard": 15,
+        "pressDiff": 0,
+        "press": 1610
+      },
+      "after": {
+        "pad": [
+          1.5855,
+          7.6889,
+          21.6191
+        ],
+        "local": [
+          1.0765,
+          5.3665,
+          18.866
+        ],
+        "wrist": [
+          0.6791,
+          2.4377,
+          5.6814
+        ],
+        "shake": [
+          0.1814,
+          1.1405,
+          0.7222
+        ],
+        "peakPen": [
+          6.1195,
+          0.0,
+          0.0
+        ],
+        "over": [
+          151,
+          0,
+          0
+        ],
+        "gap": 0.748636,
+        "slip": 1.690311,
+        "guard": 51,
+        "pressDiff": 0,
+        "press": 1610
+      }
+    },
+    "spirit-bmk2": {
+      "before": {
+        "pad": [
+          1.3034,
+          5.6824,
+          28.888
+        ],
+        "local": [
+          1.0294,
+          4.277,
+          31.786
+        ],
+        "wrist": [
+          0.625,
+          1.7893,
+          9.8115
+        ],
+        "shake": [
+          0.256,
+          0.6836,
+          0.7383
+        ],
+        "peakPen": [
+          4.2066,
+          0.0,
+          0.0
+        ],
+        "over": [
+          556,
+          0,
+          0
+        ],
+        "gap": 0.595375,
+        "slip": 0.782709,
+        "guard": 70,
+        "pressDiff": 0,
+        "press": 1993
+      },
+      "after": {
+        "pad": [
+          1.1035,
+          4.4647,
+          15.963
+        ],
+        "local": [
+          0.7382,
+          3.1509,
+          15.3944
+        ],
+        "wrist": [
+          0.625,
+          1.7893,
+          9.8115
+        ],
+        "shake": [
+          0.256,
+          0.6865,
+          0.7413
+        ],
+        "peakPen": [
+          4.2066,
+          0.0,
+          0.0
+        ],
+        "over": [
+          555,
+          0,
+          0
+        ],
+        "gap": 0.595375,
+        "slip": 0.782709,
+        "guard": 132,
+        "pressDiff": 0,
+        "press": 1993
+      }
+    },
+    "tech-bmk": {
+      "before": {
+        "pad": [
+          2.2447,
+          9.1251,
+          41.1717
+        ],
+        "local": [
+          1.5608,
+          6.8625,
+          39.2867
+        ],
+        "wrist": [
+          0.9332,
+          3.355,
+          5.1266
+        ],
+        "shake": [
+          0.2896,
+          1.1493,
+          1.0384
+        ],
+        "peakPen": [
+          4.328,
+          0.0,
+          0.1163
+        ],
+        "over": [
+          482,
+          0,
+          0
+        ],
+        "gap": 0.87561,
+        "slip": 1.362025,
+        "guard": 116,
+        "pressDiff": 0,
+        "press": 2291
+      },
+      "after": {
+        "pad": [
+          1.9703,
+          7.9423,
+          19.7353
+        ],
+        "local": [
+          1.1302,
+          5.3841,
+          17.7804
+        ],
+        "wrist": [
+          0.9314,
+          3.3456,
+          5.1266
+        ],
+        "shake": [
+          0.305,
+          1.1638,
+          1.0442
+        ],
+        "peakPen": [
+          4.328,
+          0.0,
+          0.1163
+        ],
+        "over": [
+          482,
+          0,
+          0
+        ],
+        "gap": 0.87561,
+        "slip": 1.362025,
+        "guard": 299,
+        "pressDiff": 0,
+        "press": 2291
+      }
+    },
+    "heart-hd": {
+      "before": {
+        "pad": [
+          1.1259,
+          4.317,
+          17.2158
+        ],
+        "local": [
+          0.7873,
+          3.3104,
+          16.9292
+        ],
+        "wrist": [
+          0.7152,
+          2.9985,
+          5.5707
+        ],
+        "shake": [
+          0.2017,
+          0.5726,
+          0.6314
+        ],
+        "peakPen": [
+          3.5919,
+          0.0,
+          0.0
+        ],
+        "over": [
+          217,
+          0,
+          0
+        ],
+        "gap": 0.749664,
+        "slip": 0.955243,
+        "guard": 27,
+        "pressDiff": 0,
+        "press": 1432
+      },
+      "after": {
+        "pad": [
+          1.03,
+          3.9514,
+          17.2158
+        ],
+        "local": [
+          0.642,
+          2.8295,
+          16.9292
+        ],
+        "wrist": [
+          0.7152,
+          2.9985,
+          5.5707
+        ],
+        "shake": [
+          0.2125,
+          0.5726,
+          0.6281
+        ],
+        "peakPen": [
+          3.5919,
+          0.0,
+          0.0
+        ],
+        "over": [
+          217,
+          0,
+          0
+        ],
+        "gap": 0.749664,
+        "slip": 0.955243,
+        "guard": 72,
+        "pressDiff": 0,
+        "press": 1432
+      }
+    }
+  },
+  "titanic": {
+    "old": {
+      "pad": [
+        5.6633,
+        14.5328,
+        127.7739
+      ],
+      "local": [
+        1.9775,
+        8.5862,
+        44.4521
+      ],
+      "wrist": [
+        1.9948,
+        9.0437,
+        21.0858
+      ],
+      "shake": [
+        0.3279,
+        1.3881,
+        1.315
+      ],
+      "peakPen": [
+        12.5763,
+        0.0,
+        0.5341
+      ],
+      "over": [
+        194,
+        0,
+        0
+      ],
+      "gap": 18.224687,
+      "slip": 38.949288
+    },
+    "new": {
+      "pad": [
+        5.6397,
+        13.1559,
+        127.7927
+      ],
+      "local": [
+        1.7624,
+        6.7126,
+        44.3742
+      ],
+      "wrist": [
+        1.9926,
+        9.047,
+        21.0837
+      ],
+      "shake": [
+        0.3444,
+        1.3745,
+        1.3172
+      ],
+      "peakPen": [
+        12.5716,
+        0.0,
+        1.027
+      ],
+      "over": [
+        193,
+        0,
+        0
+      ],
+      "gap": 18.223069,
+      "slip": 38.954452
+    }
+  },
+  "titanicChecks": {
+    "unchanged": [
+      "assignments",
+      "notes",
+      "contacts",
+      "keys",
+      "soundEnd",
+      "pedals"
+    ],
+    "holdsOver3mmBeforeAfter": [
+      9,
+      9
+    ],
+    "strikesOver1_5mmBeforeAfter": [
+      6,
+      6
+    ],
+    "worstHold": "R1, pitch 69, 149.217 s"
+  },
+  "dynamics": {
+    "bakedTakesChecked": 10,
+    "velocitiesMatchedByNoteId": 13054,
+    "originalInferredVelocityErrorsAbove0_1": 54
+  },
+  "schubert": {
+    "plannerOnly": true,
+    "notes": 2587,
+    "warnings": 0,
+    "at166_785": [
+      33,
+      "L5"
+    ],
+    "at166_833": [
+      51,
+      "R1"
+    ]
+  },
+  "natural4Browser": {
+    "fixture": "BigAss",
+    "dynamicJointsPerHand": [
+      14,
+      14
+    ],
+    "dynamicPadsPerHand": [
+      5,
+      5
+    ],
+    "backwardSeekRepeatable": true
+  }
+}

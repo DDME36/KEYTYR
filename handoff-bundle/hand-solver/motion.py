@@ -18,7 +18,7 @@ import solver
 from calibrate import load_overlay
 from fingering import plan_fingering
 from keyboard import Keyboard
-from rig import DOF_NAMES, load_hands
+from rig import DOF_NAMES, I_ABD, I_ARM, I_FLEX, I_POS, I_ROLL, I_WRIST, load_hands
 
 MOTION_VERSION = 1
 STEP = 1 / 120
@@ -90,19 +90,33 @@ def bake_changed_frames(motion, poses, hands):
     """Update the edited samples while keeping the quaternion signs in the original take."""
     for side, x in poses.items():
         data = motion['hands'][side]
-        idx = np.flatnonzero(np.any(x != np.asarray(data['dofs']), axis=1))
+        changed = x != np.asarray(data['dofs'])
+        idx = np.flatnonzero(changed.any(axis=1))
         if len(idx) == 0:
             continue
         if hasattr(hands[side], 'local_quats_batch'):
             trs, qs = hands[side].local_quats_batch(x[idx])
             prev_all = np.asarray(data['localRotations'])
+            # Recomputing untouched bones from rounded DOFs introduces tiny
+            # changes during a hold. Keep their original serialized values.
+            # Match rig.local_quats_batch: forearm, wrist, then 5 x 3 joints.
+            dirty = changed[idx]
+            arm = dirty[:, I_ARM].any(axis=1)
+            translate = arm | dirty[:, I_POS].any(axis=1)
+            joints = dirty[:, I_FLEX].copy()
+            joints[:, ::3] |= dirty[:, I_ABD]
+            joints[:, 0] |= dirty[:, I_ROLL]
+            rotate = np.column_stack((arm, dirty[:, I_WRIST].any(axis=1), joints))
             for k_i, i in enumerate(idx):
-                q = qs[k_i].copy()
+                q = qs[k_i].round(7)
                 previous = prev_all[i].reshape(-1, 4)
                 q[(q * previous).sum(-1) < 0] *= -1
+                keep = ~rotate[k_i]
+                q[keep] = previous[keep]
                 data['dofs'][i] = x[i].round(7).tolist()
-                data['forearmTranslationM'][i] = trs[k_i].round(6).tolist()
-                data['localRotations'][i] = q.round(7).ravel().tolist()
+                if translate[k_i]:
+                    data['forearmTranslationM'][i] = trs[k_i].round(6).tolist()
+                data['localRotations'][i] = q.ravel().tolist()
             continue
         for i in idx:
             tr, q = hands[side].local_quats(x[i])

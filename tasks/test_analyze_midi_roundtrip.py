@@ -10,7 +10,7 @@ import mido
 from analyze_midi_notes import SOLVER_DIR, _build_optimization_plan, analyze_raw_midi, export_cleaned_midi
 
 sys.path.insert(0, str(SOLVER_DIR))
-from midi_io import read_midi, trim_restrikes
+from midi_io import piano_strikes, read_midi, trim_restrikes
 from midi_note_plan import finger_notes, source_notes
 
 
@@ -46,6 +46,34 @@ class MidiRoundTrip(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / 'score.mid'
+
+    def test_stacked_unisons_do_not_assign_more_than_one_finger(self):
+        midi = mido.MidiFile(ticks_per_beat=480)
+        tr = midi.add_track()
+        for pitch, velocity in [(79, 55), (79, 96), (82, 60), (82, 60)]:
+            tr.append(mido.Message('note_on', note=pitch, velocity=velocity, time=0))
+        for i, pitch in enumerate([79, 79, 82, 82]):
+            tr.append(mido.Message('note_off', note=pitch, time=240 if i < 2 else 0))
+        midi.save(self.path)
+        raw = read_midi(self.path)[0]
+        result = analyze_raw_midi(self.path)
+        self.assertEqual(result['summary']['mergedUnisons'], 2)
+        self.assertEqual([n['id'] for n in result['notes']], ['m00000', 'm00002'])
+        self.assertEqual([n['off'] for n in result['notes']], [.5, .5])
+        self.assertAlmostEqual(result['notes'][0]['velocity'], 96 / 127, places=3)
+        edited = analyze_raw_midi(self.path, muted_ids={'m00000'}, hand_overrides={'m00002':'L'})
+        self.assertEqual([(n['pitch'], n['hand']) for n in edited['notes'] if not n['muted']], [(82, 'L')])
+        self.assertEqual(len(read_midi(self.path)[0]), 4)
+        export_cleaned_midi(result['notes'], out_path=self.path)
+        self.assertEqual([(n['pitch'], n['off']) for n in read_midi(self.path)[0]], [(79, .5), (82, .5)])
+        self.assertEqual([n['off'] for n in piano_strikes(raw)], [.5, .5])
+        self.assertEqual(raw[0]['off'], .25)
+
+    def test_separate_voices_and_fast_restrikes_survive(self):
+        base = dict(note(64), track=0, program=0)
+        notes = [base, dict(base, on=.001), dict(base, channel=1), dict(base, track=1),
+                 dict(base, program=2), dict(base, pitch=65)]
+        self.assertEqual(piano_strikes(notes), notes)
 
     def test_planned_roll_keeps_score(self):
         pitches = [64, 73, 76, 85, 88]

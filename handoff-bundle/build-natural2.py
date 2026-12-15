@@ -98,6 +98,40 @@ def smooth_normals(pos, original, triangles, adjusted):
     return unit(original + normals(adjusted)-normals(pos))
 
 
+
+def add_pad_targets(doc, mesh, additions, shaped, normals, triangles, hand, bones):
+    """Spread the mobile pulp around a fixed contact patch in each fingertip's own frame."""
+    primitive = mesh['primitives'][0]
+    def add_vector(values):
+        data = np.ascontiguousarray(values, dtype='<f4')
+        view = len(doc['bufferViews'])
+        additions[view] = data.tobytes()
+        doc['bufferViews'].append({'buffer': 0, 'byteLength': data.nbytes, 'target': 34962})
+        doc['accessors'].append({'bufferView': view, 'componentType': 5126, 'type': 'VEC3',
+                                 'count': len(data), 'min': data.min(0).tolist(), 'max': data.max(0).tolist()})
+        return len(doc['accessors'])-1
+
+    for digit,finger in hand['fingers'].items():
+        distal = bones[finger['jointNames'][-1]]
+        axis = unit(distal[:3,:3] @ finger['padNormalDistalLocal'])
+        center = distal[:3,:3] @ finger['padOffsetDistalLocal']+distal[:3,3]
+        along = unit(distal[:3,1]-axis*np.dot(axis,distal[:3,1]))
+        across = unit(np.cross(along,axis))
+        r = finger['collisionRadiiM'][2]
+        rel = shaped-center
+        x,y,z = rel @ across, rel @ along, rel @ axis
+        radial = (x/(1.35*r))**2 + (y/(1.85*r))**2
+        # Keep the nail plate rigid. Widen the shoulders but leave the central pad in place.
+        mask = np.exp(-radial**2)*smooth((z/r+1.42)/.88)*smooth((normals @ axis+.62)/.67)
+        delta = mask[:,None]*((.25*x)[:,None]*across+(.10*y)[:,None]*along)
+        delta[np.linalg.norm(delta,axis=1)<1e-6]=0
+        assert .00020 < np.max(np.linalg.norm(delta,axis=1)) < .002
+        deformed_normals = smooth_normals(shaped,normals,triangles,shaped+delta)
+        primitive['targets'].append({'POSITION': add_vector(delta), 'NORMAL': add_vector(deformed_normals-normals)})
+        mesh['weights'].append(0)
+        mesh['extras']['targetNames'].append('PadContact_'+digit)
+
+
 def photo_detail(path):
     image = ImageOps.exif_transpose(Image.open(path)).convert('RGB')
     # Clean dorsal patch on the spread hand, excluding fingers, keyboard and background.
@@ -128,8 +162,21 @@ def surface_maps(doc, binary, accessor, primitive, material, side, tissue, bones
         pen.polygon([tuple(pt) for pt in pts],fill=i)
     idx = np.asarray(mask)
     position,normal = (accessor(attr[key])[tri] for key in ('POSITION','NORMAL'))
+    # Sparse, tapered vellus hairs on the proximal fingers. Evaluate in bind space
+    # so the strokes remain continuous across UV islands and bend with the skin.
+    fine_hairs=[]
+    rng=np.random.default_rng(418 if side=='L' else 419)
     beds=[]
     for digit,finger in hand['fingers'].items():
+        joint=bones[finger['jointNames'][0]]
+        knuckle=joint[:3,3]
+        proximal=bones[finger['jointNames'][1]][:3,3]-knuckle
+        direction=unit(proximal)
+        lateral=unit(np.cross(direction,[0,1,0]))
+        if digit!='1':
+            hairs=[(rng.uniform(-.0042,.0042),rng.uniform(.22,.65)*np.linalg.norm(proximal),
+                    rng.uniform(.0018,.0036),rng.uniform(-.001,.001)) for _ in range(rng.integers(3,7))]
+            fine_hairs.append((knuckle,direction,lateral,hairs))
         distal=bones[finger['jointNames'][-1]]
         center=distal[:3,:3] @ nails[digit]['centerDistalLocalM']+distal[:3,3]
         up=unit(distal[:3,:3] @ nails[digit]['normalDistalLocal'])
@@ -157,19 +204,43 @@ def surface_maps(doc, binary, accessor, primitive, material, side, tissue, bones
         edge=smooth(np.minimum(tx,511-tx)/36)*smooth(np.minimum(ty,383-ty)/32)
         local=back*edge
         rgb[yy,xx]+=tissue[ty,tx]*local[:,None]
+        for origin,direction,lateral,hairs in fine_hairs:
+            rel=p-origin
+            select=np.flatnonzero((np.sum(rel*rel,axis=1)<.00085)&(dorsal>.14))
+            across,along=rel[select] @ lateral,rel[select] @ direction
+            for x0,y0,size,lean in hairs:
+                t=np.clip((along-y0)/size,0,1)
+                center=x0+lean*t+.00034*np.sin(np.pi*t)
+                density=np.exp(-((across-center)/.000115)**2)*np.sin(np.pi*t)**.75
+                rgb[yy[select],xx[select]]-=(density*dorsal[select])[:,None]*[28,24,22]
         # The original authored roughness already isolates the ten nail beds, including thumbs.
         nail=smooth((.49-rough[yy,xx,1]/255)/.21)*smooth((length-.072)/.025)
         rgb[yy,xx]+=nail[:,None]*[5,1,5]
         # A narrow ivory free edge and a soft cuticle follow each nail plate in 3D.
         for center,up,along,across,finger in beds:
-            select=np.flatnonzero((nail>.02)&(np.sum((p-center)**2,axis=1)<.00017))
+            select=np.flatnonzero(np.sum((p-center)**2,axis=1)<.00017)
             rel=p[select]-center
             u=rel @ across/finger['collisionRadiiM'][2]
             v=rel @ along/(finger['segmentLengthsM'][2]*.36)
-            plate=nail[select]*smooth((n[select] @ up-.15)/.55)
+            # The source roughness is partly painted out by the old nail highlight.
+            # Reconstruct the central bed from its contour; retain the authored edge.
+            central=1-smooth((abs(u/.84)**3.0+abs(v/.94)**3.0-.62)/.48)
+            tissue_gate=smooth((n[select] @ up-.15)/.55)*np.exp(-((rel @ up)/.004)**4)
+            plate=np.maximum(nail[select],central)*tissue_gate
+            nail[select]=np.maximum(nail[select],plate)
             edge=plate*smooth((v+.22*u*u-.59)/.16)
             cuticle=plate*np.exp(-((v+.79-.16*u*u)/.13)**2)
-            rgb[yy[select],xx[select]]+=edge[:,None]*[13,16,12]+cuticle[:,None]*[4,4,2]
+            # A translucent rose bed surrounded by paler keratin; the thumb crescent is broader.
+            crescent_depth=.41 if finger['name']=='Thumb' else .23
+            crescent=plate*smooth((-v-.82+crescent_depth*(1-(u/.84)**2))/.12)
+            bed=plate*(1-smooth((v+.22*u*u-.56)/.18))
+            patch=rgb[yy[select],xx[select]]
+            # Compress baked-in contrast so a dark baked highlight does not follow the hand.
+            luminance=patch @ [.213,.715,.072]
+            rose=np.array([213.,157.,154.])+(.36*(luminance-160))[:,None]
+            patch+=.64*bed[:,None]*(rose-patch)
+            patch+=edge[:,None]*[19,22,18]+cuticle[:,None]*[5,6,5]+crescent[:,None]*[7,10,10]
+            rgb[yy[select],xx[select]]=patch
         rough[yy,xx,1]=np.clip(rough[yy,xx,1].astype(float)-nail*10+back*4,48,252)
     result = {}
     def replace(index,data):
@@ -195,7 +266,12 @@ def build(photo):
     raw=src.read_bytes()
     binary=raw[28+struct.unpack_from('<I',raw,12)[0]:]
     rig=json.loads((ASSETS/'hands-v8.rig.json').read_text())
-    tissue=photo_detail(photo)
+    if photo:
+        tissue=photo_detail(photo)
+    else:
+        # The bundled, de-lit hand sample also makes builds reproducible without a personal photo.
+        tile=Image.open(ASSETS/'back-relief-sample.png').convert('L').resize((512,384),Image.Resampling.LANCZOS)
+        tissue=(np.asarray(tile,dtype='float32')[:,:,None]-128)*np.array([.12,.10,.09])
     replacements={}
     for skin in doc['skins']:
         names=[doc['nodes'][i]['name'] for i in skin['joints']]
@@ -214,6 +290,8 @@ def build(photo):
             if 'min' in item:
                 item.update(min=output.min(0).tolist(),max=output.max(0).tolist())
             replacements[item['bufferView']]=output.tobytes()
+        add_pad_targets(doc,doc['meshes'][node['mesh']],replacements,shaped,normals,
+                        access(prim['indices']).reshape(-1,3),rig['hands'][side],bones)
         mat=doc['materials'][prim['material']]
         mat['name']=f'Natural 2 / {side} skin and nail'
         replacements.update(surface_maps(doc,binary,access,prim,mat,side,tissue,bones,rig['hands'][side],rig['nails']['hands'][side]))
@@ -238,5 +316,5 @@ def build(photo):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('photo',type=Path,help='Spread right hand reference (IMG_3878.jpeg)')
+    parser.add_argument('photo',type=Path,nargs='?',help='Spread right hand reference (IMG_3878.jpeg)')
     build(parser.parse_args().photo)

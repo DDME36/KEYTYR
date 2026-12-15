@@ -94,7 +94,8 @@ class Schedule:
             a = assignments.get(n['id'])
             if a and a.get('finger'):
                 ev = next(e for e in self.key_events[kb.index(n['pitch'])] if e['id'] == n['id'])
-                self.finger[a['hand']][a['finger']].append(dict(ev))
+                # Keep the original dynamics even if a retrigger shortened the key ramp.
+                self.finger[a['hand']][a['finger']].append(dict(ev, velocity=n['velocity']))
         for s in self.finger:
             for f, evs in self.finger[s].items():
                 evs.sort(key=lambda e: (e['on'], e['touch']))

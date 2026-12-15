@@ -1,10 +1,15 @@
-﻿import { pencilGeometry, pencilMaterial, pencilOutline, pencilPhase } from './pencil-hands.mjs';
+import { createPadContact } from './natural2-contact.mjs';
+import { pencilGeometry, pencilMaterial, pencilOutline, pencilPhase } from './pencil-hands.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from '../character-viewer/vendor/utils/BufferGeometryUtils.js';
 import { animeGeometry, animeMaterial } from './anime-hand.mjs';
 import { performanceGeometry, performanceMaterial, lastStrikeAge } from './performance-hands.mjs';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+export function naturalRigForStyle(style) {
+  return ['natural2', 'natural3', 'natural4', 'natural5', 'natural6'].includes(style) ? style : 'v8';
+}
+
 const up = v(0, 1, 0);
 const smooth = THREE.MathUtils.smoothstep;
 
@@ -195,6 +200,7 @@ export function createHandAppearance(model, rig, lightMaterial) {
   const skins = Object.entries(rig.surfaceCorrectives.hands).map(([side, spec]) => ({
     side, skin: model.getObjectByName(spec.meshName), hand: rig.hands[side],
   }));
+  const samplePadContact = createPadContact(skins);
   const cache = new Map();
   let current = 'natural';
   const timing = { value: new THREE.Vector3(2, 2, 0) };
@@ -240,6 +246,7 @@ export function createHandAppearance(model, rig, lightMaterial) {
       current = style;
     },
     sample(motion, time) {
+      if (samplePadContact) samplePadContact(motion,time);
       if (current === 'pencil') {
         cache.get(current).material.userData.phase.value = pencilPhase(time);
         return;

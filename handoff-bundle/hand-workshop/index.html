@@ -15,7 +15,7 @@
     <p class="muted">มือจาก Blender พร้อมผิว เล็บ และกระดูก<br>คีย์บอร์ดทดลองสร้างใหม่ 88 คีย์</p>
     <div class="row"><a class="button" href="#music-controls">เล่น MIDI</a><a class="button" href="#video-size">ส่งออกวิดีโอ</a></div>
     <label for="source">โมเดล</label>
-    <select id="source"><option value="blender">มือ Blender · ฐานกายวิภาค</option><option value="v8">มือ Blender 08 · ซอกนิ้วและหลังมือ</option><option value="new">มือรุ่นแรก · โมเดลจากสูตร</option><option value="reference">มือเดิม · ดูรูปทรงอ้างอิง</option></select>
+    <select id="source"><option value="blender">มือ Blender · ฐานกายวิภาค</option><option value="natural6">Natural 6 · รูปนิ้วและอุ้งมือ</option><option value="natural5">Natural 5 · เอ็นและผิวตามท่านิ้ว</option><option value="natural4">Natural 4 · กายวิภาคหลังมือ</option><option value="natural3">Natural 3 · รอยพับตามท่านิ้ว</option><option value="natural2">Natural 2</option><option value="v8">มือ Blender 08 · ซอกนิ้วและหลังมือ</option><option value="new">มือรุ่นแรก · โมเดลจากสูตร</option><option value="reference">มือเดิม · ดูรูปทรงอ้างอิง</option></select>
     <div id="new-controls">
       <label for="pose">ท่าทดลอง</label>
       <select id="pose"><option value="relaxed">ผ่อนคลาย</option><option value="flat">กางมือ</option><option value="piano">เตรียมกดคีย์</option><option value="reach">เหยียดโป้ง · สี่นิ้วชิด</option><option value="fan">เหยียดกางทั้งมือ</option><option value="closed">งอนิ้วเข้าฝ่ามือ</option></select>
@@ -118,8 +118,9 @@ function applyPose(){if(!model||!rig||$('source').value==='reference')return;mod
   });});
 }updateCorrectives();model.updateMatrixWorld(true);}
 function preset(){if(["reach","fan"].includes($("pose").value)) $("height").value=8;presets[$('pose').value].forEach((v,i)=>$(`finger-${i}`).value=v);applyPose();}
-async function loadModel(){clearCached();calibrationHashes=null;const token=++loading;disposeModel();$('status').textContent='กำลังโหลดโมเดล…';rig=null;bones={};restQ={};restP={};updateCorrectives=()=>{};const authored=$('source').value!=='reference',v8=$('source').value==='v8',blender=v8||$('source').value==='blender';$('new-controls').hidden=!authored;$('thumb-roll-control').hidden=!blender;$('cached-phrase').disabled=v8;document.querySelector('a[href$=".blend"]').href=v8?'blender-v8/piano-hands-v8.blend':'blender-v7/piano-hands-v7.blend';const asset=v8?'blender-v8/hands-v8':blender?'blender-v7/hands-v7':'assets/hands-v1';$('download-model').href=asset+'.glb';$('download-rig').href=asset+'.rig.json';
-  const photoSurface = v8 && initial.get('surface') === 'photo';
+async function loadModel(){clearCached();calibrationHashes=null;const token=++loading;disposeModel();$('status').textContent='กำลังโหลดโมเดล…';rig=null;bones={};restQ={};restP={};updateCorrectives=()=>{};const authored=$('source').value!=='reference',variant=$('source').value, performanceHand=['natural2','natural3','natural4','natural5','natural6'].includes(variant),v8=performanceHand||variant==='v8',blender=v8||$('source').value==='blender';$('new-controls').hidden=!authored;$('thumb-roll-control').hidden=!blender;$('cached-phrase').disabled=v8;document.querySelector('a[href$=".blend"]').href=performanceHand?`blender-v8/hands-${variant}.blend`:v8?'blender-v8/piano-hands-v8.blend':'blender-v7/piano-hands-v7.blend';const asset=performanceHand?`blender-v8/hands-${variant}`:v8?'blender-v8/hands-v8':blender?'blender-v7/hands-v7':'assets/hands-v1';$('download-model').href=asset+'.glb';$('download-rig').href=asset+'.rig.json';
+  document.querySelector('a[href$=".blend"]').hidden=['natural5','natural6'].includes(variant);
+  const photoSurface = variant==='v8' && initial.get('surface') === 'photo';
   $('photo-download').hidden=!photoSurface;
   try{const [gltf,definition]=await Promise.all([loader.loadAsync(authored?asset+'.glb':'../../extracted/Characters/4317_SkinnedHand.glb'),authored?fetch(asset+'.rig.json').then(r=>{if(!r.ok)throw Error('โหลดข้อมูลกระดูกไม่ได้');return r.json();}):null]);if(token!==loading)return;
     model=gltf.scene;rig=definition;model.traverse(o=>{if(o.isBone){bones[o.name]=o;restQ[o.name]=o.quaternion.clone();restP[o.name]=o.position.clone();}if(o.isMesh){o.castShadow=true;o.receiveShadow=false;o.frustumCulled=false;}});scene.add(model);
@@ -127,7 +128,7 @@ async function loadModel(){clearCached();calibrationHashes=null;const token=++lo
       const update=await setupCorrectives(THREE,model,rig,bones,restQ,new URL(asset+'.glb',location.href),photoSurface);
       if(token!==loading)return;
       updateCorrectives=update;
-      model.position.x=keyboardLayout.handSceneTranslationM[0];model.position.z=keyboardLayout.handSceneTranslationM[2];preset();$('status').textContent=`${v8?'มือ Blender 08':blender?'มือ Blender 07':'มือใหม่ 01'} · ${Object.keys(bones).length} กระดูก · ตรวจรูปทรงและการงอ`;
+      model.position.x=keyboardLayout.handSceneTranslationM[0];model.position.z=keyboardLayout.handSceneTranslationM[2];preset();$('status').textContent=`${performanceHand?(variant==='natural6'?'Natural 6':variant==='natural5'?'Natural 5':variant==='natural4'?'Natural 4':variant==='natural3'?'Natural 3':'Natural 2'):v8?'มือ Blender 08':blender?'มือ Blender 07':'มือใหม่ 01'} · ${Object.keys(bones).length} กระดูก · ตรวจรูปทรงและการงอ`;
     }
     else {
       const base='../../extracted/Texture2D/sharedassets1.assets/';
@@ -243,7 +244,7 @@ $('cached-phrase').onchange=()=>loadPhrase($('cached-phrase').value);
 window.pianoAudio=audio;
 renderer.setAnimationLoop(()=>{if(audio.exporting)return;audio.update();cameraUpdate();renderer.render(scene,camera);});
 const initial=new URLSearchParams(location.search);
-if(['v8','reference','blender'].includes(initial.get('model'))) $('source').value=initial.get('model');
+if(['natural6','natural5','natural4','natural3','natural2','v8','reference','blender'].includes(initial.get('model'))) $('source').value=initial.get('model');
 if(Object.hasOwn(presets,initial.get('pose'))) $('pose').value=initial.get('pose');
 await loadModel();
 if (['zoom','joint-close','palm','nail-close'].includes(initial.get('view'))) $(initial.get('view')).click();

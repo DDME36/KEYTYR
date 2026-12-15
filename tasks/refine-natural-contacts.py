@@ -12,6 +12,9 @@ from gen.generate import RATIO
 from metrics import note_on_timing
 from motion import bake_changed_frames, sample_dofs
 from held_sway import damp_held_sway
+import rest_pose
+import forearm_pass
+import hand_expression
 
 OUT = T['SOLVER'] / 'runs-generator/out-hthesia'
 
@@ -328,6 +331,12 @@ def main(source, name, holds_only=False):
     grips = damp_held_sway(m, poses, hs, sch, kb)
     m['metadata']['heldSway'] = dict(source=source, grips=grips)
     print('Quiet grips adjusted:', len(grips), flush=True)
+    if rest_pose.RESTPOSE:                 # last: it only touches frames away from each hand's notes
+        m['metadata']['restPose'] = rest_pose.apply_rest_pose(m, poses, hs)
+    if forearm_pass.ARMANGLE:              # after the rest pose: it turns forearms only, every hand frame kept
+        m['metadata']['armAngle'] = forearm_pass.apply_forearm(m, poses, hs)
+    if not holds_only and m['metadata'].get('expression', {}).get('style', 'off') == 'off':
+        m['metadata']['expression'] = hand_expression.apply_expression(m, poses, hs, sch, kb)
     bake_changed_frames(m, poses, hands)
     audit = T['audit'](m, poses, hs, sch, kb, run_mesh=False)
     T['run'].OUT = OUT

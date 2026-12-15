@@ -10,10 +10,14 @@ const LAYER = {
   mist:      {count:7, life:1.9, x:.15, y:.06, z:.13, drag:.28, gravity:0, size:.092, alpha:.12, type:2},
   fountain:  {count:5, life:.8, x:.15, y:.39, z:.28, drag:.72, gravity:.33, size:.008, alpha:.83, type:0},
 };
-const DEBRIS = {dust:{count:4,life:1.3,x:.16,y:.1,z:.24,drag:.8,gravity:0,size:.008,alpha:.8,type:1},
+// dust: 0.008 / 4 / 0.8 nearly vanished without Glow at the normal camera (user 2026-11-27: "I can't see anything")
+const DEBRIS = {dust:{count:6,life:1.4,x:.16,y:.1,z:.24,drag:.8,gravity:0,size:.013,alpha:.95,type:1},
   crystal:{count:5,life:1.25,x:.32,y:.22,z:.25,drag:1.3,gravity:.3,size:.015,alpha:.9,type:3},
   ash:{count:4,life:1.7,x:.22,y:.12,z:.22,drag:.5,gravity:0,size:.014,alpha:.5,type:2}};
 const CASCADE={...LAYER.fireworks,count:22,life:1.15,size:.024,type:4};
+// Cascade droplets (user 2026-11-26: the old ones read as upright sticks, a point sprite cannot turn with its motion):
+// round glowing heads fanned out and arcing back down, each with a short tail of fading points along its own path.
+const CASCADE_DROP={count:15, life:1.3, x:.34, y:.62, z:.24, drag:1.05, gravity:1.3, size:.017, alpha:.92, type:1, trail:7, trailDt:.016};
 const BURSTS = Object.keys(LAYER).filter(name => name !== 'fountain');
 const RAND = new Float32Array(8192);
 let seed = 123456789;
@@ -123,46 +127,55 @@ export function createParticleLayers(group, line, height, span=1.22) {
     if (flight >= style.life) return;
     const count = launch ? Math.min(5,Math.ceil(5*density)) : Math.round(style.count * (.46 + velocity * .66) * density);
     const start = (Math.imul(index + 1, 1879) + Math.imul(sequence + 1, 503)) & 8191;
-    const distance = -Math.expm1(-style.drag * flight) / style.drag;
     for (let i = 0; i < count && cursor < CAPACITY; i++) {
       const offset = start + i * 7;
       const rx = RAND[offset & 8191], ry = RAND[(offset + 1) & 8191], rz = RAND[(offset + 2) & 8191];
       const life = style.life * (.48 + RAND[(offset + 3) & 8191] * .52);
       if (flight >= life) continue;
       const size = style.size * (.27 + RAND[(offset + 4) & 8191] ** 2 * .73);
-      const progress = flight / life;
       const baseSpread = .67 + velocity * .57;
       const spread = baseSpread * (mod?.spread ?? 1);
       const liftMul = baseSpread * (mod?.lift ?? 1);
-      const drift = style.helix ? .022*Math.sin(age*12+rx*6)*Math.min(age*6,1) : style.type ? Math.sin(age * (4 + rz * 3) + rx * 6) * age * .018 : 0;
-      const lift = (ry * .80 + .20) * style.y * distance * liftMul - style.gravity * age * age * .5;
-      if (shell) {
-        const ascent = launch ? Math.max(0,(age-i*.009)/fuse) : 1;
-        const angle = rx*Math.PI*2, radius = distance*spread*(.65+.35*rz);
-        if (upright) {
-          const zUp = (.08 + .055 * velocity) * ascent + Math.sin(angle) * style.z * radius - .35 * style.gravity * flight * flight;
-          position.setXYZ(cursor, x + Math.cos(angle) * style.x * radius, height + .006 + (ry - .5) * style.y * distance * .25, line - Math.max(.004, zUp));
-        } else {
-          position.setXYZ(cursor,x+Math.cos(angle)*style.x*radius,
-            height+.005+.04*ascent+(ry-.5)*style.y*distance-.5*style.gravity*flight*flight,
-            line-(.08+.055*velocity)*ascent+Math.sin(angle)*style.z*radius);
+      // where this particle is `back` seconds ago (0 = now); trails draw a few earlier points of the same path
+      const place = back => {
+        const f = flight - back, a = age - back;
+        const distance = -Math.expm1(-style.drag * f) / style.drag;
+        const drift = style.helix ? .022*Math.sin(a*12+rx*6)*Math.min(a*6,1) : style.type ? Math.sin(a * (4 + rz * 3) + rx * 6) * a * .018 : 0;
+        const lift = (ry * .80 + .20) * style.y * distance * liftMul - style.gravity * a * a * .5;
+        if (shell) {
+          const ascent = launch ? Math.max(0,(a-i*.009)/fuse) : 1;
+          const angle = rx*Math.PI*2, radius = distance*spread*(.65+.35*rz);
+          if (upright) {
+            const zUp = (.08 + .055 * velocity) * ascent + Math.sin(angle) * style.z * radius - .35 * style.gravity * f * f;
+            return [x + Math.cos(angle) * style.x * radius, height + .006 + (ry - .5) * style.y * distance * .25, line - Math.max(.004, zUp)];
+          }
+          return [x+Math.cos(angle)*style.x*radius, height+.005+.04*ascent+(ry-.5)*style.y*distance-.5*style.gravity*f*f,
+            line-(.08+.055*velocity)*ascent+Math.sin(angle)*style.z*radius];
         }
-      } else if (upright) {
-        const climb = (rz * .82 + .18) * Math.max(style.z, style.y) * distance * liftMul - style.gravity * age * age * .35;
-        position.setXYZ(cursor, x + (rx - .5) * style.x * distance * spread + drift,
-          height + .006 + (ry - .5) * style.y * distance * .18 * (mod?.lift ?? 1), line - Math.max(0, climb) * (mod?.reach ?? 1));
-      } else {
-        position.setXYZ(cursor, x + (rx - .5) * style.x * distance * spread + drift,
-          height + .005 + Math.max(0, lift), line - (rz * .82 + .18) * style.z * distance * spread * (mod?.reach ?? 1));
+        if (upright) {
+          const climb = (rz * .82 + .18) * Math.max(style.z, style.y) * distance * liftMul - style.gravity * a * a * .35;
+          return [x + (rx - .5) * style.x * distance * spread + drift,
+            height + .006 + (ry - .5) * style.y * distance * .18 * (mod?.lift ?? 1), line - Math.max(0, climb) * (mod?.reach ?? 1)];
+        }
+        return [x + (rx - .5) * style.x * distance * spread + drift,
+          height + .005 + Math.max(0, lift), line - (rz * .82 + .18) * style.z * distance * spread * (mod?.reach ?? 1)];
+      };
+      const tail = style.trail ?? 0;
+      for (let j = 0; j <= tail && cursor < CAPACITY; j++) {
+        const back = j * (style.trailDt ?? 0);
+        if (j > 0 && flight - back < 0) break;
+        const progress = (flight - back) / life;
+        const fade = tail ? (1 - j / (tail + 1)) : 1;              // the head is brightest, the tail thins out
+        position.setXYZ(cursor, ...place(back));
+        const twinkle = style.type === 1 && !tail ? .68 + .32 * Math.sin(age * (3+4*rz) + ry * 34) : 1;
+        const envelope = style.type === 2 ? Math.min(1, age * 8) * (1 - progress) ** 1.65 : (1 - progress) ** 1.3;
+        const diameter = (mod?.size ?? 1) * (style.type === 2 ? size * (.7 + 1.8 * progress) : size * (1 - .32 * progress)) * fade ** .7;
+        const heat=style===LAYER.sparks || style===CASCADE ? .44*(1-progress)**3 : style===CASCADE_DROP ? .38*fade*fade*(1-progress)**2 : 0;
+        tint.setXYZ(cursor, color.r+(1-color.r)*heat, color.g+(1-color.g)*heat, color.b+(1-color.b)*heat);
+        appearance.setXYZ(cursor, diameter * sizeScale * (style.type===4?streakScale:1), style.alpha * gain * envelope * twinkle * fade ** 1.6, style.type);
+        turbulence.setX(cursor,style.curl??0);
+        cursor++;
       }
-      const twinkle = style.type === 1 ? .68 + .32 * Math.sin(age * (3+4*rz) + ry * 34) : 1;
-      const envelope = style.type === 2 ? Math.min(1, age * 8) * (1 - progress) ** 1.65 : (1 - progress) ** 1.3;
-      const diameter = (mod?.size ?? 1) * (style.type === 2 ? size * (.7 + 1.8 * progress) : size * (1 - .32 * progress));
-      const heat=style===LAYER.sparks || style===CASCADE ? .44*(1-progress)**3 : 0;
-      tint.setXYZ(cursor, color.r+(1-color.r)*heat, color.g+(1-color.g)*heat, color.b+(1-color.b)*heat);
-      appearance.setXYZ(cursor, diameter * sizeScale * (style.type===4?streakScale:1), style.alpha * gain * envelope * twinkle, style.type);
-      turbulence.setX(cursor,style.curl??0);
-      cursor++;
     }
   }
 
@@ -197,27 +210,27 @@ export function createParticleLayers(group, line, height, span=1.22) {
       for (const name of BURSTS) {
         if (!options[name]) continue;
         const m = burstMod[name];
-        emit(note, note.age, LAYER[name], options.count * (m?.count ?? 1), gain*(name==='mist'?(options.smokeOpacity??1):1),0,upright,m);
+        emit(note, note.age, LAYER[name], options.count * (m?.count ?? 1), gain*(options[name+'Gain']??1)*(name==='mist'?(options.smokeOpacity??1):1),0,upright,m);
       }
       if(options.cascade){
-        const m={...modOf('cascade'),...lane};
-        emit(note,note.age,CASCADE,options.count*.72*m.count,gain,0,upright,m);
-        emit(note,note.age-.075,LAYER.fountain,options.count*1.6*m.count,gain*.82,16,upright,m);
-        emit(note,note.age-.16,LAYER.fireflies,options.count*.8*m.count,gain*.68,17,upright,m);
+        const m={...modOf('cascade'),...lane}, cg=gain*(options.cascadeGain??1);
+        emit(note,note.age,CASCADE_DROP,options.count*m.count,cg,0,upright,m);
+        emit(note,note.age-.12,CASCADE_DROP,options.count*.55*m.count,cg*.75,15,upright,m);   // a second, softer wave
+        emit(note,note.age-.16,LAYER.fireflies,options.count*.6*m.count,cg*.55,17,upright,m);
       }
       if(options.dissolve){
         const style=DEBRIS[options.debrisStyle]??DEBRIS.crystal;
         const last=Math.floor(Math.min(note.age,(note.off??note.holdEnd)-note.on)/.04);
         const first=Math.max(0,Math.floor((note.age-style.life)/.04)+1);
         const m=modOf('dissolve');
-        for(let slot=first;slot<=last;slot++)emit(note,note.age-slot*.04,style,options.count*m.count,gain,slot+701,upright,m);
+        for(let slot=first;slot<=last;slot++)emit(note,note.age-slot*.04,style,options.count*m.count,gain*(options.dissolveGain??1),slot+701,upright,m);
       }
       if (options.fountain) {
         const fm = {...modOf('fountain'), ...lane};
         const last = Math.floor(Math.min(note.age, note.holdEnd - note.on) / FOUNTAIN_INTERVAL);
         const first = Math.max(0, Math.floor((note.age - LAYER.fountain.life) / FOUNTAIN_INTERVAL) + 1);
         for (let slot = first; slot <= last; slot++) {
-          emit(note, time - (note.on + slot * FOUNTAIN_INTERVAL), LAYER.fountain, options.count * fm.count, gain, slot + 1, upright, fm);
+          emit(note, time - (note.on + slot * FOUNTAIN_INTERVAL), LAYER.fountain, options.count * fm.count, gain * (options.fountainGain ?? 1), slot + 1, upright, fm);
         }
       }
     },

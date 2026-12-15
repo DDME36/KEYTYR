@@ -1,5 +1,34 @@
 # มือล่าสุดสำหรับ AI ที่จะทำต่อ
 
+## 2026-12-14 · Natural 6 เป็นรุ่นเลือกเพิ่ม
+
+- เลือกในเมนูแบบมือหรือเปิด `hand-workshop/index.html?model=natural6` ค่าเริ่มต้นยังเป็น Natural 4
+- สร้างด้วย `python handoff-bundle/build-natural6.py` จาก Natural 5 (สร้างผิวส่วนนิ้วใหม่บน cage ที่แบ่งละเอียดแบบปรับตัวและรักษาแนวต่อ UV) ได้ `hands-natural6.glb` (~21 MB) และ `hands-natural6.rig.json`
+- ใช้โครงกระดูกและระบบแผนที่/shader ร่วมกับ Natural 5 ตรวจใน Studio ด้วย `await (await import('./natural5.browser-test.mjs')).checkNatural6()`
+
+## 2026-12-13 · Natural 5 เป็นรุ่นเลือกเพิ่ม
+
+- เลือกในเมนูแบบมือหรือเปิด `hand-workshop/index.html?model=natural5` ค่าเริ่มต้นยังเป็น Natural 4
+- สร้างด้วย `python handoff-bundle/build-natural5.py` จาก Natural 4 ใน `hand-workshop/blender-v8` ใช้แผนที่รอยพับและหน้ากากของ Natural 4 ร่วมกัน
+- ปรับผิวรอบข้อมือ โคนนิ้ว และเอ็นหลังมือด้วยตำแหน่งจุดยอดกับรูปทรงตอนงอ คงโครงกระดูก น้ำหนัก และพื้นที่สัมผัสรัศมี 12 มม. รอบจุดแตะคีย์ในท่าพัก
+- วัสดุใน `hand-workshop/correctives.mjs` ใช้ `_TISSUE`, `_PLATE` และ `_CREASE` จาก GLB เพื่อแสดงสีเล็บและผิวตามองศานิ้วและช่วงกดคีย์ รายละเอียดเฉพาะของ shader จะเห็นใน KEYTYR
+- ทดสอบด้วย `await (await import('./natural5.browser-test.mjs')).checkNatural5()` ในหน้า Studio หรือส่งออบเจ็กต์ที่จับคู่ชื่อเพลงกับ motion เข้าไปเพื่อเทียบทุกเฟรม
+- สร้างไฟล์เทียบออฟไลน์ด้วย `python tasks/build-touch-preview.py external/runs/hand-lab-1213 external/runs/natural5/KEYTYR-Natural-5.html --models` โดยสร้างโฟลเดอร์ปลายทางก่อน
+
+## อัปเดต 2026-11-25: มือที่แอปใช้เป็นค่าเริ่มต้นคือ Natural 4
+
+ผู้ใช้สั่งให้ Natural 4 เป็นค่าเริ่มต้น (`handStyle: 'natural4'` ใน `hand-solver/keytyr-settings.mjs` และ `stage-engine.mjs`) ค่าที่บันทึกไว้เป็น `'natural'` แบบเก่าจะย้ายมาเป็น Natural 4 หนึ่งครั้ง (`layers.handDefault: 4`) ถ้าผู้ใช้เลือก "สมจริง" (v8) ทีหลัง ระบบจะเก็บตามที่เลือก
+
+- ไฟล์: `hand-workshop/blender-v8/hands-natural4.glb`, `hands-natural4.rig.json`, `natural4-l/r-flex.png`, `natural4-l/r-mask-0..4.png`
+- สร้างด้วย `python handoff-bundle/build-natural4.py` (ต้องมี numpy + Pillow; `.venv-gpu` ไม่มี Pillow) ใช้ Natural 2 เป็นต้นทาง
+- โครงกระดูก น้ำหนักผิว UV morph จุดกดปลายนิ้ว และเล็บ เหมือน Natural 2 ทุกค่า จึงไม่ต้องสร้าง calibration หรือ motion ใหม่
+- เพิ่ม: ข้อนิ้ว เอ็น และเส้นเลือดบนหลังมือ, รอยพับข้อนิ้วแบบนุ่มที่เปลี่ยนตามมุมงอ (เหยียดแล้วชัด งอแล้วตื้น), AO map (กันแสงฟ้าส่องเข้าง่ามนิ้วเป็นรอยขาว), sheen
+- ที่ลองแล้วไม่ดี: รอยย่นเส้นเล็กไขว้กันกับรอยแตกกิ่ง (ดูเหมือนรอยถลอก), รอยลาดชันเกิน 0.35 (ดูเหมือนรอยแตก)
+- ยังไม่มีไฟล์ .blend ของ Natural 4 ส่วนรายละเอียดอยู่ใน `tasks/MASTER-PLAN-LOG.md` (2026-11-25)
+- 2026-11-26: `hands-natural2.glb` และ `hands-natural4.glb` ถูกบีบด้วย `python tasks/pack-hand-glb.py FILE.glb` (41 -> 14 MB, 40 -> 13 MB): morph corrective เก็บแบบ sparse เฉพาะจุดที่ขยับ ภาพเหมือนเดิม (ต่างไม่เกิน 1/255) ถ้ารัน `build-natural2.py` ใหม่ ไฟล์จะกลับมาใหญ่ ให้รัน pack ซ้ำ ส่วน `build-natural4.py` อ่าน Natural 2 ที่บีบแล้วได้ และผลที่ได้ก็เล็กตามไปเอง
+
+ข้อมูลด้านล่างเป็นของรุ่นเก่า
+
 รุ่นปัจจุบัน: **blender-hands-v7** เก็บไฟล์จริงไว้ในโฟลเดอร์โปรแกรมแล้ว ไม่ใช่ไฟล์ชั่วคราว
 
 ## ไฟล์ที่ต้องเปิด

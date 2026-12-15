@@ -21,7 +21,7 @@ const fullBox = (type, version, flags, ...children) => box(type, [version, (flag
 const MATRIX = [0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000].flatMap(u32);
 
 // one track's sample table; every sample is its own chunk (simple and valid)
-function sampleTable(track) {
+function sampleTable(track, offsetShift) {
   const n = track.sizes.length;
   const stts = [];   // run-length of sample durations
   for (const d of track.durations) {
@@ -33,21 +33,45 @@ function sampleTable(track) {
     fullBox('stts', 0, 0, u32(stts.length), stts.flatMap(([c, d]) => [...u32(c), ...u32(d)])),
     fullBox('stsc', 0, 0, u32(1), u32(1), u32(1), u32(1)),
     fullBox('stsz', 0, 0, u32(0), u32(n), track.sizes.flatMap(u32)),
-    fullBox('co64', 0, 0, u32(n), track.offsets.flatMap(u64)),
+    fullBox('co64', 0, 0, u32(n), track.offsets.map(o => o + offsetShift).flatMap(u64)),
   ];
+  let cttsShift = 0;
+  if (track.pts && track.pts.length === n) {
+    let dts = 0, reordered = false, minOff = 0;
+    const raw = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const off = track.pts[i] - dts;
+      raw[i] = off;
+      if (off !== 0) reordered = true;
+      if (off < minOff) minOff = off;
+      dts += track.durations[i];
+    }
+    if (reordered) {
+      cttsShift = -minOff;
+      const ctts = [];
+      for (const off of raw) {
+        const v = off + cttsShift;
+        const last = ctts[ctts.length - 1];
+        if (last && last[1] === v) last[0]++; else ctts.push([1, v]);
+      }
+      parts.splice(2, 0, fullBox('ctts', 0, 0, u32(ctts.length), ctts.flatMap(([c, o]) => [...u32(c), ...u32(o)])));
+    }
+  }
   if (track.keys) parts.splice(2, 0, fullBox('stss', 0, 0, u32(track.keys.length), track.keys.flatMap(u32)));
-  return box('stbl', ...parts);
+  return { stbl: box('stbl', ...parts), cttsShift };
 }
-function trak(track, id, movieMs) {
+function trak(track, id, movieMs, offsetShift) {
   const video = track.kind === 'video';
   const mediaDuration = track.durations.reduce((s, d) => s + d, 0);
+  const { stbl, cttsShift } = sampleTable(track, offsetShift);
   const tkhd = fullBox('tkhd', 0, 3, u32(0), u32(0), u32(id), u32(0), u32(movieMs), new Array(8).fill(0),
     u16(0), u16(0), u16(video ? 0 : 0x0100), u16(0), MATRIX, u32(video ? track.width << 16 : 0), u32(video ? track.height << 16 : 0));
+  const edts = cttsShift > 0 ? [box('edts', fullBox('elst', 0, 0, u32(1), u32(movieMs), u32(cttsShift), u32(0x00010000)))] : [];
   const mdhd = fullBox('mdhd', 0, 0, u32(0), u32(0), u32(track.timescale), u32(mediaDuration), u16(0x55c4), u16(0));
   const hdlr = fullBox('hdlr', 0, 0, u32(0), str(video ? 'vide' : 'soun'), new Array(12).fill(0), str(video ? 'KEYTYR video' : 'KEYTYR sound'), [0]);
   const head = video ? fullBox('vmhd', 0, 1, new Array(8).fill(0)) : fullBox('smhd', 0, 0, new Array(4).fill(0));
   const dinf = box('dinf', fullBox('dref', 0, 0, u32(1), fullBox('url ', 0, 1)));
-  return box('trak', tkhd, box('mdia', mdhd, hdlr, box('minf', head, dinf, sampleTable(track))));
+  return box('trak', tkhd, ...edts, box('mdia', mdhd, hdlr, box('minf', head, dinf, stbl)));
 }
 function avc1Entry(w, h, avcC) {
   return box('avc1', new Array(6).fill(0), u16(1), new Array(16).fill(0), u16(w), u16(h), u32(0x00480000), u32(0x00480000),
@@ -67,11 +91,11 @@ function mp4aEntry(channels, rate, asc) {
 function createMuxer() {
   const pending = [], blobs = [];
   let pendingBytes = 0, written = 0;
-  const HEAD = 16 + 32;   // ftyp (32) + 64-bit mdat header (16)
   const tracks = {};
-  function add(kind, data, duration, key) {
+  function add(kind, data, duration, key, pts = null) {
     const t = tracks[kind];
-    t.offsets.push(HEAD + written); t.sizes.push(data.length); t.durations.push(duration);
+    t.offsets.push(written); t.sizes.push(data.length); t.durations.push(duration);
+    if (pts !== null) (t.pts ??= []).push(pts);
     if (t.keys && key) t.keys.push(t.sizes.length);
     pending.push(data); pendingBytes += data.length; written += data.length;
     if (pendingBytes > 32 * 1048576) { blobs.push(new Blob(pending)); pending.length = 0; pendingBytes = 0; }
@@ -83,13 +107,17 @@ function createMuxer() {
     const movieMs = Math.round(v.durations.reduce((s, d) => s + d, 0) / v.timescale * 1000);
     const mvhd = fullBox('mvhd', 0, 0, u32(0), u32(0), u32(1000), u32(movieMs), u32(0x00010000), u16(0x0100), new Array(10).fill(0),
       MATRIX, new Array(24).fill(0), u32(a ? 3 : 2));
-    const moov = box('moov', mvhd, trak(v, 1, movieMs), ...(a ? [trak(a, 2, movieMs)] : []));
-    return new Blob([ftyp, mdatHead, ...blobs, ...pending, moov], { type: 'video/mp4' });
+    const buildMoov = shift => box('moov', mvhd, trak(v, 1, movieMs, shift), ...(a ? [trak(a, 2, movieMs, shift)] : []));
+    // co64 uses fixed 8-byte offsets, so placing moov first (faststart) keeps its byte length unchanged.
+    const probe = buildMoov(0);
+    const moov = buildMoov(ftyp.length + probe.length + mdatHead.length);
+    return new Blob([ftyp, moov, mdatHead, ...blobs, ...pending], { type: 'video/mp4' });
   }
   return { tracks, add, finish };
 }
 
-const H264 = ['avc1.640033', 'avc1.640028', 'avc1.4d0033', 'avc1.42e033', 'avc1.42e01f'];
+// Level 5.2 (0x34) is required for 3840x2160 at 60 fps; Level 5.1 (0x33) caps 4K at 30 fps.
+const H264 = ['avc1.640034', 'avc1.640033', 'avc1.640028', 'avc1.4d0034', 'avc1.4d0033', 'avc1.42e034', 'avc1.42e033', 'avc1.42e01f'];
 async function pickVideoConfig(w, h, fps) {
   if (typeof VideoEncoder === 'undefined') return null;
   const bitrate = Math.round(Math.min(80e6, Math.max(8e6, w * h * fps * 0.13)));
@@ -110,7 +138,7 @@ export async function offlineVideoSupported(w, h, fps, withAudio) {
 }
 
 // yields to the page without the 1 s background-tab timer clamp
-const yieldNow = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+const yieldNow = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); c.port2.close(); r(); }; c.port2.postMessage(0); });
 
 // canvas: the stage canvas already sized to w x h. drawFrame(i) puts frame i on it. audio: an AudioBuffer at 48 kHz or
 // null; its samples go after the video in the file, which players accept. Returns the MP4 Blob, or null when cancelled()
@@ -136,23 +164,30 @@ export async function renderOfflineVideo({ canvas, w, h, fps, frames, drawFrame,
       error: e => { failure = e; },
     });
     aenc.configure(aConfig);
-    const block = 4096, chans = audio.numberOfChannels, rate = audio.sampleRate;
-    for (let at = 0; at < audio.length; at += block) {
-      const n = Math.min(block, audio.length - at);
-      const planar = new Float32Array(n * chans);
-      for (let c = 0; c < chans; c++) planar.set(audio.getChannelData(c).subarray(at, at + n), c * n);
-      const data = new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfFrames: n, numberOfChannels: chans, timestamp: Math.round(at / rate * 1e6), data: planar });
-      aenc.encode(data); data.close();
-      if (aenc.encodeQueueSize > 32) await yieldNow();
+    try {
+      const block = 4096, chans = audio.numberOfChannels, rate = audio.sampleRate;
+      for (let at = 0; at < audio.length; at += block) {
+        if (failure) throw failure;
+        if (cancelled?.()) return;
+        const n = Math.min(block, audio.length - at);
+        const planar = new Float32Array(n * chans);
+        for (let c = 0; c < chans; c++) planar.set(audio.getChannelData(c).subarray(at, at + n), c * n);
+        const data = new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfFrames: n, numberOfChannels: chans, timestamp: Math.round(at / rate * 1e6), data: planar });
+        aenc.encode(data); data.close();
+        if (aenc.encodeQueueSize > 32) await yieldNow();
+      }
+      await aenc.flush();
+    } finally {
+      if (aenc.state !== 'closed') aenc.close();
     }
-    await aenc.flush(); aenc.close();
     if (failure) throw failure;
     // AudioSpecificConfig fallback: AAC-LC, the rate index, the channel count
     if (!asc) { const idx = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000].indexOf(rate); asc = new Uint8Array([0x10 | (idx >> 1), ((idx & 1) << 7) | (chans << 3)]); }
     mux.tracks.audio = { kind: 'audio', timescale: rate, entry: mp4aEntry(chans, rate, asc), offsets: [], sizes: [], durations: [] };
   }
 
-  let avcC = null;
+  let avcC = null, wake = null;
+  const nudge = () => { const fn = wake; wake = null; fn?.(); };
   const videoOut = [];
   const venc = new VideoEncoder({
     output: (chunk, meta) => {
@@ -160,44 +195,63 @@ export async function renderOfflineVideo({ canvas, w, h, fps, frames, drawFrame,
       const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
       videoOut.push({ data, key: chunk.type === 'key', ts: chunk.timestamp });
     },
-    error: e => { failure = e; },
+    error: e => { failure = e; nudge(); },
   });
   venc.configure(vConfig);
   const flushOut = () => {   // move finished video frames (and the sound up to them) into the file
     if (!avcC) return;
-    mux.tracks.video ??= { kind: 'video', timescale: VIDEO_SCALE, width: w, height: h, entry: avc1Entry(w, h, avcC), offsets: [], sizes: [], durations: [], keys: [] };
-    for (const f of videoOut.splice(0)) mux.add('video', f.data, frameTicks, f.key);
+    mux.tracks.video ??= { kind: 'video', timescale: VIDEO_SCALE, width: w, height: h, entry: avc1Entry(w, h, avcC), offsets: [], sizes: [], durations: [], keys: [], pts: [] };
+    for (const f of videoOut.splice(0)) mux.add('video', f.data, frameTicks, f.key, Math.round(f.ts * fps / 1e6) * frameTicks);
   };
   const keyEvery = Math.max(1, Math.round(fps * 2));
-  for (let i = 0; i < frames; i++) {
-    if (cancelled?.()) { venc.close(); return null; }
-    if (failure) throw failure;
-    drawFrame(i);
-    const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
-    venc.encode(frame, { keyFrame: i % keyEvery === 0 });
-    frame.close();
-    while (venc.encodeQueueSize > 6) await new Promise(r => venc.addEventListener('dequeue', r, { once: true }));
-    flushOut();
-    if (i % 4 === 0) { onProgress?.(i / frames); await yieldNow(); }
+  try {
+    for (let i = 0; i < frames; i++) {
+      if (cancelled?.()) return null;
+      if (failure) throw failure;
+      drawFrame(i);
+      const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      venc.encode(frame, { keyFrame: i % keyEvery === 0 });
+      frame.close();
+      while (venc.encodeQueueSize > 6 && !failure && !cancelled?.()) {
+        await new Promise(r => {
+          const done = () => { clearTimeout(t); venc.removeEventListener('dequeue', done); wake = null; r(); };
+          const t = setTimeout(done, 250);
+          wake = done;
+          venc.addEventListener('dequeue', done, { once: true });
+        });
+      }
+      if (cancelled?.()) return null;
+      if (failure) throw failure;
+      flushOut();
+      if (i % 4 === 0) { onProgress?.(i / frames); await yieldNow(); }
+    }
+    await venc.flush();
+  } finally {
+    if (venc.state !== 'closed') venc.close();
   }
-  await venc.flush(); venc.close();
   if (failure) throw failure;
   flushOut();
+  if (!mux.tracks.video) return null;
   if (audio) {
     await encodeAudio(audio);
+    if (cancelled?.()) return null;
     for (const s of audioSamples) mux.add('audio', s.data, 1024, false);
   }
   onProgress?.(1);
   return mux.finish();
 }
 
-// self-check (node or browser): a muxed file starts with ftyp, then a 64-bit mdat holding exactly the samples
+// self-check (node or browser): faststart MP4 starts with ftyp, moov, then 64-bit mdat; ctts appears only when reordered
 {
   const mux = createMuxer();
-  mux.tracks.video = { kind: 'video', timescale: 90000, width: 2, height: 2, entry: avc1Entry(2, 2, new Uint8Array([1, 2])), offsets: [], sizes: [], durations: [], keys: [] };
-  mux.add('video', new Uint8Array([9, 9, 9]), 3000, true);
-  mux.add('video', new Uint8Array([8, 8]), 3000, false);
+  mux.tracks.video = { kind: 'video', timescale: 90000, width: 2, height: 2, entry: avc1Entry(2, 2, new Uint8Array([1, 2])), offsets: [], sizes: [], durations: [], keys: [], pts: [] };
+  mux.add('video', new Uint8Array([9, 9, 9]), 3000, true, 0);
+  mux.add('video', new Uint8Array([8, 8]), 3000, false, 3000);
   const v = mux.tracks.video;
-  console.assert(v.offsets[0] === 48 && v.offsets[1] === 51 && v.keys.length === 1 && v.sizes.join() === '3,2', 'mp4 sample table');
+  console.assert(v.offsets[0] === 0 && v.offsets[1] === 3 && v.keys.length === 1 && v.sizes.join() === '3,2', 'mp4 sample table');
+  console.assert(sampleTable(v, 48).cttsShift === 0, 'in-order stream has no ctts shift');
+  const re = { ...v, offsets: [0, 3, 5], sizes: [3, 2, 2], durations: [3000, 3000, 3000], keys: [1], pts: [0, 6000, 3000] };
+  console.assert(sampleTable(re, 48).cttsShift === 3000, 'reordered stream shifts negative ctts offsets');
+  console.assert(H264[0] === 'avc1.640034', '4K 60 fps requires H.264 Level 5.2');
   console.assert(box('free').length === 8 && fullBox('stsc', 0, 0).length === 12, 'mp4 box sizes');
 }

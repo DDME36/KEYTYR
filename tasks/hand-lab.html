@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEYTYR · Hand Lab</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;--gold:#f2c37c;--dim:#a4a9b1}
+body{margin:0;background:#101114;color:#f5f2ec;font:15px/1.55 "Segoe UI",Tahoma,sans-serif}
+main{max-width:1580px;margin:auto;padding:16px clamp(16px,3vw,50px)}
+header,nav,.bar,.row,.votes,.tabs{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;margin-bottom:14px}.logo{height:32px}
+.brand{letter-spacing:.16em;font-size:17px}small,.muted{color:var(--dim);font-size:14px}
+h1{margin:0;font:600 clamp(19px,2vw,30px)/1.4 "Segoe UI",sans-serif;letter-spacing:-.02em}
+button,select{font:inherit;cursor:pointer;padding:7px 14px;min-height:40px;color:inherit;background:#202226;border:1px solid #383b41;border-radius:9px}
+button:hover,select:hover{border-color:#bdac91}button:disabled{cursor:default;opacity:.55}
+button[aria-pressed=true],#play{background:var(--gold);border-color:var(--gold);color:#211a10;font-weight:600}
+button:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:3px}
+nav{flex-wrap:wrap;margin:10px 0 14px}.row{justify-content:space-between;flex-wrap:wrap}
+#stage{height:clamp(300px,53vh,770px);position:relative;overflow:hidden;background:#000;border-radius:14px 14px 0 0}
+#stage canvas{width:100%;height:100%;pointer-events:none;display:block}
+#stage::after{content:"";position:absolute;inset:78% 0 0;pointer-events:none;background:linear-gradient(transparent,#000e)}
+#busy{position:absolute;inset:0;display:grid;place-items:center;background:#101114;color:var(--gold);padding:20px}
+#busy[hidden]{display:none}.bar{border-radius:0 0 14px 14px;background:#1b1d21;padding:12px;flex-wrap:wrap}
+#play{min-width:85px}#seek{flex:1;accent-color:var(--gold);min-width:100px}#time{font-variant-numeric:tabular-nums}
+#answer{color:var(--gold)}.review{margin:18px 0 10px}.votes{flex-wrap:wrap}
+.tabs button{min-width:65px;font-size:17px}.tabs{gap:6px}
+#title{display:flex;align-items:baseline;gap:14px}.space{flex:1}
+#help{margin:8px 0}#results{max-width:100%;white-space:pre-wrap;font:inherit;color:var(--dim)}
+@media(max-width:780px){main{padding:10px}#stage{height:43vh}#help{font-size:13px}.brand{font-size:14px}small{font-size:12px}#title{flex-wrap:wrap;gap:4px}.bar{gap:7px}button,select{padding:6px 10px}#seek{min-width:42%}.votes{gap:5px}}
+</style>
+<main>
+<header><div class="tabs"><img class="logo" src="data:image/png;base64,LOGO_PNG" alt=""><b class="brand">KEYTYR</b><small>Hand Lab</small></div>
+<div class="tabs"><small id="count"></small><button id="save" disabled>บันทึกผล</button></div></header>
+<div class="row">
+<div id="title"><h1 id="name">เทียบการเล่น</h1><small id="kind"></small></div>
+<div class="tabs"><button id="a" aria-pressed="true">A</button><button id="b" aria-pressed="false">B</button></div>
+</div>
+<nav id="songs" aria-label="เลือกเพลงและชุดทดสอบ"></nav>
+<div id="stage"><div id="busy">กำลังโหลดมือและคีย์เปียโน…</div></div>
+<div class="bar">
+<button id="play">เล่น</button><button id="again">เริ่มใหม่</button>
+<input id="seek" type="range" aria-label="ตำแหน่งเพลง" min="0" max="1" step="any" value="0">
+<output id="time">00:00</output>
+<button id="audio" aria-pressed="false">เปิดเสียง</button>
+<select id="view" aria-label="มุมกล้อง"><option value="studio">ห้องซ้อม</option><option value="top">มุมบน</option><option value="side">มุมเฉียง</option></select>
+<select id="speed" aria-label="ความเร็ว"><option value="1">1×</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select>
+</div>
+<div class="row review"><strong>แบบไหนเล่นเป็นธรรมชาติกว่า?</strong>
+<div class="votes"><button data-vote="a">เลือก A</button><button data-vote="tie">พอ ๆ กัน</button><button data-vote="b">เลือก B</button></div></div>
+<div id="answer" role="status"></div>
+<div id="help" class="muted">กด A หรือ B เพื่อสลับที่เวลาเดิม · Space เล่นหรือหยุด · สุ่มลำดับแยกแต่ละเพลง เฉลยหลังเลือก</div>
+</main>
+<!--DATA-->
+<!--ENGINE-->
+<script>
+const $=id=>document.getElementById(id)
+const clips=/*CLIPS*/[], assets=/*ASSETS*/{}
+const bytes=id=>Uint8Array.from(atob($(id).textContent),c=>c.charCodeAt(0))
+const urls={}, buffers={}, reviews=new Map()
+const format=t=>[Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')
+const error=e=>{$('busy').hidden=false;$('busy').textContent='เปิดตัวอย่างไม่ได้ · '+String(e?.message||e).slice(0,200)}
+window.addEventListener('error',e=>error(e.error||e.message))
+window.addEventListener('unhandledrejection',e=>error(e.reason))
+const opts={assetURL:url=>{
+  const key=url.split('/').pop()
+  if(!assets[key])throw Error('Missing asset '+key)
+  return urls[key]??=URL.createObjectURL(new Blob([bytes(key)],{type:assets[key]}))
+}}
+const flips=clips.map(()=>crypto.getRandomValues(new Uint8Array(1))[0]%2)
+let engine,clip,idx=0,slot=0,t=0,playing=false,ready=false,token=0,voice=[],ctx,sound=false,stamp=0,origin=0,motions=[]
+const actual=()=>slot^flips[idx]
+const rate=()=>Number($('speed').value)
+function silence(){for(const v of voice)v.stop();voice=[]}
+function schedule(){
+  silence()
+  if(!playing||!sound||!ready)return
+  const now=ctx.currentTime
+  for(const n of motions[0].notes){
+    const end=Math.min(clip.end,motions[0].soundEnd[n.id]??n.off)
+    if(end<=Math.max(t,n.on))continue
+    const pitch=Math.min(108,Math.max(21,Math.round(n.pitch/3)*3)), r=2**((n.pitch-pitch)/12)
+    const offset=Math.max(0,t-n.on)*r/rate()
+    if(offset>=buffers[pitch].duration)continue
+    const s=ctx.createBufferSource(),g=ctx.createGain()
+    s.buffer=buffers[pitch];s.playbackRate.value=r
+    s.connect(g).connect(ctx.destination)
+    const begin=now+Math.max(0,n.on-t)/rate(),off=now+(end-t)/rate()
+    g.gain.setValueAtTime(.38*Math.pow(n.velocity,1.25),begin)
+    g.gain.setTargetAtTime(.0001,off,.065)
+    s.start(begin,offset);s.stop(off+.45);voice.push(s)
+  }
+}
+function play(on){
+  playing=on&&ready
+  stamp=performance.now();origin=t
+  $('play').textContent=playing?'หยุด':'เล่น'
+  schedule()
+}
+function camera(){
+  if(!ready)return
+  const w=$('stage').clientWidth,h=$('stage').clientHeight,v=$('view').value
+  engine.resize(w,h)
+  engine.setCameraState({target:[clip.center,.018,-.008],yaw:v==='side'?.47:0,
+    pitch:v==='top'?1.54:v==='side'?.44:.88,fov:33,
+    distance:Math.max(.48,clip.width/(.57*w/h))*(v==='side'?1.22:1),overhead:false},false)
+  draw()
+}
+function draw(){
+  if(!ready)return
+  engine.seek(t)
+  $('seek').value=t
+  $('time').textContent=format(t)+' / '+format(clip.end)
+}
+function tick(now){
+  if(playing&&ready){
+    const elapsed=Math.max(0,now-stamp)*rate()/1000
+    t=origin+elapsed
+    if(t>=clip.end){t=clip.start;play(true)}
+    draw()
+  }
+  requestAnimationFrame(tick)
+}
+async function unpack(key){
+  const stream=new Blob([bytes(key)]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return await new Response(stream).json()
+}
+function showReview(){
+  const vote=reviews.get(clip.key)
+  $('count').textContent=reviews.size+' / '+clips.length
+  $('save').disabled=!reviews.size
+  document.querySelectorAll('[data-vote]').forEach(b=>{
+    b.setAttribute('aria-pressed',String(b.dataset.vote===vote?.choice))
+    b.disabled=Boolean(vote)
+  })
+  const alt={guarded:'จำกัดการเตรียมนิ้วตอนเคลื่อนเร็ว',phraseflow:'ถ่ายน้ำหนักข้อมือ',phraserebound:'ผ่อนข้อมือก่อนลงคีย์'}[clip.variant]
+  $('answer').textContent=vote?'A · '+(flips[idx]?alt:'รุ่นเดิม')+'　 B · '+(flips[idx]?'รุ่นเดิม':alt):''
+}
+async function load(i,s,resume){
+  const ticket=++token
+  const changed=!clip||idx!==i
+  play(false);ready=false
+  $('busy').hidden=false
+  idx=i;slot=s;clip=clips[i]
+  if(changed){
+    t=clip.start
+    motions=[]
+  }
+  const base=motions[0]??await unpack(clip.takes[0].key)
+  if(ticket!==token)return
+  const alt=clip.mode==='viewer'?base:(motions[1]??await unpack(clip.takes[1].key))
+  if(ticket!==token)return
+  motions=[base,alt]
+  opts.fingerLead=clip.takes[actual()].lead
+  await engine.loadMotion(motions[actual()])
+  if(ticket!==token)return
+  $('name').textContent=clip.title
+  $('kind').textContent=(clip.mode==='viewer'?'การเตรียมนิ้ว':'น้ำหนักข้อมือ')+' · '+(clip.end-clip.start).toFixed(0)+' วินาที'
+  $('seek').min=clip.start;$('seek').max=clip.end
+  $('a').setAttribute('aria-pressed',String(slot===0))
+  $('b').setAttribute('aria-pressed',String(slot===1))
+  Array.from($('songs').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)))
+  ready=true;camera();showReview();$('busy').hidden=true;play(resume)
+}
+function switchTake(s){
+  if(!ready||slot===s)return
+  if(motions[0]!==motions[1])return load(idx,s,playing)
+  // Same source, two sampling policies. Keep the audio clock running during A/B.
+  slot=s
+  opts.fingerLead=clip.takes[actual()].lead
+  $('a').setAttribute('aria-pressed',String(slot===0))
+  $('b').setAttribute('aria-pressed',String(slot===1))
+  draw()
+}
+async function start(){
+  engine=await KeytyrStage.createStageEngine($('stage'),opts)
+  engine.setLowPower(true)
+  engine.setMood('recital')
+  await engine.setLayers({fallingNotes:false,cinemaLook:false,handUnderGlow:false,handStyle:'natural4',hands:true,keys:true,pianoCase:false})
+  clips.forEach((c,i)=>{
+    const el=document.createElement('button')
+    el.textContent=c.title+(c.mode==='viewer'?'':' · ข้อมือ '+(c.variant==='phraseflow'?1:2))
+    el.onclick=()=>load(i,0,true)
+    $('songs').append(el)
+  })
+  $('a').onclick=()=>switchTake(0)
+  $('b').onclick=()=>switchTake(1)
+  $('play').onclick=()=>play(!playing)
+  $('again').onclick=()=>{if(ready){t=clip.start;draw();play(true)}}
+  $('seek').oninput=()=>{if(ready){play(false);t=+$('seek').value;draw()}}
+  $('speed').onchange=()=>play(playing)
+  $('view').onchange=camera
+  $('audio').onclick=async()=>{
+    $('audio').disabled=true
+    try{
+      ctx??=new AudioContext()
+      await ctx.resume()
+      if(!sound)await Promise.all(Array.from({length:30},async(_,i)=>{
+        const p=21+i*3
+        buffers[p]??=await ctx.decodeAudioData(bytes('p'+p).buffer)
+      }))
+      sound=!sound
+      $('audio').textContent=sound?'ปิดเสียง':'เปิดเสียง'
+      $('audio').setAttribute('aria-pressed',String(sound))
+      schedule()
+    }finally{$('audio').disabled=false}
+  }
+  for(const button of document.querySelectorAll('[data-vote]')){
+    button.onclick=()=>{
+      if(!ready)return
+      const choice=button.dataset.vote
+      if(reviews.has(clip.key))return
+      reviews.set(clip.key,{...clip, choice, aIndex:flips[idx],preferred:choice==='tie'?'tie':(Number(choice==='b')^flips[idx])?'candidate':'base'})
+      showReview()
+    }
+  }
+  $('save').onclick=()=>{
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([JSON.stringify([...reviews.values()],null,2)],{type:'application/json'}))
+    link.download='keytyr-hand-review.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+  }
+  window.addEventListener('resize',camera)
+  window.addEventListener('keydown',e=>{
+    if(!ready||e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==='SELECT'||e.repeat)return
+    if(e.code==='Space'){e.preventDefault();play(!playing)}
+    if(e.code==='KeyA'||e.code==='KeyB')$(e.code==='KeyA'?'a':'b').click()
+  })
+  await load(0,0,true)
+  requestAnimationFrame(tick)
+}
+start().catch(error)
+</script>
+</html>

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+from statistics import median
 import subprocess
 import sys
 import threading
@@ -22,9 +23,10 @@ OVERLAP = 120
 STATUS_LOCK = threading.Lock()
 
 DEFAULT_TIMING = {
-    'GPU': {'startup': 19.0, 'plan': 1.6, 'refine': 8.5, 'travel': 0.5, 'contacts': 1.0},
+    'GPU': {'startup': 19.0, 'plan': 1.6, 'refine': 8.5, 'travel': 0.5, 'contacts': 4.0},
     'CPU': {'startup': 20.0, 'plan': 10.0, 'refine': 92.0, 'travel': 2.0, 'contacts': 4.5},
 }
+STAGE_OVERHEAD = {'plan': 9.0, 'refine': 3.0, 'travel': 3.5, 'contacts': 3.5}
 
 
 def load_timing_profile(device: str) -> dict[str, float]:
@@ -58,7 +60,24 @@ def update_timing_profile(device: str, frames: int, measured_per_1k: dict[str, f
     for k, val in measured_per_1k.items():
         if k in cur and isinstance(val, (int, float)) and val > 0.05:
             clamped = min(600.0, max(0.1, float(val)))
-            cur[k] = round(0.65 * clamped + 0.35 * cur[k], 2)
+            if k == 'contacts':
+                # A single song with many arrival repairs can cost 20x more
+                # per frame. Keep its cost from dominating unrelated songs.
+                history = raw.get('contactHistory')
+                if not isinstance(history, dict):
+                    history = raw['contactHistory'] = {}
+                previous = history.get(dev)
+                if not isinstance(previous, list):
+                    previous = []
+                samples = [v for v in previous if isinstance(v, (int, float)) and 0.1 <= v <= 600]
+                history[dev] = samples[-4:] + [round(clamped, 3)]
+                # Pad a cold start only for prediction, never save synthetic samples.
+                recent = history[dev]
+                if len(recent) < 3:
+                    recent = (recent + [cur[k], DEFAULT_TIMING[dev][k]])[:3]
+                cur[k] = round(median(recent), 2)
+            else:
+                cur[k] = round(0.65 * clamped + 0.35 * cur[k], 2)
     raw[dev] = cur
     raw['lastDevice'] = dev
     raw['updatedAt'] = round(time.time(), 2)
@@ -71,6 +90,10 @@ def update_timing_profile(device: str, frames: int, measured_per_1k: dict[str, f
             return
         except PermissionError:
             time.sleep(0.02)
+    try:
+        tmp.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def estimate_midi_frames(midi_path: Path) -> int:
@@ -103,13 +126,23 @@ def detect_gpu_available() -> bool:
         return False
 
 
-def estimate_stage_durations(frames: int, device: str) -> dict[str, float]:
-    prof = load_timing_profile(device)
+def _parse_chunk_env(raw: str | None, default: int = 5400) -> int:
+    text = (raw or '').strip()
+    if not text or text.lower() == 'auto':
+        return default
+    try:
+        return max(120, int(text))
+    except ValueError:
+        return default
+
+
+def estimate_stage_durations(frames: int, device: str, *, profile=None) -> dict[str, float]:
+    prof = load_timing_profile(device) if profile is None else profile
     k = max(0.1, frames / 1000.0)
-    plan = 9.0 + k * prof['plan']
-    refine = 3.0 + k * prof['refine']
-    travel = 3.5 + k * prof['travel']
-    contacts = 3.5 + k * prof['contacts']
+    plan = STAGE_OVERHEAD['plan'] + k * prof['plan']
+    refine = STAGE_OVERHEAD['refine'] + k * prof['refine']
+    travel = STAGE_OVERHEAD['travel'] + k * prof['travel']
+    contacts = STAGE_OVERHEAD['contacts'] + k * prof['contacts']
     return {
         'plan': plan,
         'refine': refine,
@@ -177,6 +210,7 @@ class EngineProgress:
         self.total_win_frames: int = 0
         self.it: int = 0
         self.t_plan: float | None = None
+        self.t_sample: float | None = None
         self.t_warm: float | None = None
         self.frac_warm: float = 0.0
         self.device: str | None = None
@@ -205,14 +239,16 @@ class EngineProgress:
             self.window_idx = 0
             self.done_win_frames = 0
             self.it = 0
-            self.t_plan = now
+            self.t_plan = self.t_sample = now
             self.t_warm = None
             self.frac_warm = 0.0
         elif m := self.WINDOW.search(line):
+            self.t_sample = now
             self.done_win_frames += int(m[2]) - int(m[1])
             self.window_idx = min(len(self.windows), self.window_idx + 1)
             self.it = 0
         elif m := self.ITER.search(line):
+            self.t_sample = now
             self.it = int(m[1])
             f = self.fraction()
             if self.t_warm is None and self.it >= 50 and f is not None and f > 0.0:
@@ -233,7 +269,7 @@ class EngineProgress:
             return 'จัดท่าเริ่มต้น…'
         idx = min(self.window_idx + 1, len(self.windows))
         n = len(self.windows)
-        it = min(self.it, self.iters)
+        it = self.iters if self.window_idx >= n else min(self.it, self.iters)
         return f'ช่วงที่ {idx}/{n} · รอบ {it}/{self.iters}' if n > 1 else f'รอบ {it}/{self.iters}'
 
     def seconds_left(self, now: float) -> float | None:
@@ -245,20 +281,24 @@ class EngineProgress:
             return None
         if f >= 0.999:
             return 0.0
+        # Measure speed only when the solver reports work. A heartbeat between
+        # iteration reports should count down, not infer a slower GPU each time.
+        sample = self.t_sample if self.t_sample is not None else now
+        age = max(0.0, now - sample)
         live_eta: float | None = None
         if self.t_warm is not None and f > self.frac_warm + 1e-4:
-            rate = (f - self.frac_warm) / max(0.05, now - self.t_warm)
+            rate = (f - self.frac_warm) / max(0.05, sample - self.t_warm)
             live_eta = (1.0 - f) / max(1e-6, rate)
         elif f >= 0.04:
-            elapsed = max(0.05, now - self.t_plan)
+            elapsed = max(0.05, sample - self.t_plan)
             live_eta = elapsed * (1.0 - f) / f
         if prior_refine_s is None:
-            return live_eta
+            return None if live_eta is None else max(0.0, live_eta - age)
         prior_eta = max(0.0, prior_refine_s * (1.0 - f))
         if live_eta is None:
-            return prior_eta
+            return max(0.0, prior_eta - age)
         w = min(1.0, max(0.0, (f - 0.04) / 0.12))
-        return (1.0 - w) * prior_eta + w * live_eta
+        return max(0.0, (1.0 - w) * prior_eta + w * live_eta - age)
 
 
 def time_left_text(seconds: float | None) -> str:
@@ -424,7 +464,7 @@ def main() -> None:
                     if progress.t_plan is None:
                         frac_p = min(0.95, 1.0 - math.exp(-2.2 * stage_elapsed / max(1.0, est['plan'])))
                         pct = round(4 + 12 * frac_p)
-                        eta = max(1.0, est['plan'] - stage_elapsed) + est['refine'] + est['travel'] + est['contacts']
+                        eta = max(0.0, est['total'] - stage_elapsed)
                         sub = 'จัดท่าเริ่มต้น…'
                     else:
                         f = progress.fraction() or 0.0
@@ -435,12 +475,12 @@ def main() -> None:
                 elif cur_kind == 'travel':
                     frac_t = min(0.95, 1.0 - math.exp(-2.2 * stage_elapsed / max(1.0, est['travel'])))
                     pct = round(76 + 8 * frac_t)
-                    eta = max(0.5, est['travel'] - stage_elapsed) + est['contacts']
+                    eta = max(0.0, est['travel'] + est['contacts'] - stage_elapsed)
                     sub = 'ปรับจังหวะการเคลื่อนแขนและนิ้ว…'
                 elif cur_kind == 'contacts':
                     frac_c = min(0.95, 1.0 - math.exp(-2.2 * stage_elapsed / max(1.0, est['contacts'])))
                     pct = round(84 + 15 * frac_c)
-                    eta = max(0.5, est['contacts'] - stage_elapsed)
+                    eta = max(0.0, est['contacts'] - stage_elapsed)
                     sub = 'จัดจุดสัมผัสคีย์ให้ตรงจังหวะ…'
                 else:
                     span = max(1, pct_end - pct_start)
@@ -546,20 +586,20 @@ def main() -> None:
 
         final = f'{args.stem}-own-weighted'
         env['OWN_EVAL'] = '0'                     # the full check runs on the final take, not on every stage
-        chunk_n = int(env.get('REFINE_CHUNK', 5400))
+        chunk_n = _parse_chunk_env(env.get('REFINE_CHUNK'))
         _, plan_dur, refine_dur, travel_dur, contacts_dur = run_step(1, 'วางนิ้วและจัดท่ามือ', [
             py_gpu, str(ROOT / 'tasks/run-own-pipeline.py'), str(work_midi), final, '--rig', 'v8',
         ], kind='own_fused', progress=EngineProgress(chunk_n))
         k = max(0.3, frames / 1000.0)
         measured = {}
         if travel_dur is not None:
-            measured['travel'] = max(0.1, travel_dur - 1.5) / k
+            measured['travel'] = max(0.1, travel_dur - STAGE_OVERHEAD['travel']) / k
         if contacts_dur is not None:
-            measured['contacts'] = max(0.1, contacts_dur - 1.5) / k
+            measured['contacts'] = max(0.1, contacts_dur - STAGE_OVERHEAD['contacts']) / k
         if plan_dur is not None:
-            measured['plan'] = max(0.1, plan_dur - 9.0) / k
+            measured['plan'] = max(0.1, plan_dur - STAGE_OVERHEAD['plan']) / k
         if refine_dur is not None:
-            measured['refine'] = max(0.1, refine_dur - 3.0) / k
+            measured['refine'] = max(0.1, refine_dur - STAGE_OVERHEAD['refine']) / k
         update_timing_profile(device, frames, measured)
         total_elapsed = time.monotonic() - job_started_mono
         write_status(
@@ -593,15 +633,23 @@ def _self_check() -> None:
     expected_f = (900 * 300 / 700) / 1920
     assert abs(p.fraction() - expected_f) < 1e-9
     assert p.sub_detail() == 'ช่วงที่ 1/2 · รอบ 300/700'
+    assert abs(p.refine_seconds_left(65.0, 100.0) - (p.refine_seconds_left(60.0, 100.0) - 5)) < 1e-6
+    assert p.refine_seconds_left(999.0, 100.0) == 0
     p.feed('  window 0-900 done (140 s)', 140.0)
     assert abs(p.fraction() - 900 / 1920) < 1e-9
     p_single = EngineProgress(1350)
     p_single.feed('  refine plan: 600 frames, 700 iterations', 0.0)
     p_single.feed('  refine  100 loss 5.0', 10.0)
     assert p_single.sub_detail() == 'รอบ 100/700'
+    p_single.feed('  window 0-600 done (140 s)', 140.0)
+    assert p_single.sub_detail() == 'รอบ 700/700'
     d = estimate_stage_durations(3000, 'GPU')
     assert abs((d['plan'] + d['refine'] + d['travel'] + d['contacts']) - d['total']) < 1e-9
-    assert estimate_stage_durations(600, 'GPU')['total'] < 60.0
+    # The sub-minute target applies to the bundled rates. A real machine may
+    # have learned slower rates, especially after a densely layered score.
+    assert estimate_stage_durations(600, 'GPU')['total'] < d['total']
+    assert estimate_stage_durations(600, 'GPU', profile=DEFAULT_TIMING['GPU'])['total'] < 60.0
+    assert _parse_chunk_env('auto') == 5400 and _parse_chunk_env('') == 5400 and _parse_chunk_env('2400') == 2400 and _parse_chunk_env('bad') == 5400
     assert time_left_text(30) == 'เหลือไม่ถึง 1 นาที' and time_left_text(600) == 'เหลือประมาณ 10 นาที'
 
 
