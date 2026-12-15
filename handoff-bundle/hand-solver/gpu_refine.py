@@ -1171,7 +1171,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             wsm[1] = 7.0
             wsm[3:8] = 20.0
             if PLAY_V2:
-                wsm[5] = 7.0
+                wsm[5] = 10.5
                 wsm[6] = 8.0
             else:
                 wsm[6] = 12.0
@@ -1205,7 +1205,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     # Natural relaxed hand cascade: ring and pinky droop slightly softer/more curled at PIP than index.
     pip_casc = [0.0, 1.5, 4.0, 6.0] if (PLAY_V2 and not preserve_source) else [0.0, 0.0, 0.0, 0.0]
     rest_pip_t = torch.tensor([18.0, 19.0, 20.0, 21.0] if preserve_source else [19.5 - FLAT_PIP + pip_casc[0], 20.0 - FLAT_PIP + pip_casc[1], 20.5 - FLAT_PIP + pip_casc[2], 20.0 - FLAT_PIP + pip_casc[3]], dtype=torch.float32, device=dev)[None, :]
-    grip_w_t = torch.tensor([1.0, 0.08, 1.0, 1.0, 1.0, 0.08, 0.08, 1.0] if (PLAY_V2 and not preserve_source) else [1.0] * 8, dtype=torch.float32, device=dev)[None, :]
+    grip_w_t = torch.tensor([1.0, 0.12, 1.0, 1.35, 1.0, 0.35, 0.12, 1.35] if (PLAY_V2 and not preserve_source) else [1.0] * 8, dtype=torch.float32, device=dev)[None, :]
     pair_cap_t = torch.tensor([12.5, 12.5, 22.0], dtype=torch.float32, device=dev)[None, :]
     couple_lim_t = torch.tensor([22.0, 16.0, 16.0] if PLAY_V2 else [24.0, 20.0, 20.0], dtype=torch.float32, device=dev)[None, :, None]
     kt_t = torch.tensor(TOGETHER_K if TOGETHER else TENDON_K, dtype=torch.float32, device=dev) if (TENDON or TOGETHER) else None
@@ -1627,8 +1627,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 vel_cost = (
                     2.2 * (yp_vel.pow(2).sum() + wd_vel.pow(2).sum())
                     + 25.0 * (torch.relu(yp_vel.abs() - 0.80).pow(2).sum() + torch.relu(wd_vel.abs() - 0.80).pow(2).sum())
-                    + 0.85 * roll_vel.pow(2).sum()
-                    + 16.0 * torch.relu(roll_vel.abs() - 1.85).pow(2).sum()
+                    + 1.20 * roll_vel.pow(2).sum()
+                    + 20.0 * torch.relu(roll_vel.abs() - 1.40).pow(2).sum()
                     + 0.75 * wf_vel.pow(2).sum()
                     + 8.0 * torch.relu(wf_vel.abs() - 2.2).pow(2).sum()
                     + 0.45 * wy_vel.pow(2).sum()
@@ -1729,7 +1729,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 # Strong pairwise bone-angle guard (compensating for v8's 16.3/9.4/10.6 deg built-in fan).
                 scissor_guard = scissor_guard + 12.0 * torch.relu(d_abd - pair_cap_t).pow(2).sum()
             id_sc = 1.0 if preserve_source else (0.72 if PLAY_V2 else 0.45)
-            over_blk = torch.clamp((-0.042 - tip_c[:, 1:5, 2]) / 0.024, 0.0, 1.0).detach()
+            over_blk = torch.clamp(((-0.036 if PLAY_V2 else -0.042) - tip_c[:, 1:5, 2]) / (0.026 if PLAY_V2 else 0.024), 0.0, 1.0).detach()
             rm_base = d['rest_mcp']
             rp_base = d['rest_pip']
             if PLAY_V2 and not preserve_source and not CURL_HIDE:
@@ -1754,8 +1754,20 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             slot_depth_pen = sph.sum() * 0.0
             if not preserve_source and len(tp):
                 w_slot = d['is_two_s'].float() * (d['sf'] > 0).float() * d['w']
-                slot_lim_z = d['regs'][1][1][:, 2] - 0.028
-                slot_depth_pen = 0.25 * (w_slot * torch.relu((slot_lim_z - c[:, 2]) * 1000.0).pow(2)).sum()
+                if PLAY_V2:
+                    # Keep pure white-key contacts shallow (<=15 mm past black fronts), but don't fight simultaneous
+                    # black-key chords where longer middle/index fingers anatomically sit 20-32 mm inside the slot.
+                    w_pure = d['front_w'] * d['w']
+                    w_with_blk = w_slot * (1.0 - d['front_w'])
+                    slot_lim_pure = d['regs'][1][1][:, 2] - 0.015
+                    slot_lim_blk = d['regs'][1][1][:, 2] - 0.032
+                    slot_depth_pen = (
+                        0.55 * (w_pure * torch.relu((slot_lim_pure - c[:, 2]) * 1000.0).pow(2)).sum()
+                        + 0.15 * (w_with_blk * torch.relu((slot_lim_blk - c[:, 2]) * 1000.0).pow(2)).sum()
+                    )
+                else:
+                    slot_lim_z = d['regs'][1][1][:, 2] - 0.028
+                    slot_depth_pen = 0.25 * (w_slot * torch.relu((slot_lim_z - c[:, 2]) * 1000.0).pow(2)).sum()
                 if MID_FRONT:   # pad no deeper than the front contact region (8 mm before the black-key fronts)
                     front_z = d['regs'][0][0][:, 2]
                     slot_depth_pen = slot_depth_pen + 0.5 * (d['front_w'] * d['w'] * torch.relu((front_z - c[:, 2]) * 1000.0).pow(2)).sum()

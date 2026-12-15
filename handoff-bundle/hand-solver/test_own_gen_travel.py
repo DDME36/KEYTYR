@@ -413,6 +413,61 @@ def test_no_impossible_octave_finger_pair_on_held_note():
     assert oct_f == [(25, 5), (37, 1)], oct_f
 
 
+def test_no_cramped_adjacent_dyad_and_baked_sustain_release():
+    # (a) Conan 42.81s pattern: F5+G#5 (3 st) must not cramp onto R3+R4 when R3+R5 (or wider) is free.
+    conan_seq = [
+        dict(pitch=72, start=0.58, end=0.81, soundStart=0.58, soundEnd=0.81, velocity=80, lockedHand='R'),
+        dict(pitch=79, start=0.58, end=0.80, soundStart=0.58, soundEnd=0.80, velocity=80, lockedHand='R'),
+        dict(pitch=77, start=0.81, end=1.27, soundStart=0.81, soundEnd=1.27, velocity=80, lockedHand='R'),
+        dict(pitch=80, start=0.81, end=1.27, soundStart=0.81, soundEnd=1.27, velocity=80, lockedHand='R'),
+        dict(pitch=77, start=1.27, end=1.93, soundStart=1.27, soundEnd=1.93, velocity=80, lockedHand='R'),
+    ]
+    pl_c, warns_c, _ = og.finger_notes(conan_seq)
+    assert not warns_c, warns_c
+    dyad_c = sorted([(n['pitch'], n['finger']) for n in pl_c if abs(n['soundStart'] - 0.81) < 0.02])
+    assert dyad_c[1][1] - dyad_c[0][1] >= 2, dyad_c
+
+    # (b) Fujii 130.21..132.38s pattern: stale baked-sustain A5 (held across A#5+D6) must release cleanly so
+    # A#5+D6 uses R3+R5 (never cramped R4+R5), and melodic descent D5->A#4->C5->D5 avoids repeated R1 thumb-hops.
+    fujii_seq = [
+        dict(pitch=77, start=0.21, end=0.43, soundStart=0.21, soundEnd=0.43, velocity=80, lockedHand='R'),
+        dict(pitch=81, start=0.21, end=1.08, soundStart=0.21, soundEnd=1.08, velocity=80, lockedHand='R'),
+        dict(pitch=79, start=0.43, end=0.86, soundStart=0.43, soundEnd=0.86, velocity=80, lockedHand='R'),
+        dict(pitch=82, start=0.43, end=0.64, soundStart=0.43, soundEnd=0.64, velocity=80, lockedHand='R'),
+        dict(pitch=82, start=0.64, end=0.86, soundStart=0.64, soundEnd=0.86, velocity=80, lockedHand='R'),
+        dict(pitch=86, start=0.64, end=0.86, soundStart=0.64, soundEnd=0.86, velocity=80, lockedHand='R'),
+        dict(pitch=77, start=1.51, end=1.73, soundStart=1.51, soundEnd=1.73, velocity=80, lockedHand='R'),
+        dict(pitch=81, start=1.51, end=3.50, soundStart=1.51, soundEnd=3.50, velocity=80, lockedHand='R'),
+        dict(pitch=74, start=1.73, end=2.38, soundStart=1.73, soundEnd=2.38, velocity=80, lockedHand='R'),
+        dict(pitch=70, start=1.95, end=2.16, soundStart=1.95, soundEnd=2.16, velocity=80, lockedHand='R'),
+        dict(pitch=72, start=2.16, end=2.38, soundStart=2.16, soundEnd=2.38, velocity=80, lockedHand='R'),
+        dict(pitch=74, start=2.38, end=3.20, soundStart=2.38, soundEnd=3.20, velocity=80, lockedHand='R'),
+    ]
+    pl_f, warns_f, _ = og.finger_notes(fujii_seq)
+    assert not warns_f, warns_f
+    dyad_f = sorted([(n['pitch'], n['finger']) for n in pl_f if abs(n['soundStart'] - 0.64) < 0.02])
+    assert dyad_f[1][1] - dyad_f[0][1] >= 2, dyad_f
+    turn = [n['finger'] for n in pl_f if 1.90 <= n['soundStart'] <= 2.45]
+    assert not (turn[0] == turn[1] == turn[2] == 1), turn
+    # Audio soundEnd must be preserved untouched on baked-sustain notes.
+    a5_hold = [n for n in pl_f if n['pitch'] == 81 and abs(n['soundStart'] - 1.51) < 0.02][0]
+    assert abs(a5_hold['soundEnd'] - 3.50) < 1e-6, a5_hold
+
+    # (c) early_release lifts a slot-trapped inner finger (R2 on G5) before a lateral hand shift to D6,
+    # keeping audio soundEnd untouched.
+    import numpy as np
+    from keyboard import Keyboard
+    kb = Keyboard()
+    offs = {'L': np.zeros((5, 3)), 'R': np.array([[-0.055, 0, 0.04], [-0.022, 0, 0], [0.0, 0, -0.006], [0.022, 0, 0], [0.046, 0, 0.015]])}
+    slot_notes = [
+        dict(pitch=79, hand='R', finger=2, start=0.56, end=2.29, release=2.29, soundStart=0.56, soundEnd=2.29, channel=0),
+        dict(pitch=86, hand='R', finger=5, start=0.77, end=1.21, release=1.21, soundStart=0.77, soundEnd=1.21, channel=0),
+        dict(pitch=87, hand='R', finger=5, start=1.21, end=1.43, release=1.43, soundStart=1.21, soundEnd=1.43, channel=0),
+    ]
+    og.early_release(slot_notes, kb, offs, og.pedal_down_fn([(0.0, 64, 127, 0), (3.0, 64, 0, 0)]))
+    assert slot_notes[0]['release'] < 0.72 and abs(slot_notes[0]['soundEnd'] - 2.29) < 1e-6, slot_notes[0]
+
+
 if __name__ == '__main__':
     test_classic_does_not_advance_octaves()
     test_soft_restrike_keeps_its_dynamics()
@@ -431,4 +486,5 @@ if __name__ == '__main__':
     test_debussy_127s_l5_and_135s_r34_separated()
     test_wide_dyad_releases_thumb_blocking_hold()
     test_no_impossible_octave_finger_pair_on_held_note()
+    test_no_cramped_adjacent_dyad_and_baked_sustain_release()
     print('own_gen travel ok')

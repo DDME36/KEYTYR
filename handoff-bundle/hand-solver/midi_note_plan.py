@@ -573,6 +573,74 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None):
                         if phys_off[i] > nxt_on - 0.025:
                             phys_off[i] = max(notes[i]['start'] + 0.045, min(phys_off[i], nxt_on - 0.025))
         _trim_local_holds(idx_h, start_map, phys_off, notes)
+        # 3b. Release stale baked-sustain inner holds that clash by 1 semitone with a new note in the same hand
+        # (e.g. Fujii 130.21s A5 held across 130.43s A#5+G5 and 130.64s A#5+D6, which forced cramped R4+R5 on 4 st).
+        # Skip single-note white->black melodic steps (e.g. D5->D#5) where thumb-to-index hold is natural.
+        # Audio soundEnd stays completely untouched.
+        grp_len_by_i = {idx_n: len(g) for g in _group_by_chord(idx_h, start_map) for idx_n in g}
+        for k_i, i in enumerate(idx_h):
+            if phys_off[i] - start_map[i] < 0.35:
+                continue
+            p_i = notes[i]['pitch']
+            blk_i = fingering.is_black(p_i)
+            for j in idx_h[k_i + 1:]:
+                dt_ij = start_map[j] - start_map[i]
+                if start_map[j] >= phys_off[i] - 0.12:
+                    break
+                p_j = notes[j]['pitch']
+                if dt_ij >= 0.16 and abs(p_j - p_i) == 1:
+                    if grp_len_by_i.get(j, 1) == 1 and (not blk_i) and fingering.is_black(p_j):
+                        continue
+                    new_off = max(start_map[i] + 0.12, start_map[j] - 0.060)
+                    if new_off < phys_off[i]:
+                        phys_off[i] = new_off
+                    break
+        # 3c. Release stale baked-sustain single-note holds that (i) sit above >=2 thumb-side melodic notes
+        # (forcing repeated thumb-hopping R1->R1->R1 while a finger stays pinned in a slot, e.g. Fujii 131.73s D5),
+        # or (ii) pile up >=4 simultaneous sequential notes across a wide black+white span (e.g. Fujii 138.25s).
+        # Audio soundEnd stays completely untouched.
+        for k_i, i in enumerate(idx_h):
+            if phys_off[i] - start_map[i] < 0.40:
+                continue
+            p_i = notes[i]['pitch']
+            thumb_side = []
+            for j in idx_h[k_i + 1:]:
+                if start_map[j] >= phys_off[i] - 0.08:
+                    break
+                if start_map[j] - start_map[i] < 0.14 or grp_len_by_i.get(j, 1) != 1:
+                    continue
+                p_j = notes[j]['pitch']
+                dp_th = (p_i - p_j) if s == 'R' else (p_j - p_i)
+                if dp_th >= 2:
+                    if not thumb_side or p_j != thumb_side[-1][1]:
+                        thumb_side.append((j, p_j, dp_th))
+                        if len(thumb_side) >= 2 and (grp_len_by_i.get(i, 1) == 1 or max(x[2] for x in thumb_side) >= 6):
+                            new_off = max(start_map[i] + 0.14, start_map[thumb_side[0][0]] - 0.055)
+                            if new_off < phys_off[i]:
+                                phys_off[i] = new_off
+                            break
+        cgroups_post = _group_by_chord(idx_h, start_map)
+        for gj, gn in enumerate(cgroups_post):
+            t_gn = min(start_map[j] for j in gn)
+            act = [i for i in idx_h if start_map[i] < t_gn - CHORD_S and phys_off[i] > t_gn + 0.06]
+            if len(act) + len(gn) < 4:
+                continue
+            ps_all = [notes[i]['pitch'] for i in act] + [notes[j]['pitch'] for j in gn]
+            has_bw = any(fingering.is_black(p) for p in ps_all) and any(not fingering.is_black(p) for p in ps_all)
+            if (max(ps_all) - min(ps_all) < 8) and not has_bw:
+                continue
+            stale = sorted(
+                [i for i in act if (phys_off[i] - start_map[i] >= 0.65) and (t_gn - start_map[i] >= 0.35)],
+                key=lambda i: start_map[i],
+            )
+            cur_cnt = len(act) + len(gn)
+            for i in stale:
+                if cur_cnt <= 3:
+                    break
+                new_off = max(start_map[i] + 0.18, t_gn - 0.060)
+                if new_off < phys_off[i]:
+                    phys_off[i] = new_off
+                    cur_cnt -= 1
     fn = []
     for i, n in enumerate(notes):
         item = {'id': f'n{i:05d}', 'pitch': n['pitch'], 'on': n['start'], 'off': phys_off[i],

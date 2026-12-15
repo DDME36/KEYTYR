@@ -202,7 +202,8 @@ def spot(kb, k, f, world_z=None):
     z_loc = world_z - o[2]
     if f >= 2 and kb.two[k] and z_loc < lo[2] - 0.004:
         lo2, hi2 = kb.region2_lo[k], kb.region2_hi[k]
-        z = np.clip(z_loc, max(lo2[2] + 0.004, hi2[2] - 0.028), hi2[2] - 0.004)
+        max_slot_in = 0.015 if PLAY_V2 else 0.028
+        z = np.clip(z_loc, max(lo2[2] + 0.004, hi2[2] - max_slot_in), hi2[2] - 0.004)
         return o + R @ np.array([0.5 * (lo2[0] + hi2[0]), lo2[1], z])
     z = np.clip(z_loc, lo[2] + 0.004, hi[2] - 0.004)
     return o + R @ np.array([0.5 * (lo[0] + hi[0]), lo[1], z])
@@ -217,8 +218,10 @@ def choose_spots(sch, kb, side, off):
     t = np.array([e['on'] for e, _ in ev])
     base = np.array([spot(kb, e['key'], f) for e, f in ev])
     need = base[:, 2] - np.array([off[f - 1, 2] for _, f in ev])                      # wrist depth each strike asks for
-    w = np.array([2.0 if is_black(e['key']) else 1.0 for e, _ in ev])                 # black keys have little freedom
-    a = np.exp(-((t[:, None] - t[None]) / SPOT_WIN_S) ** 2) * w[None]
+    w_blk = 1.65 if PLAY_V2 else 2.0
+    win_s = 0.52 if PLAY_V2 else SPOT_WIN_S
+    w = np.array([w_blk if is_black(e['key']) else 1.0 for e, _ in ev])                # black keys have little freedom
+    a = np.exp(-((t[:, None] - t[None]) / win_s) ** 2) * w[None]
     hand = (a @ need) / a.sum(1)                                                      # where the hand is in depth around then
     out = {}
     for i, (e, f) in enumerate(ev):
@@ -279,21 +282,51 @@ def early_release(notes, kb, offs, pedal_down=None):
                 cgroups.append([n])
         note_glen = {id(n): len(g) for g in cgroups for n in g}
         for gp, gn in zip(cgroups, cgroups[1:]):
-            if len(gp) < 2 or len(gn) < 2:
+            if len(gp) < 2:
                 continue
             nxt_on = min(n['start'] for n in gn)
             dp_mean = abs(np.mean([n['pitch'] for n in gn]) - np.mean([n['pitch'] for n in gp]))
-            want_ch = 0.095 if dp_mean >= 2.0 else 0.070
-            for n in gp:
-                if min(n['release'], n['end']) > nxt_on - want_ch:
-                    n['release'] = max(n['start'] + 0.045, nxt_on - want_ch); count += 1
+            if len(gn) >= 2:
+                want_ch = 0.095 if dp_mean >= 2.0 else 0.070
+                for n in gp:
+                    if min(n['release'], n['end']) > nxt_on - want_ch:
+                        n['release'] = max(n['start'] + 0.045, nxt_on - want_ch); count += 1
+            elif PLAY_V2:
+                # Lift a sustained block chord cleanly together before a following single note so one lingering
+                # outer/black/slot finger doesn't anchor the hand and whip (e.g. Conan 42.81->43.27s & 45.27->46.20s).
+                gp_start = min(n['start'] for n in gp)
+                gp_has_blk = any(is_black(n['pitch'] - 21) for n in gp)
+                gp_has_slot = any((n['finger'] in (2, 3, 4)) and ((n['pitch'] % 12) in (2, 7, 9)) for n in gp)
+                gn_white = not is_black(gn[0]['pitch'] - 21)
+                if nxt_on - gp_start >= 0.25 and (dp_mean >= 2.0 or (gp_has_blk and gn_white)):
+                    want_ch = 0.115 if (gp_has_blk and gp_has_slot and dp_mean >= 2.0) else 0.095
+                    for n in gp:
+                        if min(n['release'], n['end']) > nxt_on - want_ch:
+                            n['release'] = max(n['start'] + 0.080, nxt_on - want_ch); count += 1
         for i, n in enumerate(hn):
             hold = min(n['release'], n['end'])
+            is_slot_n = (n['finger'] in (2, 3, 4)) and ((n['pitch'] % 12) in (2, 7, 9))
             for m in hn[i + 1:]:
                 if m['start'] >= hold + 0.24:
                     break
                 dx = abs(need_x(m) - need_x(n))
                 pedalled = pedal_down is not None and pedal_down(max(n['start'] + 0.12, m['start'] - pianist_travel_s(dx)), hold, n.get('channel', 0))
+                if PLAY_V2 and m['start'] - n['start'] >= 0.14 and m['finger'] != n['finger']:
+                    # Lift a finger held inside a narrow black-key slot (D/G/A) or a long baked-sustain inner finger
+                    # cleanly BEFORE another note shifts the hand laterally (eliminates slot-stuck hand sway; audio unchanged).
+                    slot_pull = is_slot_n and dx > (0.022 if pedalled else 0.032)
+                    baked_inner = (
+                        (n['finger'] in (2, 3, 4))
+                        and (hold - n['start'] >= 0.48)
+                        and (m['start'] - n['start'] >= 0.18)
+                        and (dx > 0.028 or (abs(m['pitch'] - n['pitch']) <= 2 and m['start'] < hold - 0.10))
+                    )
+                    if slot_pull or baked_inner:
+                        latest = max(n['start'] + (0.14 if is_slot_n else 0.16), m['start'] - 0.095)
+                        if latest < hold:
+                            n['release'] = hold = latest
+                            count += 1
+                            continue
                 span_tbl = fingering.SPAN if pedalled else arp_span
                 if (note_glen.get(id(n), 1) == 1 and note_glen.get(id(m), 1) == 1
                         and n['finger'] != m['finger']
@@ -337,6 +370,21 @@ def early_release(notes, kb, offs, pedal_down=None):
                         hold_n = min(n['release'], n['end'])
                         count += 1
                     break
+        if PLAY_V2:
+            # Sync chord-mate releases before a far leap (>120 mm) so one closer finger doesn't drag behind (e.g. Fujii L 135.64s).
+            for gp, gn in zip(cgroups, cgroups[1:]):
+                if len(gp) < 2:
+                    continue
+                nxt_on = min(n['start'] for n in gn)
+                max_dx = max(abs(need_x(m) - need_x(n)) for n in gp for m in gn)
+                if max_dx < 0.12:
+                    continue
+                rels = [min(n['release'], n['end']) for n in gp]
+                r_min = min(rels)
+                if r_min < nxt_on - 0.12 and max(rels) > r_min + 0.04:
+                    for n in gp:
+                        if min(n['release'], n['end']) > r_min + 0.025:
+                            n['release'] = max(n['start'] + 0.060, r_min + 0.025); count += 1
     return count
 
 
@@ -464,17 +512,17 @@ def _rotation_roll_wave(sch, side, times, SP, ph_map, seed):
         chord_damp = 1.0 if grp['n'] == 1 else float(np.clip(1.0 - grp['span'] / 0.075, 0.0, 0.72)) * (0.75 if grp['n'] >= 3 else 1.0)
         tempo_sc = float(np.clip((dt - 0.045) / 0.12, 0.30, 1.0)) * float(np.clip((1.25 - dt) / 0.45, 0.25, 1.0))
         dist_sc = float(np.tanh(abs(dx) / 0.040))
-        hit_deg = (4.2 + 7.6 * dist_sc) * tempo_sc * chord_damp * (0.80 + 0.38 * grp['e_rel']) * (1.0 + 0.26 * w_var)
+        hit_deg = (3.8 + 6.8 * dist_sc) * tempo_sc * chord_damp * (0.80 + 0.38 * grp['e_rel']) * (1.0 + 0.26 * w_var)
         sig_hit = float(np.clip(0.36 * dt, 0.048, 0.145))
         # Peak right as weight settles into the keybed (after lateral travel finishes) so vx_sm doesn't cancel it.
         wave += (-d_dir * hit_deg * DEG) * np.exp(-0.5 * ((times - (grp['t'] + 0.036)) / sig_hit) ** 2)
         # Same-direction double rotation: brief opposite preparatory swing before throwing into the next note.
         if k >= 2 and (gp['x'] - groups[k - 2]['x']) * dx > 0 and dt >= 0.14:
-            prep_deg = 0.45 * hit_deg
+            prep_deg = 0.42 * hit_deg
             t_prep = grp['t'] - min(0.095, 0.46 * dt)
             sig_prep = float(np.clip(0.24 * dt, 0.032, 0.072))
             wave += (d_dir * prep_deg * DEG) * np.exp(-0.5 * ((times - t_prep) / sig_prep) ** 2)
-    return np.clip(wave, -13.5 * DEG, 13.5 * DEG)
+    return np.clip(wave, -11.5 * DEG, 11.5 * DEG)
 
 
 def _touch_pip_bias(sch, side, times, ph_map, dynamic, seed):
@@ -1010,18 +1058,19 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
             p[:, 1] = sp[1] + pad_c[f - 1] + np.where(times <= e['off'], lift * (1 - u * u) - TRAVEL_M * (1 - (1 - v) ** 2),
                                                       -TRAVEL_M * (1 - r) + reb * lift * r)
             if TOUCH_V2 and pm:
-                in_slot_w = (not is_black(e['key'])) and (sp[2] < black_front_z + 0.008) and (f >= 2)
+                is_slot_k = ((e['key'] + 9) % 12) in (2, 7, 9)
+                in_slot_w = (not is_black(e['key'])) and ((sp[2] < black_front_z + 0.014) or (is_slot_k and sp[2] < black_front_z + 0.022)) and (f >= 2)
                 # Subtle curved Z approach and inward release caress (strictly zero across [t_drop, off] and at strike).
                 # Never poke deeper into a black-key slot on approach when striking a deep white key.
                 z_sc = 0.0 if in_slot_w else (0.45 if is_black(e['key']) else 1.0)
                 z_pre = -(0.0045 * lyrical + 0.0028 * accent + 0.0012) * z_sc * (1.0 - u) * np.where(times < min(t_drop, t_cur_lim), 1.0, 0.0)
-                z_post_sc = 0.5 if in_slot_w else z_sc
+                z_post_sc = 0.35 if in_slot_w else z_sc
                 z_post = (0.0048 * max(lyrical, pm['space_next']) + 0.0055 * stac + 0.0015) * z_post_sc * r * np.where(times > e['off'], 1.0, 0.0)
                 p[:, 2] = sp[2] + z_pre + z_post
                 if in_slot_w:
-                    # Lift cleanly above black-key tops before sliding sideways out of a narrow white-key slot.
-                    r_up = S_((times - e['off']) / 0.055)
-                    clear_y = black_top + pad_c[f - 1] + 0.0045
+                    # Lift cleanly straight UP above black-key tops before sliding sideways out of a narrow white-key slot.
+                    r_up = S_((times - e['off']) / 0.045)
+                    clear_y = black_top + pad_c[f - 1] + 0.0065
                     exit_y = sp[1] + pad_c[f - 1] - TRAVEL_M + (clear_y - (sp[1] + pad_c[f - 1] - TRAVEL_M)) * r_up
                     p[:, 1] = np.where(times > e['off'], np.maximum(p[:, 1], exit_y), p[:, 1])
             A.append(a_e); W_list.append(w_e); Pk.append(p)
@@ -1148,24 +1197,28 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
     else:
         elbow_x = -0.24 if hs.side == 'L' else 0.24
         home_frame[:, 3] = np.clip(0.36 * (elbow_x - wrist[:, 0]), -0.32, 0.32)
-    # Anticipatory Taubman forearm rotation + palm-led yaw aim (FK verified: +arm_roll lowers R thumb / lifts R pinky; +arm_yaw turns -X)
+    # Anticipatory Taubman forearm rotation + palm-led yaw aim, smoothly calmed while a finger is pinned in a slot or multi-hold
     w_act = np.clip((weight - W_REST) / (W_ON - W_REST), 0.0, 1.0)
     chord_damp = 1.0 - 0.80 * np.minimum(w_act[:, 0], w_act[:, 4])
+    multi_pin = np.clip((w_act.sum(1) - 0.90) / 0.90, 0.0, 1.0)
+    slot_pin = np.clip(w_act[:, 1:4].max(axis=1), 0.0, 1.0) * np.clip((-0.044 - tips[:, 1:4, 2].min(axis=1)) / 0.022, 0.0, 1.0)
+    pin_env = gaussian_filter1d(np.maximum(multi_pin, slot_pin), sigma=2.5, mode='nearest') if PLAY_V2 else np.zeros(len(wrist))
     f_bias = ((w_act @ np.array([-1.0, -0.45, 0.0, 0.45, 1.0])) / (w_act.sum(1) + 0.40)) * chord_damp
     f_lead = np.roll(f_bias, -3); f_lead[-3:] = f_bias[-1]
     f_rot = gaussian_filter1d(f_lead, sigma=4.0, mode='nearest')
     if PLAY_V2:
-        # Subtle palm-led yaw: aim the whole hand 3 deg toward the active finger side so fingers don't wrench sideways alone.
-        home_frame[:, 3] = np.clip(home_frame[:, 3] - sgn * (3.2 * DEG) * f_rot, -0.38, 0.38)
+        # Subtle palm-led yaw during free/single-note moves; calmed while a finger is pinned so the hand never wags around a slot.
+        home_frame[:, 3] = np.clip(home_frame[:, 3] - sgn * (2.4 * DEG) * f_rot * (1.0 - 0.80 * pin_env), -0.38, 0.38)
     vx_sm = gaussian_filter1d(np.gradient(wrist[:, 0]) * FPS, sigma=3.0, mode='nearest')
     vx_lag = np.roll(vx_sm, 2); vx_lag[:2] = vx_sm[0]
-    f_rot_deg = 8.2 if ROTATE_V2 else 5.5
+    f_rot_deg = 6.8 if ROTATE_V2 else 5.5
+    roll_gate = (1.0 - 0.55 * pin_env) if PLAY_V2 else 1.0
     # With dynamic Taubman rotation active, only apply lateral-velocity banking on fast sweeps (>0.16 m/s)
     # so gentle stepwise motion isn't cancelled out right before landing.
     vx_bank = np.sign(vx_sm) * np.maximum(0.0, np.abs(vx_sm) - 0.16) if ROTATE_V2 else vx_sm
-    home_frame[:, 5] = hs.home[5] - sgn * (f_rot_deg * DEG) * f_rot + np.clip(0.14 * vx_bank, -6.0 * DEG, 6.0 * DEG)
+    home_frame[:, 5] = hs.home[5] + (-sgn * (f_rot_deg * DEG) * f_rot + np.clip(0.14 * vx_bank, -6.0 * DEG, 6.0 * DEG)) * roll_gate
     if cross_roll_wave is not None:
-        home_frame[:, 5] += cross_roll_wave
+        home_frame[:, 5] += cross_roll_wave * roll_gate
     if extra_waves and extra_waves.get('pitch') is not None:
         home_frame[:, 4] += extra_waves['pitch']
     # Living finger-arch articulation + real anatomical juncturae tendinum coupling (ring strongly bound to middle & pinky)
@@ -1198,9 +1251,10 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
     if wflex_wave is not None:
         wf_lo, wf_hi = (-11.0 * DEG, 15.5 * DEG) if PLAY_V2 else (-8.5 * DEG, 12.5 * DEG)
         home_frame[:, 6] = hs.home[6] + np.clip(wflex_wave, wf_lo, wf_hi)
-    # Supple wrist lateral follow-through trails slightly behind fast lateral sweeps (FK verified: -wrist_dev trails -X)
+    # Supple wrist lateral follow-through trails slightly behind fast lateral sweeps, calmed during held slots
+    dev_gate = (1.0 - 0.65 * pin_env) if PLAY_V2 else 1.0
     home_frame[:, 7] = np.clip(
-        hs.home[7] + sgn * (3.5 * DEG) * f_rot + 0.32 * (wrist[:, 0] - np.median(wrist[:, 0])) - np.clip(0.14 * vx_lag, -6.5 * DEG, 6.5 * DEG),
+        hs.home[7] + (sgn * (3.2 * DEG) * f_rot + 0.28 * (wrist[:, 0] - np.median(wrist[:, 0])) - np.clip(0.14 * vx_lag, -6.5 * DEG, 6.5 * DEG)) * dev_gate,
         -15.0 * DEG, 15.0 * DEG,
     )
     X0 = home_frame.copy(); X0[:, :3] = wrist

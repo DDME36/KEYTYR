@@ -209,9 +209,21 @@ def own(hps, pitches, f):
         d = hps[i + 1] - hps[i]
         mx = SPAN.get(f[i] * 10 + f[i + 1], 0)
         mn = f[i + 1] - f[i]
-        c += 3 * max(0, d - mx) + 2 * max(0, mn - d) + 0.3 * abs(d - (OFF[f[i + 1] - 1] - OFF[f[i] - 1]))
+        adj_nonthumb = (f[i + 1] - f[i] == 1 and f[i] >= 2)
+        over_w = 11.0 if (f[i + 1] - f[i] == 1 and f[i] >= 3) else 3.0
+        c += over_w * max(0, d - mx) + 2 * max(0, mn - d) + 0.3 * abs(d - (OFF[f[i + 1] - 1] - OFF[f[i] - 1]))
         if d > mx + 2:
             c += 140.0 * (d - mx - 1)
+        if adj_nonthumb:
+            # Avoid cramping tendon-bound non-thumb pairs (3-4, 4-5) to their anatomical limit when freer fingers exist.
+            if f[i] == 3 and d >= 3:
+                c += 3.4 if len(f) == 2 else 1.4
+            elif f[i] == 4 and d >= 3:
+                c += 2.6 if len(f) == 2 else 1.1
+            elif f[i] == 2 and d >= 4 and len(f) == 2:
+                c += 2.6
+            if d == 1 and (is_black(pitches[i]) != is_black(pitches[i + 1])):
+                c += 1.4
     for i in range(len(f)):
         for j in range(i + 2, len(f)):
             mx = SPAN.get(f[i] * 10 + f[j], 0)
