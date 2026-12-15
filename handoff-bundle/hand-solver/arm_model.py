@@ -21,9 +21,11 @@ def _pull(side):
     return p / np.linalg.norm(p)
 
 
-def elbow(wrist, side):
-    """(n, 3) wrist positions -> (n, 3) elbow positions."""
-    s = np.array(SHOULDER[side])
+def elbow(wrist, side, torso_shift=None):
+    """(n, 3) wrist positions -> (n, 3) elbow positions. Optional torso_shift: (n, 3) shoulder offset."""
+    s = np.array(SHOULDER[side], dtype=float)
+    if torso_shift is not None:
+        s = s[None, :] + np.asarray(torso_shift, dtype=float)
     v = np.asarray(wrist, dtype=float) - s
     d = np.linalg.norm(v, axis=1, keepdims=True)
     u = v / d
@@ -36,11 +38,11 @@ def elbow(wrist, side):
     return s + a * u + r * perp
 
 
-def forearm_tilt_deg(wrist, side):
+def forearm_tilt_deg(wrist, side, torso_shift=None):
     """Sideways angle of the forearm (elbow -> wrist) seen from above, deg; + when the wrist is right of the elbow.
     Same convention as gpu_refine's fa_tilt_deg: atan2(dx, -dz) of the wrist minus a point back along the forearm."""
     w = np.asarray(wrist, dtype=float)
-    f = w - elbow(w, side)
+    f = w - elbow(w, side, torso_shift=torso_shift)
     return np.degrees(np.arctan2(f[:, 0], -f[:, 2]))
 
 
@@ -74,6 +76,8 @@ def _self_check():
         assert abs(t[0]) < 12.0, (side, t[0])                      # in front of its own shoulder: nearly straight (elbow a little out)
         cross = t[1]
         assert (cross < -30.0) if side == 'R' else (cross > 30.0), (side, cross)   # across the body: diagonal
+        shifted = forearm_tilt_deg(w, side, torso_shift=np.array([[0.10, 0.0, -0.02]] * len(w)))
+        assert np.all(np.isfinite(shifted))
     try:
         import torch
         w = torch.tensor([[0.153, 0.035, 0.08], [-0.30, 0.035, 0.08]], dtype=torch.float64)

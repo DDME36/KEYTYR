@@ -19,7 +19,13 @@ import arm_model
 
 # Default since 2026-11-26 (user OK; off: KEYTYR_EXP=noarmangle). Boyd fast check identical with and without
 # (within 0.979, contactMax 1.56, slip 6.85), finger points moved <= 0.0001 mm (MASTER-PLAN-LOG 2026-11-26 02:30).
-ARMANGLE = 'noarmangle' not in {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
+_EXP_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
+ARMANGLE = 'noarmangle' not in _EXP_TOKENS
+TORSO_SWAY = 'notorsosway' not in _EXP_TOKENS
+TORSO_SIGMA_S = 0.55         # heavy lag: the seated upper body follows phrase-level hand drift, not fast runs
+TORSO_FOLLOW_X = 0.28        # share of the two hands' midpoint shift carried by leaning sideways
+TORSO_MAX_X_M = 0.14         # clamp lean at +-14 cm
+TORSO_MAX_Z_M = 0.025        # slight forward lean (-Z) when reaching wide or far toward bass/treble
 MAX_TILT_DEG = 42.0          # what the forearm yaw (+-40 deg) can reach
 SMOOTH_S = 0.12              # the forearm turn is smoothed in time before the wrist is solved exactly
 # The rig bounds wrist deviation at +-20 deg; a forearm coming in from the elbow needs ulnar deviation (toward the little
@@ -81,11 +87,32 @@ def smooth_within(turn, sigma):
     return _gauss(pos, sigma) + _gauss(neg, sigma)
 
 
+def _torso_shift(poses, step):
+    """Estimate smooth (n, 3) seated-shoulder shift from the two hands' wrist trajectories."""
+    if not TORSO_SWAY or not poses:
+        return None
+    xs = [np.asarray(p[:, 0], dtype=float) for p in poses.values()]
+    n = len(xs[0])
+    if n < 3:
+        return None
+    neutral_x = 0.5 * (arm_model.SHOULDER['L'][0] + arm_model.SHOULDER['R'][0])
+    mid_x = sum(xs) / len(xs)
+    sigma = TORSO_SIGMA_S / step
+    shift_x = np.clip((_gauss(mid_x, sigma) - neutral_x) * TORSO_FOLLOW_X, -TORSO_MAX_X_M, TORSO_MAX_X_M)
+    spread = np.abs(xs[0] - xs[1]) if len(xs) == 2 else np.zeros(n)
+    reach = np.clip(np.abs(shift_x) / TORSO_MAX_X_M + np.clip((_gauss(spread, sigma) - 0.55) / 0.45, 0.0, 1.0), 0.0, 1.0)
+    shift_z = -TORSO_MAX_Z_M * reach
+    return np.column_stack((shift_x, np.zeros(n), shift_z))
+
+
 def apply_forearm(motion, poses, solvers):
     """Turn the forearms toward the seated-arm elbow, hand kept. poses: side -> (n, 29) dofs (edited in place)."""
     from gpu_refine import TorchHand
     dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    torso = _torso_shift(poses, motion['step'])
     report = {}
+    if torso is not None:
+        report['_torsoSwayMaxCm'] = round(float(np.abs(torso[:, 0]).max()) * 100, 1)
     for side, x in poses.items():
         hs = solvers[side]
         th = TorchHand(hs, dev)
@@ -95,7 +122,7 @@ def apply_forearm(motion, poses, solvers):
             hi[DEV] = max(float(hi[DEV]), np.radians(ULNAR_DEV_DEG))
         else:
             lo[DEV] = min(float(lo[DEV]), -np.radians(ULNAR_DEV_DEG))
-        tgt_all = np.clip(arm_model.forearm_tilt_deg(x[:, :3], side), -MAX_TILT_DEG, MAX_TILT_DEG)
+        tgt_all = np.clip(arm_model.forearm_tilt_deg(x[:, :3], side, torso_shift=torso), -MAX_TILT_DEG, MAX_TILT_DEG)
         out = x.copy()
         yaw = np.empty(len(x))
         before_tilt = np.empty(len(x))

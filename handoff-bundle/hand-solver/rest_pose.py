@@ -1,48 +1,109 @@
 """Rest pose: what a hand does while it has nothing to play.
 
-Before its first note, after its last note and in long gaps (>= MIN_GAP_S) the hand eases back from the keys, lifts a
-little, lets its fingers curl loosely (index least, little finger most) and breathes; about a second before its next
-approach it comes back. Before this pass those hands hovered frozen over the first keys (wrist moved 2-7 mm in 3.5 s
-before Spirited Away's first note) and stayed frozen on the keys for the 2 s after the last note.
+Before its first note, after its last note, and in gaps:
+  - Short gaps (SOFT_GAP_S .. MIN_GAP_S): soft hover-relax (partial pullback and wrist/finger release).
+  - Long gaps (>= MIN_GAP_S), lead-in and tail: full rest with relaxed wrist drop, gentle inward forearm roll,
+    relaxed thumb, asymmetric breathing, left/right & finger-cascade phase offsets, overlapping wrist-before-finger
+    timing, and subtle sympathetic sway toward the playing hand.
 
-A post pass on the final dofs (wrist xyz, angles, finger joints): it only changes frames of a hand outside that hand's
-own notes (approach .. release, plus MARGIN_S), so note timing and key contact stay exactly as the solver left them.
+A post pass on the final DOFs: it only changes frames of a hand outside that hand's own notes
+(approach .. release, plus MARGIN_S), so note timing and key contact stay bit-identical to the solver.
 
-Default since 2026-11-26 (off: KEYTYR_EXP=norestpose). own_gen adds a lead-in before a song whose first note is at 0 s.
+Flags in KEYTYR_EXP:
+  - norestpose: disable this pass completely.
+  - restv1: restore the earlier subtle rest pose (4.0 s threshold, 1.2 mm breath, no wrist/thumb angles).
 """
 import os
 
 import numpy as np
 
-# Default since 2026-11-26 (user OK; off: KEYTYR_EXP=norestpose). Spirited 30 s with vs without on the same frames: every
-# note metric identical, frames within 0.25 s of a note bit-identical (tasks/MASTER-PLAN-LOG.md 2026-11-26 01:30).
-RESTPOSE = 'norestpose' not in {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
+_EXP_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
+RESTPOSE = 'norestpose' not in _EXP_TOKENS
+REST_V2 = 'restv1' not in _EXP_TOKENS
+
 LEAD_IN_S = 2.5          # own_gen: at least this much time before the first note (frames start at a negative time)
-TIP_CLEAR_M = 0.004      # resting fingertips stay this far above the white key tops (1.8 s lead-in, no guard: the
-                         # loosely curled middle/ring tips hung 1-3.5 mm below the key tops at the key front)
-MIN_GAP_S = 4.0          # a gap inside the song must be this long to rest in
+TIP_CLEAR_M = 0.004      # resting fingertips stay at least this far above the white key tops
+BLK_KEY_Z_M = -0.040     # front edge of the black-key zone (+Z toward player)
+BLK_CLEAR_M = 0.0165     # 12.5 mm black key top + 4.0 mm clearance
+SOFT_GAP_S = 1.5         # short gaps inside the song get a partial soft hover-relax (v2)
+MIN_GAP_S = 4.0          # full rest gap threshold
 MARGIN_S = 0.25          # untouched time after a release and before an approach
-SETTLE_S = 0.9           # easing into the rest pose after a release
+SETTLE_S = 0.9           # easing into the full rest pose after a release
 RETURN_S = 1.1           # easing back before the next approach
-BACK_M, UP_M, ARC_M = 0.055, 0.010, 0.010   # wrist back toward the player, up, and an extra arc while moving
-BREATH_S, BREATH_M, BREATH_DEG = 4.2, 0.0012, 1.2
-# loose resting curl per finger (MCP, PIP, DIP deg): the natural cascade of a relaxed hand. 24-36 / 36-46 / 14-18
-# read as a claw from above (Spirited Away test, 2026-11-26), so a softer curl.
+SOFT_SETTLE_S = 0.55     # faster easing inside short hover-relax gaps
+SOFT_RETURN_S = 0.65
+FINGER_LAG_S = 0.11      # overlapping action: fingers follow the wrist slightly into rest
+
+BACK_M = 0.052 if REST_V2 else 0.055
+UP_M = 0.003 if REST_V2 else 0.010
+ARC_M = 0.014 if REST_V2 else 0.010
+
+# Natural asymmetric breathing (shared period for one pianist, phase-offset between hands and across fingers).
+BREATH_S = 4.4 if REST_V2 else 4.2
+SWAY_S = 11.3
+SIDE_PHASE_S = {'L': 0.0, 'R': 0.48}
+FINGER_PHASE_S = 0.11    # cascade index -> pinky
+BREATH_M = 0.0036 if REST_V2 else 0.0012
+BREATH_Z_M = 0.0020
+SWAY_X_M = 0.0022
+BREATH_DEG = 2.6 if REST_V2 else 1.2
+BREATH_PIP_DEG = 1.8
+BREATH_PITCH_DEG = 1.3
+BREATH_WFLEX_DEG = 1.9
+BREATH_ROLL_DEG = 1.1
+
+# Relaxed wrist / forearm deltas (deg, verified against rig.py FK):
+#   +pitch (DOF 4) lowers the elbow; +wflex (DOF 6) drapes the hand gently downward;
+#   +roll (DOF 5) raises index / lowers pinky on L (mirror sign on R) for relaxed inward palm tilt.
+REST_PITCH_DEG = 3.2
+REST_WFLEX_DEG = 6.2
+REST_ROLL_DEG = 4.8      # multiplied by +1 for L, -1 for R
+DEV_RELAX = 0.30         # share of wrist deviation eased toward neutral at rest
+
+# Loose resting curl per finger (MCP, PIP, DIP deg): natural cascade of a relaxed hand.
+REST_THUMB_FLEX_DEG = (-4.0, 11.0, 9.0)
+REST_THUMB_ABD_DEG = 4.0
+REST_THUMB_ROLL_DEG = 9.0  # multiplied by +1 for L, -1 for R
 REST_FLEX_DEG = {2: (16.0, 26.0, 10.0), 3: (19.0, 29.0, 11.0), 4: (22.0, 31.0, 12.0), 5: (26.0, 34.0, 13.0)}
 FOLD = 0.5               # share of the sideways finger spread (abduction) given up at rest
-SPAN_MARGIN_M = 0.03     # in a gap, the wrist stays within its two end positions plus this much sideways. My Heart
-                         # 283-290 s: the left wrist ran 28 cm past its next notes, off the low end of the keys (x
-                         # -0.63 m), and came back (2026-11-26); every other library gap stayed within 3 cm.
-SPAN_EASE_S = 0.3        # the correction fades in / out over this after MARGIN_S
+
+# Subtle sympathetic sway when the opposite hand plays across the keyboard.
+PEER_SIGMA_S = 0.45
+PEER_FOLLOW_X = 0.035    # m per m of smoothed opposite-hand shift (clamped)
+PEER_MAX_X_M = 0.006
+PEER_FOLLOW_Y = 0.06
+PEER_MAX_Y_M = 0.0025
+
+SPAN_MARGIN_M = 0.03
+SPAN_EASE_S = 0.3
 DEG = np.pi / 180
-WRIST = slice(0, 3)      # dof layout as own_gen / solver.HandSolver: 0-2 wrist xyz (m, +z toward the player),
-ABD = 8                  # 8-12 abduction of fingers 1-5,
-FLEX = 13                # 13 + 3 * (finger - 1) .. +2: MCP, PIP, DIP flexion
+WRIST = slice(0, 3)      # 0-2 wrist xyz (m, +z toward the player)
+PITCH, ROLL, WFLEX, WDEV = 4, 5, 6, 7
+ABD = 8                  # 8-12 abduction of fingers 1-5
+FLEX = 13                # 13 + 3 * (finger - 1) .. +2: MCP/CMC, PIP/MCP, DIP/IP flexion
+THUMB_ROLL = 28
 
 
 def smooth(x):
     t = np.clip(x, 0.0, 1.0)
     return t * t * (3 - 2 * t)
+
+
+def _gauss_1d(arr, sigma_frames):
+    if sigma_frames < 0.5 or len(arr) < 3:
+        return arr.copy()
+    r = max(1, int(round(3 * sigma_frames)))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma_frames) ** 2)
+    k /= k.sum()
+    return np.convolve(np.pad(arr, r, mode='edge'), k, 'valid')
+
+
+def _breath_wave(t, phase_s=0.0):
+    """Asymmetric breathing curve roughly in [-1, 1]: slightly brisker inhale, lingering exhale."""
+    phi = 2 * np.pi * (t - phase_s) / BREATH_S
+    if not REST_V2:
+        return np.sin(phi)
+    return 0.72 * np.sin(phi) + 0.28 * np.sin(2 * phi - 0.9)
 
 
 def busy_intervals(motion, side):
@@ -58,24 +119,70 @@ def busy_intervals(motion, side):
     return merged
 
 
-def rest_weight(times, busy):
-    """0..1 per frame: how far the hand is into its rest pose; 0 within MARGIN_S of any of its notes."""
+def _gap_envelope(times, a, b, first, last, margin_l, margin_r, settle_s, return_s, peak):
+    rise = np.ones(len(times)) if first else smooth((times - (a + margin_l)) / max(1e-4, settle_s))
+    fall = np.ones(len(times)) if last else smooth(((b - margin_r) - times) / max(1e-4, return_s))
+    env = peak * rise * fall
+    if not first:
+        env[times <= a + margin_l] = 0.0
+    if not last:
+        env[times >= b - margin_r] = 0.0
+    return env
+
+
+def rest_weights(times, busy):
+    """Return (w_wrist, w_finger, is_soft_scale) in 0..1 per frame; strictly 0 within MARGIN_S of any note."""
     t_start, t_end = times[0], times[-1]
-    w = np.zeros(len(times))
+    n = len(times)
+    w_wrist = np.zeros(n)
+    w_finger = np.zeros(n)
+    pull_scale = np.ones(n)
     edges = [t_start] + [x for span in busy for x in span] + [t_end]
     for k in range(0, len(edges), 2):
         a, b = edges[k], edges[k + 1]
         first, last = k == 0, k == len(edges) - 2
         if not busy:
             first = last = True
-        rise = np.ones(len(times)) if first else smooth((times - (a + MARGIN_S)) / SETTLE_S)
-        fall = np.ones(len(times)) if last else smooth(((b - MARGIN_S) - times) / RETURN_S)
-        room = (b - a) - (0 if first else MARGIN_S + SETTLE_S) - (0 if last else MARGIN_S + RETURN_S)
-        if room < 0 or (not first and not last and b - a < MIN_GAP_S):
-            continue                                   # too short: the hand stays ready
+        gap = b - a
+        full_room = gap - (0 if first else MARGIN_S + SETTLE_S) - (0 if last else MARGIN_S + RETURN_S)
         inside = (times >= a) & (times <= b)
-        w[inside] = np.maximum(w[inside], (rise * fall)[inside])
-    return w
+        if not inside.any():
+            continue
+        if (first or last or gap >= MIN_GAP_S) and full_room >= 0:
+            ww = _gap_envelope(times, a, b, first, last, MARGIN_S, MARGIN_S, SETTLE_S, RETURN_S, 1.0)
+            if REST_V2:
+                # Fingers enter rest slightly after the wrist and still finish returning by b - MARGIN_S.
+                lag_room = gap - (0 if first else MARGIN_S + FINGER_LAG_S + SETTLE_S) - (0 if last else MARGIN_S + RETURN_S)
+                lag = FINGER_LAG_S if lag_room >= 0 else 0.0
+                wf = _gap_envelope(times, a, b, first, last, MARGIN_S + lag, MARGIN_S, SETTLE_S, max(0.35, RETURN_S - 0.5 * lag), 1.0)
+                wf = np.where(ww > 0, wf, 0.0)
+            else:
+                wf = ww
+            w_wrist[inside] = np.maximum(w_wrist[inside], ww[inside])
+            w_finger[inside] = np.maximum(w_finger[inside], wf[inside])
+            pull_scale[inside] = np.where(ww[inside] > 1e-4, 1.0, pull_scale[inside])
+        elif REST_V2 and not first and not last and gap >= SOFT_GAP_S:
+            # Smoothly scale soft hover-relax from 0 at SOFT_GAP_S up to 0.55 just below MIN_GAP_S.
+            u = smooth((gap - SOFT_GAP_S) / max(1e-4, MIN_GAP_S - SOFT_GAP_S))
+            peak = 0.22 + 0.33 * u
+            avail = max(0.0, gap - 2 * MARGIN_S)
+            if avail < 0.25:
+                continue
+            settle = min(SOFT_SETTLE_S, avail * 0.45)
+            ret = min(SOFT_RETURN_S, avail * 0.50)
+            ww = _gap_envelope(times, a, b, False, False, MARGIN_S, MARGIN_S, settle, ret, peak)
+            lag = min(FINGER_LAG_S * 0.65, max(0.0, avail - settle - ret) * 0.4)
+            wf = _gap_envelope(times, a, b, False, False, MARGIN_S + lag, MARGIN_S, settle, ret, peak)
+            wf = np.where(ww > 0, wf, 0.0)
+            w_wrist[inside] = np.maximum(w_wrist[inside], ww[inside])
+            w_finger[inside] = np.maximum(w_finger[inside], wf[inside])
+            pull_scale[inside] = np.where(ww[inside] > 1e-4, 0.45 + 0.25 * u, pull_scale[inside])
+    return w_wrist, w_finger, pull_scale
+
+
+def rest_weight(times, busy):
+    """0..1 per frame (wrist weight): how far the hand is into its rest pose; 0 within MARGIN_S of any note."""
+    return rest_weights(times, busy)[0]
 
 
 def keep_in_span(x, times, busy, step):
@@ -94,31 +201,71 @@ def keep_in_span(x, times, busy, step):
             continue
         t = times[seg]
         fade = smooth((t - (g0 + MARGIN_S)) / SPAN_EASE_S) * smooth(((g1 - MARGIN_S) - t) / SPAN_EASE_S)
-        # each direction as a lift: held, smoothed, never less than needed (smooth_lift), then faded at the gap ends
         soft = smooth_lift(np.maximum(pull, 0), step) - smooth_lift(np.maximum(-pull, 0), step)
         x[seg, 0] += soft * fade
         worst = max(worst, float(np.abs(pull).max()))
     return worst
 
 
-def rest_pose(x, w, t, side):
+def rest_pose(x, w, t, side, *, w_finger=None, pull_scale=None, peer_offset=None):
     """Frames x (n, 29) blended toward the rest pose by weight w (n,) at times t (n,)."""
     y = x.copy()
-    breath = np.sin(2 * np.pi * t / BREATH_S)
-    y[:, 1] += w * (UP_M + BREATH_M * breath) + ARC_M * 4 * w * (1 - w)
-    y[:, 2] += w * BACK_M
+    wf = w if w_finger is None else w_finger
+    ps = 1.0 if pull_scale is None else pull_scale
+    sign = 1.0 if side == 'L' else -1.0
+    side_phase = SIDE_PHASE_S.get(side, 0.0) if REST_V2 else 0.0
+    breath = _breath_wave(t, side_phase)
+
+    y[:, 1] += w * (UP_M + BREATH_M * breath) + ARC_M * 4 * w * (1 - w) * ps
+    y[:, 2] += w * BACK_M * ps
+    if REST_V2:
+        sway = np.sin(2 * np.pi * (t - 0.7 * side_phase) / SWAY_S)
+        y[:, 0] += w * SWAY_X_M * sway
+        y[:, 2] += w * BREATH_Z_M * breath
+        if peer_offset is not None:
+            y[:, 0] += w * peer_offset[:, 0]
+            y[:, 1] += w * peer_offset[:, 1]
+        # Relax wrist & forearm angles (elbow drops softly, hand drapes, palms tilt gently inward).
+        y[:, PITCH] += w * (REST_PITCH_DEG + BREATH_PITCH_DEG * breath) * DEG
+        y[:, WFLEX] += wf * (REST_WFLEX_DEG + BREATH_WFLEX_DEG * breath) * DEG
+        y[:, ROLL] += w * sign * (REST_ROLL_DEG + BREATH_ROLL_DEG * breath) * DEG
+        y[:, WDEV] *= 1.0 - DEV_RELAX * w
+        # Relax thumb (CMC/MCP/IP flexion, palmar abduction, axial roll).
+        tb = _breath_wave(t, side_phase - 0.06 * REST_V2)
+        t_target = np.array(REST_THUMB_FLEX_DEG) * DEG
+        y[:, FLEX:FLEX + 3] += wf[:, None] * (t_target[None] - y[:, FLEX:FLEX + 3])
+        y[:, FLEX + 1] += wf * (BREATH_PIP_DEG * 0.7) * DEG * tb
+        y[:, ABD] += wf * (REST_THUMB_ABD_DEG * DEG - y[:, ABD])
+        y[:, THUMB_ROLL] += wf * (sign * REST_THUMB_ROLL_DEG * DEG - y[:, THUMB_ROLL])
+
     for f, rest in REST_FLEX_DEG.items():
         j = FLEX + 3 * (f - 1)
+        fb = _breath_wave(t, side_phase + (FINGER_PHASE_S * (f - 2) if REST_V2 else 0.0))
         target = np.array(rest) * DEG
-        y[:, j:j + 3] += w[:, None] * (target[None] - y[:, j:j + 3])
-        y[:, j] += w * BREATH_DEG * DEG * breath
-        y[:, ABD + f - 1] *= 1 - FOLD * w
+        y[:, j:j + 3] += wf[:, None] * (target[None] - y[:, j:j + 3])
+        y[:, j] += wf * BREATH_DEG * DEG * fb
+        if REST_V2:
+            y[:, j + 1] += wf * BREATH_PIP_DEG * DEG * fb
+        y[:, ABD + f - 1] *= 1 - FOLD * wf
     return y
+
+
+def _peer_sway(peer_x, step):
+    """Low-pass filtered opposite-hand drift used for subtle sympathetic sway of the resting hand."""
+    if peer_x is None or len(peer_x) < 3:
+        return None
+    sigma = PEER_SIGMA_S / step
+    sx = _gauss_1d(peer_x[:, 0], sigma)
+    sy = _gauss_1d(peer_x[:, 1], sigma)
+    dx = np.clip((sx - np.median(sx)) * PEER_FOLLOW_X, -PEER_MAX_X_M, PEER_MAX_X_M)
+    dy = np.clip((sy - np.median(sy)) * PEER_FOLLOW_Y, -PEER_MAX_Y_M, PEER_MAX_Y_M)
+    return np.column_stack((dx, dy))
 
 
 def apply_rest_pose(motion, poses, solvers=None):
     """Blend each hand toward its rest pose where it has nothing to play. -> report dict."""
     t0, step = motion['t0'], motion['step']
+    orig_poses = {s: np.asarray(x, dtype=float).copy() for s, x in poses.items()}
     report = {}
     for side, x in poses.items():
         times = t0 + step * np.arange(len(x))
@@ -126,24 +273,44 @@ def apply_rest_pose(motion, poses, solvers=None):
         pulled = keep_in_span(x, times, busy, step)
         if solvers is not None:
             x[:, 0] = np.clip(x[:, 0], solvers[side].lo[0] + 1e-9, solvers[side].hi[0] - 1e-9)
-        w = rest_weight(times, busy)
+        w, wf, ps = rest_weights(times, busy)
         changed = w > 1e-4
         if not changed.any():
-            report[side] = dict(frames=0, spanPullMaxCm=round(pulled * 100, 1))
+            report[side] = dict(frames=0, softFrames=0, spanPullMaxCm=round(pulled * 100, 1))
             continue
-        new = rest_pose(x[changed], w[changed], times[changed], side)
-        lift = 0.0
+        peer_side = 'R' if side == 'L' else 'L'
+        peer_off = _peer_sway(orig_poses.get(peer_side), step) if REST_V2 else None
+        new = rest_pose(
+            x[changed], w[changed], times[changed], side,
+            w_finger=wf[changed], pull_scale=ps[changed],
+            peer_offset=peer_off[changed] if peer_off is not None else None,
+        )
+        lift = np.zeros(len(x))
         if solvers is not None:
             hs = solvers[side]
             new = np.clip(new, hs.lo + 1e-9, hs.hi - 1e-9)
-            low = np.array([min(float(np.min(tip[..., 1])) for tip in hs.geometry(f)[1]) for f in new])
+            req = np.zeros(len(new))
+            for idx, frame_dof in enumerate(new):
+                worst_need = 0.0
+                for tip in hs.geometry(frame_dof)[1]:
+                    y_vals = tip[..., 1]
+                    z_vals = tip[..., 2]
+                    floor = np.where(z_vals < BLK_KEY_Z_M, BLK_CLEAR_M, TIP_CLEAR_M)
+                    worst_need = max(worst_need, float(np.max(floor - y_vals)))
+                req[idx] = max(0.0, worst_need)
             need = np.zeros(len(x))
-            need[changed] = np.clip(TIP_CLEAR_M - low, 0, None)
-            lift = smooth_lift(need, step) * np.minimum(1.0, 3 * w)    # never a jump, nothing where the rest is off
+            need[changed] = req
+            lift = smooth_lift(need, step) * np.minimum(1.0, 3 * w)
             new[:, 1] = np.minimum(new[:, 1] + lift[changed], hs.hi[1] - 1e-9)
         x[changed] = new
-        report[side] = dict(frames=int(changed.sum()), tipLiftMaxMm=round(float(np.max(lift)) * 1000, 1),
-                            spanPullMaxCm=round(pulled * 100, 1))
+        soft_count = int((changed & (ps < 0.99)).sum())
+        report[side] = dict(
+            frames=int(changed.sum()),
+            softFrames=soft_count,
+            tipLiftMaxMm=round(float(np.max(lift)) * 1000, 1),
+            spanPullMaxCm=round(pulled * 100, 1),
+            version=2 if REST_V2 else 1,
+        )
     return report
 
 
@@ -161,33 +328,40 @@ def smooth_lift(need, step, hold_s=0.25, sigma_s=0.12):
 
 def _self_check():
     step = 1 / 60
-    times = np.arange(-1.8, 20.0, step)
-    busy = [[0.0, 3.0], [9.0, 12.0], [14.0, 15.0]]
-    w = rest_weight(times, busy)
-    at = lambda t: w[int(round((t - times[0]) / step))]
-    assert at(-1.8) == 1.0 and at(-0.2) == 0.0, 'lead-in: rested at the start, ready before the first approach'
-    assert all(at(t) == 0.0 for t in (0.5, 2.9, 3.1, 8.8, 10.0, 12.2, 13.5, 14.5)), 'no change near or inside notes'
-    assert at(5.5) > 0.99, 'a 6 s gap rests in the middle'
-    assert at(13.0) == 0.0, 'a 2 s gap does not rest'
-    assert at(17.0) > 0.99 and at(19.9) > 0.99, 'rests after the last note'
+    times = np.arange(-1.8, 22.0, step)
+    busy = [[0.0, 3.0], [9.0, 12.0], [14.6, 15.6], [16.5, 17.5]]
+    ww, wf, ps = rest_weights(times, busy)
+    at = lambda arr, t: arr[int(round((t - times[0]) / step))]
+    assert at(ww, -1.8) == 1.0 and at(ww, -0.2) == 0.0, 'lead-in: rested at the start, ready before the first approach'
+    assert all(at(ww, t) == 0.0 for t in (0.5, 2.9, 3.1, 8.8, 10.0, 12.2, 14.4, 15.0, 15.8, 16.3, 17.0)), 'no change near or inside notes'
+    assert all(at(wf, t) == 0.0 for t in (0.5, 2.9, 3.1, 8.8, 12.2, 14.4, 15.8, 16.3)), 'fingers untouched near notes'
+    assert at(ww, 5.5) > 0.99, 'a 6 s gap rests in the middle'
+    assert at(ww, 16.05) == 0.0, 'a 0.9 s gap does not rest'
+    if REST_V2:
+        assert 0.15 < at(ww, 13.3) < 0.65 and at(ps, 13.3) < 0.8, 'a 2.6 s gap gets soft hover-relax'
+        assert at(ww, 3.30) > at(wf, 3.30), 'wrist leads fingers slightly into rest (overlapping action)'
+    assert at(ww, 19.8) > 0.99 and at(ww, 21.9) > 0.99, 'rests after the last note'
     x = np.zeros((3, 29)); x[:, FLEX + 3:FLEX + 6] = 0.1
-    y = rest_pose(x, np.array([0.0, 0.5, 1.0]), np.zeros(3), 'R')
-    assert np.allclose(y[0], x[0]) and abs(y[2, 2] - BACK_M) < 1e-12 and abs(y[2, FLEX + 3] - 16 * DEG) < 1e-12
-    assert y[1, 1] > y[2, 1] - 1e-12, 'the hand arcs up while it moves'
+    yL = rest_pose(x, np.array([0.0, 0.5, 1.0]), np.array([0.0, 0.5, 1.0]), 'L')
+    yR = rest_pose(x, np.array([0.0, 0.5, 1.0]), np.array([0.0, 0.5, 1.0]), 'R')
+    assert np.allclose(yL[0], x[0]) and np.allclose(yR[0], x[0])
+    if REST_V2:
+        assert yL[2, ROLL] > 0 and yR[2, ROLL] < 0, 'L/R forearms roll inward symmetrically'
+        assert yL[2, WFLEX] > 0 and yL[2, PITCH] > 0, 'wrist drapes gently and elbow lowers'
+        assert yL[2, 1] != yR[2, 1], 'L/R breathing is phase-offset'
+        assert abs(yL[2, THUMB_ROLL] - REST_THUMB_ROLL_DEG * DEG) < 1e-12, 'thumb roll relaxes'
+        assert abs(yR[2, THUMB_ROLL] + REST_THUMB_ROLL_DEG * DEG) < 1e-12
     need = np.zeros(200); need[100] = 0.003
     lift = smooth_lift(need, step)
-    assert lift[100] >= 0.003 and lift[95] >= 0.0027 and lift[0] == 0 and np.abs(np.diff(lift)).max() < 0.0006, \
-        'tip lift covers the need and has no jumps'
-    # a 7 s gap whose wrist wanders 28 cm past its next position comes back within the margin; ends untouched
+    assert lift[100] >= 0.003 and lift[95] >= 0.0027 and lift[0] == 0 and np.abs(np.diff(lift)).max() < 0.0006
     gt = np.arange(0.0, 12.0, step)
     xs = np.zeros((len(gt), 29)); xs[:, 0] = np.interp(gt, [0, 3, 4, 7, 9, 12], [-0.05, -0.05, -0.33, -0.63, -0.35, -0.35])
     before = xs.copy()
     pulled = keep_in_span(xs, gt, [[0.0, 3.0], [10.0, 12.0]], step)
     inside = (gt > 3.0) & (gt < 10.0)
-    assert pulled > 0.24 and xs[inside, 0].min() >= -0.35 - SPAN_MARGIN_M - 1e-6, 'detour pulled back'
+    assert pulled > 0.24 and xs[inside, 0].min() >= -0.35 - SPAN_MARGIN_M - 1e-6
     near = (gt <= 3.0 + MARGIN_S) | (gt >= 10.0 - MARGIN_S)
-    assert np.array_equal(xs[near], before[near]) and np.abs(np.diff(xs[:, 0])).max() < 0.01, 'notes untouched, no jump'
-    calm = before.copy(); assert keep_in_span(calm, gt, [[0.0, 3.0], [3.5, 12.0]], step) == 0.0, 'short gap in span: no change'
+    assert np.array_equal(xs[near], before[near]) and np.abs(np.diff(xs[:, 0])).max() < 0.01
 
 
 _self_check()

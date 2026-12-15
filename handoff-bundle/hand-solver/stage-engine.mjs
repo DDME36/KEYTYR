@@ -822,7 +822,16 @@ export async function createStageEngine(container, opts = {}) {
     helper.visible = false;
     helper.material.depthTest = false;
     const appearance = createHandAppearance(model, rig, addKeySpill);
-    return { version, variant, model, bones, helper, updateCorrectives, keyLights, appearance };
+    const idleAxes = {};
+    for (const side of ['L', 'R']) {
+      const hs = rig.hands?.[side];
+      if (!hs) continue;
+      idleAxes[side] = {
+        wrist: hs.wristFlexAxisLocal ? new THREE.Vector3(...hs.wristFlexAxisLocal).normalize() : null,
+        mcp: ['2', '3', '4', '5'].map(f => hs.fingers?.[f]?.flexAxesLocal?.[0] ? new THREE.Vector3(...hs.fingers[f].flexAxesLocal[0]).normalize() : null),
+      };
+    }
+    return { version, variant, model, bones, helper, updateCorrectives, keyLights, appearance, idleAxes };
   }
   const wantedRig = () => naturalRigForStyle(layers.handStyle);
   async function showRig() {
@@ -1114,6 +1123,83 @@ export async function createStageEngine(container, opts = {}) {
 
   const padPosition = new THREE.Vector3();
   const keyWhite = new THREE.Color(0xffffff);
+  const idleBlend = { L: 0, R: 0 };
+  const idleQuat = new THREE.Quaternion();
+  const idleRollAxis = new THREE.Vector3(0, 0, 1);
+  let idleClock = 0;
+  let idleBusy = { L: [], R: [] };
+  const prefersReducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function handIsFreeAt(side, t) {
+    for (const [a, b] of idleBusy[side]) {
+      if (t >= a && t <= b) return false;
+      if (a > t) break;
+    }
+    return true;
+  }
+  function idleWave(t, phase) {
+    const phi = 2 * Math.PI * (t - phase) / 4.4;
+    return 0.72 * Math.sin(phi) + 0.28 * Math.sin(2 * phi - 0.9);
+  }
+  function stepIdleBreath(dt) {
+    if (exportSize || !motion?.hands || !activeRig?.model.visible || !layers.hands || layers.songNotes === false || prefersReducedMotion()) {
+      const wasActive = idleBlend.L > 1e-4 || idleBlend.R > 1e-4;
+      idleBlend.L = idleBlend.R = 0;
+      if (wasActive && motion) applyBakedAt(songTime);
+      return wasActive;
+    }
+    let any = false;
+    const rate = dt / 0.75;
+    for (const s of ['L', 'R']) {
+      const target = handIsFreeAt(s, songTime) ? 1 : 0;
+      idleBlend[s] = target > idleBlend[s] ? Math.min(1, idleBlend[s] + rate) : Math.max(0, idleBlend[s] - rate * 2);
+      if (idleBlend[s] > 1e-4) any = true;
+    }
+    if (!any) return false;
+    idleClock += dt;
+    const pose = sampleMotion(motion, songTime, opts.fingerLead);
+    for (const s of ['L', 'R']) {
+      const w = idleBlend[s] * idleBlend[s] * (3 - 2 * idleBlend[s]);
+      if (w <= 1e-4) continue;
+      const names = motion.hands[s].bones;
+      const phase = s === 'L' ? 0 : 0.48;
+      const sign = s === 'L' ? 1 : -1;
+      const b = idleWave(idleClock, phase);
+      const lift = 0.5 * (1 + b); // [0, 1] so paused breathing never dips fingertips below baked clearance
+      const root = activeRig.bones[names[0]];
+      root.position.set(
+        pose[s].t[0] + w * 0.0014 * Math.sin(2 * Math.PI * (idleClock - 0.3 * phase) / 11.3),
+        pose[s].t[1] + w * 0.0038 * lift,
+        pose[s].t[2] + w * 0.0018 * lift,
+      );
+      root.quaternion.set(pose[s].q[0], pose[s].q[1], pose[s].q[2], pose[s].q[3]);
+      idleQuat.setFromAxisAngle(idleRollAxis, w * sign * 0.8 * Math.PI / 180 * b);
+      root.quaternion.premultiply(idleQuat);
+      const axes = activeRig.idleAxes?.[s];
+      if (axes?.wrist && names[1]) {
+        const wb = activeRig.bones[names[1]];
+        wb.quaternion.set(pose[s].q[4], pose[s].q[5], pose[s].q[6], pose[s].q[7]);
+        idleQuat.setFromAxisAngle(axes.wrist, w * 1.4 * Math.PI / 180 * b);
+        wb.quaternion.multiply(idleQuat);
+      }
+      if (axes?.mcp) {
+        for (let f = 0; f < 4; f++) {
+          const bi = 2 + (f + 1) * 3; // MCP of fingers 2..5
+          const axis = axes.mcp[f];
+          if (!axis || !names[bi]) continue;
+          const fb = idleWave(idleClock, phase + 0.11 * f);
+          const bone = activeRig.bones[names[bi]];
+          bone.quaternion.set(pose[s].q[4 * bi], pose[s].q[4 * bi + 1], pose[s].q[4 * bi + 2], pose[s].q[4 * bi + 3]);
+          idleQuat.setFromAxisAngle(axis, w * 1.6 * Math.PI / 180 * fb);
+          bone.quaternion.multiply(idleQuat);
+        }
+      }
+    }
+    activeRig.updateCorrectives();
+    activeRig.model.updateMatrixWorld(true);
+    placeContactShadows(true);
+    needsDraw = true;
+    return true;
+  }
   function applyBakedAt(t) {
     songTime = t;
     needsDraw = true;
@@ -1329,6 +1415,14 @@ export async function createStageEngine(container, opts = {}) {
 
   async function loadMotion(m) {
     motion = m;
+    idleBlend.L = idleBlend.R = 0;
+    idleBusy = { L: [], R: [] };
+    for (const c of m?.contacts || []) {
+      const s = c.hand;
+      if (s !== 'L' && s !== 'R' || !c.phases?.press || !c.phases?.release) continue;
+      idleBusy[s].push([c.phases.press[0] - 0.05, c.phases.release[1] + 0.05]);
+    }
+    for (const s of ['L', 'R']) idleBusy[s].sort((a, b) => a[0] - b[0]);
     const rig = await showRig();
     if (m.hands && m.rootTranslationM) {
       rig.model.position.set(...m.rootTranslationM);
@@ -1458,6 +1552,10 @@ export async function createStageEngine(container, opts = {}) {
     exportSize = size && size.w >= 2 && size.h >= 2 ? { w: Math.round(size.w), h: Math.round(size.h) } : null;
     applyQuality();
     if (exportSize) {
+      if (idleBlend.L > 0 || idleBlend.R > 0) {
+        idleBlend.L = idleBlend.R = 0;
+        if (motion) applyBakedAt(songTime);
+      }
       renderer.setSize(exportSize.w, exportSize.h, false);
       camera.aspect = exportSize.w / exportSize.h;
       camera.updateProjectionMatrix();
@@ -1513,6 +1611,7 @@ export async function createStageEngine(container, opts = {}) {
     canvas: cv,
     loadMotion,
     seek(t, dt = 0) {
+      idleBlend.L = idleBlend.R = 0;
       if (dt > 0) updateLiveGeometry(dt);
       const info = applyBakedAt(t);
       draw();
@@ -1520,7 +1619,8 @@ export async function createStageEngine(container, opts = {}) {
     },
     tick(dt) {
       const liveDirty = stepLiveVfx(dt);
-      if (needsDraw || liveDirty) draw();
+      const idleDirty = stepIdleBreath(dt);
+      if (needsDraw || liveDirty || idleDirty) draw();
     },
     draw,
     resize,

@@ -63,21 +63,22 @@ def _pad_geometry(solver, poses):
     """
     import torch
     from gpu_refine import TorchHand
-    hand = TorchHand(solver, torch.device('cpu'))
+    dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    hand = TorchHand(solver, dev)
     centres, bottom, jac = [], [], []
     with torch.no_grad():
         for i in range(0, len(poses), 768):
-            x = torch.tensor(poses[i:i+768], dtype=torch.float32)
+            x = torch.tensor(poses[i:i+768], dtype=torch.float32, device=dev)
             p, R, _ = hand.fit_targets(x)
             cloud = (hand.tips @ R.transpose(-1, -2))
-            centres.append(p.numpy())
+            centres.append(p.cpu().numpy())
             bottom.append((p[..., 1] + cloud[..., 1].amin(-1)
-                           - (R @ hand.tip_mean[..., None])[..., 1, 0]).numpy())
+                           - (R @ hand.tip_mean[..., None])[..., 1, 0]).cpu().numpy())
             derivatives = []
             for cols in zip(*FINGER_COLS):
                 test = x.clone()
                 test[:, list(cols)] += .001
-                derivatives.append((hand.fit_targets(test)[0] - p).numpy() / .001)
+                derivatives.append((hand.fit_targets(test)[0] - p).cpu().numpy() / .001)
             jac.append(np.stack(derivatives, axis=-1))
     return np.concatenate(centres), np.concatenate(bottom), np.concatenate(jac)
 
@@ -91,6 +92,8 @@ def _gesture(x, solver, events, times, dt, kb, style):
     drive = np.zeros_like(free)
     desired = np.zeros_like(p, dtype=float)
     wrist = np.zeros(n)
+    wrist_roll = np.zeros(n)
+    wrist_flex = np.zeros(n)
     # Visit upcoming events first so the closest target owns a repeated key.
     for e, energy, space, legato in reversed(list(_phrasing(events))):
         f, k, t, end = e['f'], e['key'], e['touch'], e['off']
@@ -115,10 +118,14 @@ def _gesture(x, solver, events, times, dt, kb, style):
         gain = .65 if f == 0 else 1.
         aim[:, 0] += gain * intent * np.clip(.62 * dx, -.013, .013)
         aim[:, 1] += gain * intent * np.clip(.90 * (lift-height), -.014, .003)
-        # Restrict wrist motion to airborne intervals. Lean into an accent
-        # and relax over quiet connected passages.
+        # Restrict wrist motion to airborne intervals. Lean into an accent,
+        # tilt gently toward the upcoming finger/key, and soften wrist-flex into releases.
         pulse = np.exp(-.5*((tau - .105)/.070)**2)
         wrist[sl] += pulse * weight * (.0035 * energy - .002) * (.45 + .55*space)
+        wrist_flex[sl] -= pulse * weight * np.deg2rad(2.8 * (energy - 0.35)) * (.35 + .65*space)
+        rel_pulse = np.exp(-.5*((times[sl] - (end + .065))/.060)**2)
+        wrist_flex[sl] += rel_pulse * weight * np.deg2rad(2.2 * (.4 + .6*energy)) * (1 - .7*legato)
+        wrist_roll[sl] -= pulse * weight * np.deg2rad(2.4) * np.clip(dx / .045, -1., 1.) * (.35 + .65*space)
 
     # A relaxed ring finger follows the middle and little fingers more than
     # the index does. Release this pull when spreading or preparing to strike.
@@ -145,8 +152,13 @@ def _gesture(x, solver, events, times, dt, kb, style):
         delta = np.clip(planned-current, -np.deg2rad(8), np.deg2rad(8))
         x[:, cols] += np.clip(delta, np.minimum(0., solver.lo[cols] - current),
                               np.maximum(0., solver.hi[cols] - current))
-    dy = np.clip(wrist, -.002, .003) * free.min(axis=1) * edge
+    air = free.min(axis=1) * edge
+    dy = np.clip(wrist, -.002, .003) * air
     x[:, 1] += np.clip(dy, np.minimum(0., solver.lo[1]-x[:, 1]), np.maximum(0., solver.hi[1]-x[:, 1]))
+    droll = np.clip(gaussian_filter1d(wrist_roll, .045/dt), -np.deg2rad(2.8), np.deg2rad(2.8)) * air
+    x[:, 5] += np.clip(droll, np.minimum(0., solver.lo[5]-x[:, 5]), np.maximum(0., solver.hi[5]-x[:, 5]))
+    dflex = np.clip(gaussian_filter1d(wrist_flex, .045/dt), -np.deg2rad(3.2), np.deg2rad(3.2)) * air
+    x[:, 6] += np.clip(dflex, np.minimum(0., solver.lo[6]-x[:, 6]), np.maximum(0., solver.hi[6]-x[:, 6]))
 
 
 def apply_expression(motion, poses, solvers, sch, kb, style=None):
