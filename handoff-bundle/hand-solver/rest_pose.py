@@ -34,38 +34,43 @@ SOFT_SETTLE_S = 0.55     # faster easing inside short hover-relax gaps
 SOFT_RETURN_S = 0.65
 FINGER_LAG_S = 0.11      # overlapping action: fingers follow the wrist slightly into rest
 
-BACK_M = 0.052 if REST_V2 else 0.055
-UP_M = 0.003 if REST_V2 else 0.010
+BACK_M = 0.072 if REST_V2 else 0.055
+UP_M = -0.008 if REST_V2 else 0.010
 ARC_M = 0.014 if REST_V2 else 0.010
 
 # Natural asymmetric breathing (shared period for one pianist, phase-offset between hands and across fingers).
 BREATH_S = 4.4 if REST_V2 else 4.2
 SWAY_S = 11.3
-SIDE_PHASE_S = {'L': 0.0, 'R': 0.48}
-FINGER_PHASE_S = 0.11    # cascade index -> pinky
-BREATH_M = 0.0036 if REST_V2 else 0.0012
-BREATH_Z_M = 0.0020
-SWAY_X_M = 0.0022
-BREATH_DEG = 2.6 if REST_V2 else 1.2
-BREATH_PIP_DEG = 1.8
-BREATH_PITCH_DEG = 1.3
-BREATH_WFLEX_DEG = 1.9
-BREATH_ROLL_DEG = 1.1
+SIDE_PHASE_S = {'L': 0.0, 'R': 0.55}
+FINGER_PHASE_S = 0.12    # cascade index -> pinky
+BREATH_M = 0.0042 if REST_V2 else 0.0012
+BREATH_Z_M = 0.0022
+SWAY_X_M = 0.0024
+BREATH_DEG = 2.8 if REST_V2 else 1.2
+BREATH_PIP_DEG = 1.9
+BREATH_PITCH_DEG = 1.4
+BREATH_WFLEX_DEG = 2.4
+BREATH_ROLL_DEG = 1.2
 
 # Relaxed wrist / forearm deltas (deg, verified against rig.py FK):
-#   +pitch (DOF 4) lowers the elbow; +wflex (DOF 6) drapes the hand gently downward;
-#   +roll (DOF 5) raises index / lowers pinky on L (mirror sign on R) for relaxed inward palm tilt.
-REST_PITCH_DEG = 3.2
-REST_WFLEX_DEG = 6.2
-REST_ROLL_DEG = 4.8      # multiplied by +1 for L, -1 for R
+#   +pitch (DOF 4) lowers the elbow; small +wflex (DOF 6) lets the hand settle slightly flatter so the wrist can
+#   sink comfortably lower instead of cocking upward; +roll (DOF 5) tilts L palm inward (mirror sign on R).
+REST_PITCH_DEG = 5.5
+REST_WFLEX_DEG = 1.5
+REST_ROLL_DEG = 4.5      # multiplied by +1 for L, -1 for R
 DEV_RELAX = 0.30         # share of wrist deviation eased toward neutral at rest
+HOME_DRIFT_X = {'L': -0.22, 'R': 0.16}
+HOME_DRIFT_SHARE = 0.22  # in long full rests, drift gently toward comfortable shoulder width
 
-# Loose resting curl per finger (MCP, PIP, DIP deg): natural cascade of a relaxed hand.
-REST_THUMB_FLEX_DEG = (-4.0, 11.0, 9.0)
-REST_THUMB_ABD_DEG = 4.0
+# Relaxed thumb (FK verified: +f1_cmc moves thumb TOWARD index; +f1_abd moves thumb away).
+REST_THUMB_FLEX_DEG = (9.5, 13.0, 10.0)
+REST_THUMB_ABD_DEG = 2.0
 REST_THUMB_ROLL_DEG = 9.0  # multiplied by +1 for L, -1 for R
-REST_FLEX_DEG = {2: (16.0, 26.0, 10.0), 3: (19.0, 29.0, 11.0), 4: (22.0, 31.0, 12.0), 5: (26.0, 34.0, 13.0)}
-FOLD = 0.5               # share of the sideways finger spread (abduction) given up at rest
+# Softer, gentler resting curve (MCP, PIP, DIP deg) — avoids the tight "claw" arch when resting.
+REST_FLEX_DEG = {2: (11.0, 16.0, 7.0), 3: (13.0, 18.0, 8.0), 4: (16.0, 20.0, 9.0), 5: (20.0, 23.0, 10.0)}
+# In the v8 rig, abd=0 fans fingers wide; pull fingers 2-5 softly together toward these angles at rest.
+REST_ABD_DEG = {'L': (-14.0, 0.0, 7.0, 6.0), 'R': (14.0, 0.0, -7.0, -6.0)}
+FOLD = 0.5               # v1 fallback only
 
 # Subtle sympathetic sway when the opposite hand plays across the keyboard.
 PEER_SIGMA_S = 0.45
@@ -220,6 +225,10 @@ def rest_pose(x, w, t, side, *, w_finger=None, pull_scale=None, peer_offset=None
     y[:, 2] += w * BACK_M * ps
     if REST_V2:
         sway = np.sin(2 * np.pi * (t - 0.7 * side_phase) / SWAY_S)
+        home_x = HOME_DRIFT_X.get(side)
+        if home_x is not None:
+            full_mask = np.clip((ps - 0.85) / 0.15, 0.0, 1.0)
+            y[:, 0] += (w * full_mask * HOME_DRIFT_SHARE) * (home_x - y[:, 0])
         y[:, 0] += w * SWAY_X_M * sway
         y[:, 2] += w * BREATH_Z_M * breath
         if peer_offset is not None:
@@ -246,7 +255,10 @@ def rest_pose(x, w, t, side, *, w_finger=None, pull_scale=None, peer_offset=None
         y[:, j] += wf * BREATH_DEG * DEG * fb
         if REST_V2:
             y[:, j + 1] += wf * BREATH_PIP_DEG * DEG * fb
-        y[:, ABD + f - 1] *= 1 - FOLD * wf
+            abd_tgt = REST_ABD_DEG.get(side, (0.0, 0.0, 0.0, 0.0))[f - 2] * DEG
+            y[:, ABD + f - 1] += wf * (abd_tgt - y[:, ABD + f - 1])
+        else:
+            y[:, ABD + f - 1] *= 1 - FOLD * wf
     return y
 
 

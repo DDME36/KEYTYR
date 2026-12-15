@@ -1,7 +1,7 @@
 """Fast preview tool: reapply rest_pose v2, torso-sway forearm_pass, and hand_expression
 to an existing baked .motion.json without re-running the slow GPU trajectory optimizer.
 
-Writes a new take (e.g. lab-anim2-<short>) alongside the library without modifying the source.
+Writes a new take (e.g. studio-anim2-<short>) alongside the library without modifying the source.
 Note: strips the earlier v1 rest_pose wrist offset before applying v2 so hands are not double-retracted.
 """
 from __future__ import annotations
@@ -98,7 +98,7 @@ def _undo_v1_rest(motion: dict, poses: dict[str, np.ndarray]) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('src', help='Source fixture stem in out-hthesia/ or path to .motion.json')
-    ap.add_argument('dst', help='Destination fixture stem in out-hthesia/ (e.g. lab-anim2-spirited)')
+    ap.add_argument('dst', help='Destination fixture stem in out-hthesia/ (e.g. studio-anim2-spirited)')
     ap.add_argument('--title', default=None)
     ap.add_argument('--touch', default='natural', choices=[*hand_expression.TOUCH, 'off'])
     args = ap.parse_args()
