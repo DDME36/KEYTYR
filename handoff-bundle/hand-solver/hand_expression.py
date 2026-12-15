@@ -55,6 +55,70 @@ def _phrasing(events):
             yield e, float(np.clip(energy, 0., 1.)), float(space), float(legato)
 
 
+def organic_wave(t, seed=0.0, freqs=(0.13, 0.21, 0.34), amps=(0.48, 0.34, 0.18)):
+    """Deterministic, slow, non-periodic wave in [-1, 1] for phrase-scale variation."""
+    t_arr = np.asarray(t, dtype=float)
+    out = np.zeros_like(t_arr, dtype=float)
+    for k, (fr, am) in enumerate(zip(freqs, amps)):
+        phase = float(seed) * (1.6180339887 * (k + 1)) + 2.3999632297 * k
+        out = out + am * np.sin(2.0 * np.pi * fr * t_arr + phase)
+    norm = sum(abs(a) for a in amps) or 1.0
+    return np.clip(out / norm, -1.0, 1.0)
+
+
+def hand_seed(events, side):
+    """Stable deterministic phase seed in [0, 100) derived from a hand's notes."""
+    acc = 17.3 if side == 'L' else 53.9
+    for i, e in enumerate(sorted(events, key=lambda ev: (ev['on'], ev.get('key', 0)))[:24]):
+        acc += (i + 1) * (0.37 * float(e.get('key', 40)) + 1.13 * float(e['on']))
+    return float(acc % 100.0)
+
+
+def note_phrasing(events):
+    """Return (by_id, dynamic) using _phrasing plus relative energy, spacing, and chord rank.
+
+    Works on both expressive and flat-velocity MIDIs without synthesizing MIDI velocities.
+    """
+    ev_list = sorted(events, key=lambda e: (e['on'], e.get('key', 0)))
+    if not ev_list:
+        return {}, 0.0
+    low_v, high_v = np.percentile([e['v'] for e in ev_list], [15, 90])
+    dynamic = float(_ease((high_v - low_v) / .24))
+    groups = []
+    for e in ev_list:
+        if not groups or e['on'] - groups[-1][0]['on'] > .035:
+            groups.append([])
+        groups[-1].append(e)
+    raw = {e.get('id', id(e)): (en, sp, leg) for e, en, sp, leg in _phrasing(ev_list)}
+    all_en = np.array([v[0] for v in raw.values()], dtype=float)
+    e_lo, e_hi = np.percentile(all_en, [15, 90])
+    e_span = max(0.08, float(e_hi - e_lo))
+    by_id = {}
+    for gi, grp in enumerate(groups):
+        t0 = grp[0]['on']
+        t_next = groups[gi + 1][0]['on'] if gi + 1 < len(groups) else t0 + 0.65
+        grp_sorted = sorted(grp, key=lambda e: e.get('key', 0))
+        glen = len(grp_sorted)
+        for ri, e in enumerate(grp_sorted):
+            eid = e.get('id', id(e))
+            en, sp, leg = raw[eid]
+            dur = max(0.02, float(e['off'] - e['on']))
+            gap_next = max(0.0, float(t_next - e['off']))
+            by_id[eid] = {
+                'energy': en,
+                'e_rel': float(np.clip((en - e_lo) / e_span, 0.0, 1.0)),
+                'space': sp,
+                'space_next': float(_ease((gap_next - 0.06) / 0.36)),
+                'legato': leg,
+                'dur': dur,
+                'step_next': max(0.035, float(t_next - t0)),
+                'group_idx': gi,
+                'group_len': glen,
+                'rank_hi': float((ri / (glen - 1)) if glen > 1 else 0.5),
+            }
+    return by_id, dynamic
+
+
 def _pad_geometry(solver, poses):
     """Pad positions, lowest skin samples and per-finger translation Jacobians.
 
