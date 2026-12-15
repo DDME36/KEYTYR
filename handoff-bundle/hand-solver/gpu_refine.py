@@ -281,9 +281,10 @@ TENDON, CURL_HIDE, MID_FRONT = 'tendon' in _FX, 'curlhide' in _FX, 'midfront' in
 #  stays opt-in. 'curlhide' is what dropped spirit within 0.93 -> 0.90 in the knuckle+curlhide+tendon set (fknk).
 _TOKENS = {x.strip() for x in _FX.split(',')}
 BIOMECH = 'nobiomech' not in _TOKENS
-# Active-playing naturalness v2 (off: 'noplayv2'; organic drift off: 'novary').
+# Active-playing naturalness v2 (off: 'noplayv2'; organic drift off: 'novary'; splay cap off: 'nosplaycap').
 PLAY_V2 = BIOMECH and 'noplayv2' not in _TOKENS
 VARY_V2 = PLAY_V2 and 'novary' not in _TOKENS
+SPLAY_CAP_V2 = PLAY_V2 and 'nosplaycap' not in _TOKENS
 #  'elbowik' (tried 2026-11-26, removed): the elbow-model forearm target (arm_model.py) as a stronger refine cost.
 #  Forearms turned the right way, but spirit within 0.947 -> 0.912 and skim x1.8 (tasks/variant-bench-ek.json); the
 #  forearm angle is now a post pass that keeps the hand exactly (forearm_pass.py, token 'armangle').
@@ -334,7 +335,16 @@ TOGETHER = 'notogether' not in _TOKENS
 #   tech 50.4 -> 75.4, boyd 48.3 -> 71.5 mm; within equal or better on all 5 windows (tech 0.953 -> 0.961); keys equal
 #   except fujii 5.89 -> 6.19 mm (its known R3-in-black-key spot); bigass skim +3 %, spirit skim 55 -> 60 /min.
 OCT_FAN = 'nooctfan' not in _TOKENS
-FAN_ABD_DEG = {'L': [10.0, 0.0, -8.0, -13.0], 'R': [-10.0, 0.0, 8.0, 13.0]}   # index out, ring and little out
+# v8 already fans fingers at abd=0 (2-3: 16.3, 3-4: 9.4, 4-5: 10.6 deg), so keep octave fan modest.
+FAN_ABD_DEG = (
+    {'L': [4.0, 0.0, -4.0, -10.0], 'R': [-4.0, 0.0, 4.0, 10.0]}
+    if SPLAY_CAP_V2 else
+    {'L': [10.0, 0.0, -8.0, -13.0], 'R': [-10.0, 0.0, 8.0, 13.0]}
+)
+# Asymmetric v8 abduction hard bounds (deg) compensating for the 16.3/9.4/10.6 deg built-in zero-pose fan.
+# Prevents impossible >40 deg index-middle splits while keeping full octave reach (R5 up to +28 deg).
+ANAT_ABD_LO_DEG = {'R': [-14.0, -14.0, -16.0, -16.0], 'L': [-22.0, -14.0, -14.0, -28.0]}
+ANAT_ABD_HI_DEG = {'R': [22.0, 14.0, 14.0, 28.0], 'L': [14.0, 14.0, 16.0, 16.0]}
 TOGETHER_FLOOR_MM = 15.5 if 'together' in _TOKENS else 17.5
 #  'octwrist' while thumb and little finger hold keys 10+ semitones apart (octaves), the wrist must stay OCT_WRIST_MM more
 #             above the striking pad (20 -> 42 mm on white keys): the hand arches. Tech E4+E5 at 1.16 s: wrist 23 mm over
@@ -636,6 +646,13 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                             mv = float(np.sin(12.9898 * (ie + 1) + 78.233 * f + (0.0 if s == 'L' else 1.7)))
                             tgt_mm *= float(np.clip(1.0 + 0.34 * sv + 0.14 * mv, 0.52, 1.55))
                         tgt_mm = float(np.clip(tgt_mm * float(np.clip(avail / 0.16, 0.45, 1.0)), 2.5, 22.0))
+                    is_blk_e = (e['key'] + 9) % 12 in (1, 3, 6, 8, 10)
+                    crosses_blk = False
+                    if PLAY_V2 and not preserve_source and (not is_blk_e) and ie > 0:
+                        kp = sch.finger[s][f][ie - 1]['key']
+                        if kp != e['key']:
+                            ka, kb_ = sorted((kp, e['key']))
+                            crosses_blk = any((kk + 9) % 12 in (1, 3, 6, 8, 10) for kk in range(ka + 1, kb_))
                     for i in range(max(0, int(np.ceil((e['touch'] - LIFT_WIN_S - times[0]) * fps))), nf):
                         if times[i] >= e['touch']:
                             break
@@ -651,7 +668,9 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                                 bell = float(np.sin(np.pi * (tau - 0.035) / 0.155) ** 2)
                             else:
                                 bell = 0.0
-                            pre_lift_tgt.append(tgt_mm)
+                            # Never pull a finger down below black-key tops while crossing over a black key into a slot.
+                            t_i = max(tgt_mm, 15.5) if (crosses_blk and tau > 0.055 and f >= 2) else tgt_mm
+                            pre_lift_tgt.append(t_i)
                             pre_lift_w.append(bell)
             pre = np.array(pre, int).reshape(-1, 3)
             rs_arr = np.array(rs_list, int).reshape(-1, 3)
@@ -1103,8 +1122,18 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     Xs_init[:, 0] = Xs_init[:, 0] + dx_shift
                     z0_np[:, 0] = z0_np[:, 0] + dx_shift
         air_leaps[s] = air_leap
-        Xs_init = np.clip(Xs_init, hss[s].lo, hss[s].hi)
-        z0_np = np.clip(z0_np, hss[s].lo, hss[s].hi)
+        lo_s = hss[s].lo.copy()
+        hi_s = hss[s].hi.copy()
+        if SPLAY_CAP_V2 and natural_hand and not preserve_source:
+            lo_s[9:13] = np.maximum(lo_s[9:13], np.deg2rad(ANAT_ABD_LO_DEG[s]))
+            hi_s[9:13] = np.minimum(hi_s[9:13], np.deg2rad(ANAT_ABD_HI_DEG[s]))
+            # Keep knuckles from hyperextending backwards or folding flat-sideways to 65 deg.
+            lo_s[[16, 19, 22, 25]] = np.maximum(lo_s[[16, 19, 22, 25]], np.deg2rad(-2.0))
+            hi_s[[16, 19, 22, 25]] = np.minimum(hi_s[[16, 19, 22, 25]], np.deg2rad(54.0))
+            data[s]['lo'] = T(lo_s / scale)
+            data[s]['hi'] = T(hi_s / scale)
+        Xs_init = np.clip(Xs_init, lo_s, hi_s)
+        z0_np = np.clip(z0_np, lo_s, hi_s)
         Z[s] = torch.nn.Parameter(T(Xs_init / scale))
         Z0[s] = T(z0_np / scale)
     wprior = torch.ones(29, device=dev) * W['prior_f']; wprior[:8] = W['prior_w']
@@ -1169,6 +1198,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     pip_casc = [0.0, 1.5, 4.0, 6.0] if (PLAY_V2 and not preserve_source) else [0.0, 0.0, 0.0, 0.0]
     rest_pip_t = torch.tensor([18.0, 19.0, 20.0, 21.0] if preserve_source else [19.5 - FLAT_PIP + pip_casc[0], 20.0 - FLAT_PIP + pip_casc[1], 20.5 - FLAT_PIP + pip_casc[2], 20.0 - FLAT_PIP + pip_casc[3]], dtype=torch.float32, device=dev)[None, :]
     grip_w_t = torch.tensor([1.0, 0.08, 1.0, 1.0, 1.0, 0.08, 0.08, 1.0] if (PLAY_V2 and not preserve_source) else [1.0] * 8, dtype=torch.float32, device=dev)[None, :]
+    pair_cap_t = torch.tensor([12.5, 12.5, 22.0], dtype=torch.float32, device=dev)[None, :]
     couple_lim_t = torch.tensor([24.0, 20.0, 20.0], dtype=torch.float32, device=dev)[None, :, None]
     kt_t = torch.tensor(TOGETHER_K if TOGETHER else TENDON_K, dtype=torch.float32, device=dev) if (TENDON or TOGETHER) else None
     exp_toks = {t_.strip() for t_ in os.environ.get('KEYTYR_EXP', '').split(',') if t_.strip()}
@@ -1684,6 +1714,9 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 2.5 * torch.relu(Zs[:, 9:12].abs() - abd_inner_cap).pow(2).sum()
                 + 1.5 * torch.relu(Zs[:, 12].abs() - abd_pinky_cap).pow(2).sum()
             )
+            if SPLAY_CAP_V2 and not preserve_source:
+                # Strong pairwise bone-angle guard (compensating for v8's 16.3/9.4/10.6 deg built-in fan).
+                scissor_guard = scissor_guard + 12.0 * torch.relu(d_abd - pair_cap_t).pow(2).sum()
             id_sc = 1.0 if preserve_source else 0.45
             over_blk = torch.clamp((-0.042 - tip_c[:, 1:5, 2]) / 0.024, 0.0, 1.0).detach()
             rm_base = d['rest_mcp']

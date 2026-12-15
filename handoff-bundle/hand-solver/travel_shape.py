@@ -262,15 +262,17 @@ def penetration(solver, kb, sch, pose, t):
 # guard blended poses back within ~1.5 frames, so a hop got kinks ("warps"): the wrist's second difference rose from 2.9
 # to 6.8 mm/frame^2 (max 13.5) on the technique piece. Both now ease over 0.15 s (default since 2026-11-23, 6 song windows
 # equal or better on every bench number; tasks/standard-bench-smooth-compare.json). KEYTYR_EXP=nosmooth restores the old.
-SMOOTH_EXP = 'nosmooth' not in os.environ.get('KEYTYR_EXP', '')
+_EXP_TOKS = {t_.strip() for t_ in os.environ.get('KEYTYR_EXP', '').split(',') if t_.strip()}
+SMOOTH_EXP = 'nosmooth' not in _EXP_TOKS
+SLOT_SAFE = ('noplayv2' not in _EXP_TOKS) and ('noslotsafe' not in _EXP_TOKS)
 WRIST_EASE_S = 0.15
 FINGER_GUARD_EASE_S = 0.075
 
 
-def _contact_free_weight(contacts, times, f=None):
+def _contact_free_weight(contacts, times, f=None, min_rel_s=None):
     """Per-frame smoothing weight (1 when free, 0 across press/hold) for finger f or the whole hand when f is None."""
     w = np.ones(len(times))
-    min_rel = (WRIST_EASE_S if SMOOTH_EXP else 0.04) if f is None else 1e-3
+    min_rel = ((WRIST_EASE_S if SMOOTH_EXP else 0.04) if f is None else 1e-3) if min_rel_s is None else min_rel_s
     ease_in = WRIST_EASE_S if (SMOOTH_EXP and f is None) else LAND_EASE_S
     for c in contacts:
         if f is not None and c['finger'] != f:
@@ -312,14 +314,44 @@ def calm_idle_wrist(x, contacts, times, dt, other_x=None):
     return out
 
 
-def calm_free_fingers(x, contacts, times, dt):
+def _slot_clearance_weight(x, solver, kb, dt, ease_s=0.065):
+    """(n, 4) smooth weight in [0, 1]: 0 while fingers 2-5 sit low inside the black-key zone, 1 once clear."""
+    n = len(x)
+    b_top = float(np.median([kb.rest_pos[k, 1] + kb.region_lo[k, 1] for k in (40, 42, 45)]))
+    b_front = float(np.median([kb.rest_pos[k, 2] + kb.prim_c[k, 0, 2] + kb.prim_h[k, 0, 2] for k in (40, 42, 45)]))
+    in_slot = np.zeros((n, 4), dtype=bool)
+    h = solver.h
+    for i in range(n):
+        fk = h.fk(x[i])
+        for fi in range(1, 5):
+            cl = fk['p'][fi, 2] + solver.tips[fi] @ fk['R'][fi, 2].T
+            if cl[:, 2].min() < b_front + 0.008 and cl[:, 1].min() < b_top + 0.004:
+                in_slot[i, fi - 1] = True
+    clear = np.ones((n, 4), dtype=float)
+    for j in range(4):
+        if in_slot[:, j].any():
+            u = np.clip(distance_transform_edt(~in_slot[:, j]) * (dt / ease_s), 0.0, 1.0)
+            clear[:, j] = u * u * (3.0 - 2.0 * u)
+    return clear
+
+
+def calm_free_fingers(x, contacts, times, dt, solver=None, kb=None):
     """Remove the >TWITCH_HZ part of each finger's joint angles (abduction, three flexions, thumb roll) except where it
-    presses or holds a key (calm_weight)."""
+    presses or holds a key (calm_weight). When solver/kb are given, fades out sideways abduction smoothing inside
+    black-key slots so blurring never drags a finger back into an adjacent black-key wall."""
     out = x.copy()
+    use_slot = SLOT_SAFE and solver is not None and kb is not None
+    slot_clear = _slot_clearance_weight(x, solver, kb, dt) if use_slot else None
     for f in range(1, 6):
-        w = calm_weight(contacts, times, f)
-        cols = [7 + f] + [13 + 3 * (f - 1) + j for j in range(3)] + ([28] if f == 1 else [])
-        _smooth_cols_by_weight(x, out, cols, w, TWITCH_HZ, dt)
+        w = _contact_free_weight(contacts, times, f=f, min_rel_s=0.09 if use_slot else None) if use_slot else calm_weight(contacts, times, f)
+        abd_col = 7 + f
+        flex_cols = [13 + 3 * (f - 1) + j for j in range(3)] + ([28] if f == 1 else [])
+        if slot_clear is not None and f >= 2:
+            sc = slot_clear[:, f - 2]
+            _smooth_cols_by_weight(x, out, [abd_col], w * sc, TWITCH_HZ, dt)
+            _smooth_cols_by_weight(x, out, flex_cols, w * (0.25 + 0.75 * sc), TWITCH_HZ, dt)
+        else:
+            _smooth_cols_by_weight(x, out, [abd_col] + flex_cols, w, TWITCH_HZ, dt)
     return out
 
 
@@ -475,7 +507,7 @@ def shape_travel(m, poses, solvers, sch, kb, schedule=None):
         calmed_w = calm_idle_wrist(x, contacts, times, dt, other_x=other)
         report['wristFramesCalmed'] += int(np.any(np.abs(calmed_w[:, :8] - x[:, :8]) > 1e-6, axis=1).sum())
         x[:] = calmed_w
-        calmed = calm_free_fingers(x, contacts, times, dt)
+        calmed = calm_free_fingers(x, contacts, times, dt, solver=solver, kb=kb)
         report['fingerFramesCalmed'] += int(np.any(np.abs(calmed[:, 8:] - x[:, 8:]) > 1e-6, axis=1).sum())
         x[:] = calmed
         gathered, n_g = gather_leap_fingers(x, contacts, times, dt, side)
@@ -731,9 +763,9 @@ def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3,
                 b = wrist_bad if part == 5 else bad[s][:, part]
                 if not b.any():
                     continue
-                if motion_profile.LOOKAHEAD:
-                    # A boolean Gaussian blur loses the fractional weights. Ease by
-                    # distance to the nearest collision so a cluster has one envelope.
+                if motion_profile.LOOKAHEAD or SLOT_SAFE:
+                    # A boolean Gaussian blur drops fractional weights to zero, snapping a finger back for one frame.
+                    # Ease smoothly by distance to the nearest collision so a cluster shares one envelope.
                     duration = WRIST_EASE_S if SMOOTH_EXP and part == 5 else FINGER_GUARD_EASE_S
                     u = np.maximum(0., 1. - distance_transform_edt(~b) * (dt / duration))
                     w = u * u * (3 - 2 * u)

@@ -1001,11 +1001,20 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
             p[:, 1] = sp[1] + pad_c[f - 1] + np.where(times <= e['off'], lift * (1 - u * u) - TRAVEL_M * (1 - (1 - v) ** 2),
                                                       -TRAVEL_M * (1 - r) + reb * lift * r)
             if TOUCH_V2 and pm:
+                in_slot_w = (not is_black(e['key'])) and (sp[2] < black_front_z + 0.008) and (f >= 2)
                 # Subtle curved Z approach and inward release caress (strictly zero across [t_drop, off] and at strike).
-                z_sc = 0.45 if is_black(e['key']) else 1.0
+                # Never poke deeper into a black-key slot on approach when striking a deep white key.
+                z_sc = 0.0 if in_slot_w else (0.45 if is_black(e['key']) else 1.0)
                 z_pre = -(0.0045 * lyrical + 0.0028 * accent + 0.0012) * z_sc * (1.0 - u) * np.where(times < min(t_drop, t_cur_lim), 1.0, 0.0)
-                z_post = (0.0048 * max(lyrical, pm['space_next']) + 0.0055 * stac + 0.0015) * z_sc * r * np.where(times > e['off'], 1.0, 0.0)
+                z_post_sc = 0.5 if in_slot_w else z_sc
+                z_post = (0.0048 * max(lyrical, pm['space_next']) + 0.0055 * stac + 0.0015) * z_post_sc * r * np.where(times > e['off'], 1.0, 0.0)
                 p[:, 2] = sp[2] + z_pre + z_post
+                if in_slot_w:
+                    # Lift cleanly above black-key tops before sliding sideways out of a narrow white-key slot.
+                    r_up = S_((times - e['off']) / 0.055)
+                    clear_y = black_top + pad_c[f - 1] + 0.0045
+                    exit_y = sp[1] + pad_c[f - 1] - TRAVEL_M + (clear_y - (sp[1] + pad_c[f - 1] - TRAVEL_M)) * r_up
+                    p[:, 1] = np.where(times > e['off'], np.maximum(p[:, 1], exit_y), p[:, 1])
             A.append(a_e); W_list.append(w_e); Pk.append(p)
         # a later note of the same finger takes over cleanly from all earlier notes (partition of unity, no multi-note leak)
         rem = np.ones(nf)
@@ -1029,7 +1038,7 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
         gather = np.array([0.014, 0.005, 0.0, -0.005, -0.009]) * sgn
     # 'hover': while the hand travels sideways (or is about to), idle fingers ride above the black keys instead of
     # sitting in the gaps between them, so the move never has to pop them out of a groove
-    if 'hover' in EXP:
+    if 'hover' in EXP or PLAY_V2:
         from scipy.ndimage import gaussian_filter1d, maximum_filter1d
         vx = np.abs(np.gradient(wrist[:, 0]) * FPS)
         moving = maximum_filter1d((vx > 0.06).astype(float), size=int(0.25 * FPS), origin=-int(0.12 * FPS))
@@ -1171,7 +1180,13 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
     )
     X0 = home_frame.copy(); X0[:, :3] = wrist
     Z = torch.nn.Parameter(T(X0 / scale))
-    zh = T(home_frame / scale); zlo, zhi = T(hs.lo / scale), T(hs.hi / scale)
+    lo_np, hi_np = hs.lo.copy(), hs.hi.copy()
+    if getattr(g, 'SPLAY_CAP_V2', False):
+        lo_np[9:13] = np.maximum(lo_np[9:13], np.deg2rad(g.ANAT_ABD_LO_DEG[hs.side]))
+        hi_np[9:13] = np.minimum(hi_np[9:13], np.deg2rad(g.ANAT_ABD_HI_DEG[hs.side]))
+        lo_np[[16, 19, 22, 25]] = np.maximum(lo_np[[16, 19, 22, 25]], np.deg2rad(-2.0))
+        hi_np[[16, 19, 22, 25]] = np.minimum(hi_np[[16, 19, 22, 25]], np.deg2rad(54.0))
+    zh = T(home_frame / scale); zlo, zhi = T(lo_np / scale), T(hi_np / scale)
     wp = torch.full((29,), W_PRIOR_FINGER, device=dev); wp[:3] = 0.0; wp[3:8] = W_PRIOR_WRIST
     wp[4] = 2.5                                            # hold forearm level near PLAY_PITCH_DEG instead of dropping the elbow
     if PLAY_V2:

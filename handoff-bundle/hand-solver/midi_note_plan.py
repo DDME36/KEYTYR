@@ -290,7 +290,7 @@ def _separate_octave_restrikes(groups, notes, starts, ends, side, advisories):
         if a == b and c == d and d - a == 12:
             # Two short strikes on each key. Make room for release and
             # re-attack instead of asking four fingers to share two keys.
-            if any(starts[j] <= starts[i] for i, j in (order[:2], order[2:])):
+            if any(starts[j] < starts[i] for i, j in (order[:2], order[2:])):
                 continue
             onset = [t - .020, t + .040, t - .020, t + .040]
         elif b == c and b - a == d - c == 12:
@@ -316,6 +316,49 @@ def _separate_octave_restrikes(groups, notes, starts, ends, side, advisories):
                 ends[i] = s + .030
         _record_advisory(advisories, dict(code='OCTAVE_RESTRIKE', hand=side,
             t=round(t, 4), message=f'{side} separated octave restrikes, audio unchanged.'))
+
+
+def _separate_duplicate_pitches(groups, notes, starts, ends, side, advisories):
+    """Push any remaining same-pitch ghost/stacked duplicates inside CHORD_S into a brief re-attack.
+
+    Keeps audio (soundStart/soundEnd) untouched so two fingers are never forced onto the same key at once.
+    """
+    prior = float('-inf')
+    for k, group in enumerate(groups):
+        if k:
+            prior = max(prior, *(ends[h] for h in groups[k - 1]))
+        by_p = {}
+        for i in sorted(group, key=lambda idx: (starts[idx], notes[idx].get('velocity', 0))):
+            by_p.setdefault(notes[i]['pitch'], []).append(i)
+        dups = [idxs for idxs in by_p.values() if len(idxs) >= 2]
+        if not dups:
+            continue
+        t = min(starts[i] for i in group)
+        nxt = min(starts[i] for i in groups[k + 1]) if k + 1 < len(groups) else float('inf')
+        t_first = max(0.0, prior + 0.025, t - 0.015) if t - 0.015 >= prior + 0.025 else t
+        t_second = t_first + 0.055
+        if nxt < t_second + 0.045:
+            continue
+        moved = False
+        for idxs in dups:
+            first, later = idxs[0], idxs[1:]
+            if any(notes[j]['end'] < t_second + 0.030 for j in later):
+                continue
+            starts[first] = notes[first]['start'] = t_first
+            ends[first] = min(ends[first], t_first + 0.030)
+            notes[first]['end'] = max(notes[first]['end'], ends[first])
+            for tier_k, j in enumerate(later, 1):
+                tj = t_first + 0.055 * tier_k
+                if tj + 0.030 > notes[j]['end'] or tj + 0.040 > nxt:
+                    break
+                starts[j] = notes[j]['start'] = tj
+                ends[j] = max(ends[j], tj + 0.030)
+                moved = True
+        if moved:
+            _record_advisory(advisories, dict(
+                code='DUPLICATE_PITCH_RESTRIKE', hand=side, t=round(t, 4),
+                message=f'{side} separated same-key stacked hits, audio unchanged.',
+            ))
 
 
 def _spread_linked_octaves(groups, notes, starts, ends, side, advisories):
@@ -458,9 +501,14 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None):
         cgroups = _group_by_chord(idx_h, start_map)
         if motion_profile.LOOKAHEAD:
             _spread_linked_octaves(cgroups, notes, start_map, phys_off, s, advisories)
-            _separate_octave_restrikes(cgroups, notes, start_map, phys_off, s, advisories)
-            idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
-            cgroups = _group_by_chord(idx_h, start_map)
+        # Always separate same-key stacked hits (e.g. 12-18 ms ghost octave doubles) so two fingers
+        # are never forced onto the same key simultaneously (audio soundStart/soundEnd stays untouched).
+        _separate_octave_restrikes(cgroups, notes, start_map, phys_off, s, advisories)
+        idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
+        cgroups = _group_by_chord(idx_h, start_map)
+        _separate_duplicate_pitches(cgroups, notes, start_map, phys_off, s, advisories)
+        idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
+        cgroups = _group_by_chord(idx_h, start_map)
         for pos_g, grp in enumerate(cgroups):
             ps = [notes[i]['pitch'] for i in grp]
             span = max(ps) - min(ps)
