@@ -65,10 +65,10 @@ export const LIGHTING_MOODS = {
 export const CAMERA_PRESETS = {
   grand: {label:'เต็มตัวเปียโน',target:[0,-.09,-.34],distance:1.85,yaw:.28,pitch:.60,fov:39},
   concert22:   { label: 'คอนเสิร์ต (22°)', target: [0, 0.01, -0.22], distance: 2.15, yaw: 0.0, pitch: 1.48, fov: 22 },
-  concert45:   { label: 'คอนเสิร์ต 45°', target: [0, 0.01, -0.09], distance: 1.08, yaw: 0.0, pitch: 0.72, fov: 36 },
+  concert45:   { label: 'คอนเสิร์ต 45°', target: [0, 0.01, -0.09], distance: 1.12, yaw: 0.0, pitch: 0.72, fov: 36 },
   top:         { label: 'เหนือคีย์',     target: [0, 0.008, -0.225], distance: 0.85, yaw: 0, pitch: 1.54, fov: 36 },
   vertical916: { label: 'แนวตั้ง 9:16',  target: [0, 0.015, -0.22], distance: 1.18, yaw: 0.0, pitch: 0.92, fov: 44 },
-  sideCinema:  { label: 'มุมข้าง',      target: [0.04, 0.018, -0.04], distance: 0.62, yaw: 1.05, pitch: 0.30, fov: 34 },
+  sideCinema:  { label: 'มุมข้าง',      target: [0.04, 0.018, -0.04], distance: 0.62, yaw: 1.05, pitch: 0.34, fov: 34 },
   closeup:     { label: 'โคลสอัพ',      target: [0.06, 0.015, -0.05], distance: 0.36, yaw: 0.42, pitch: 0.56, fov: 34 },
   overlayMatch:{ label: 'ทับเปียโนจริง', target: [0, 0.01, -0.14], distance: 1.04, yaw: 0.0, pitch: 1.48, fov: 34 },
 };
@@ -764,6 +764,77 @@ export async function createStageEngine(container, opts = {}) {
   let liveClock = 0;
 
   // Rig Management (Blender v7 / v8 Hands)
+  // Soft forearm-end fade so wide angles and 9:16 safe-zone framing never display stark severed forearm stumps.
+  const forearmFade = {
+    wrists: [new THREE.Vector3(0, 0, 10), new THREE.Vector3(0, 0, 10)],
+    dirs: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)],
+    bg: new THREE.Color(0x000000),
+    mode: { value: 0 },   // 0 = off (chroma key), 1 = blend to solid backdrop, 2 = IGN dither (transparent/image/floor)
+  };
+  const fadePatched = new WeakSet();
+  function addForearmFade(material, sideIdx = -1) {
+    if (!material || fadePatched.has(material)) return;
+    fadePatched.add(material);
+    const before = material.onBeforeCompile;
+    const prevKey = material.customProgramCacheKey ? material.customProgramCacheKey.bind(material) : () => '';
+    material.customProgramCacheKey = () => prevKey() + `-arm-fade-${sideIdx}`;
+    material.onBeforeCompile = (shader, r) => {
+      before?.call(material, shader, r);
+      if (!shader.fragmentShader.includes('#include <opaque_fragment>')) return;
+      shader.uniforms.uArmWrists = { value: forearmFade.wrists };
+      shader.uniforms.uArmDirs = { value: forearmFade.dirs };
+      shader.uniforms.uArmFadeBg = { value: forearmFade.bg };
+      shader.uniforms.uArmFadeMode = forearmFade.mode;
+      const pickArm = sideIdx >= 0
+        ? `afLen = uArmDirs[${sideIdx}].w; afAlong = dot(afWorld - uArmWrists[${sideIdx}], uArmDirs[${sideIdx}].xyz);`
+        : `vec3 afD0 = afWorld - uArmWrists[0]; vec3 afD1 = afWorld - uArmWrists[1];
+           if (dot(afD0, afD0) <= dot(afD1, afD1)) { afLen = uArmDirs[0].w; afAlong = dot(afD0, uArmDirs[0].xyz); }
+           else { afLen = uArmDirs[1].w; afAlong = dot(afD1, uArmDirs[1].xyz); }`;
+      shader.fragmentShader = 'uniform vec3 uArmWrists[2];\nuniform vec4 uArmDirs[2];\nuniform vec3 uArmFadeBg;\nuniform float uArmFadeMode;\n' +
+        shader.fragmentShader.replace('#include <opaque_fragment>', `
+          if (uArmFadeMode > 0.5) {
+            vec3 afWorld = (-vViewPosition - viewMatrix[3].xyz) * mat3(viewMatrix);
+            float afLen = 0.0, afAlong = 0.0;
+            ${pickArm}
+            if (afLen > 0.01) {
+              float afFade = smoothstep(afLen * 0.36, afLen * 0.94, afAlong);
+              if (afFade > 0.001) {
+                if (uArmFadeMode > 1.5) {
+                  float afIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+                  if (afFade >= afIgn) discard;
+                } else {
+                  outgoingLight = mix(outgoingLight, uArmFadeBg, afFade);
+                }
+              }
+            }
+          }
+          #include <opaque_fragment>`);
+    };
+    material.needsUpdate = true;
+  }
+  const fadeTmp = new THREE.Vector3();
+  function updateForearmFade() {
+    const sides = ['L', 'R'];
+    for (let i = 0; i < 2; i++) {
+      const fb = activeRig?.fadeBones?.[sides[i]];
+      if (!fb || !activeRig?.model.visible) { forearmFade.dirs[i].w = 0; continue; }
+      fb.wrist.getWorldPosition(forearmFade.wrists[i]);
+      fb.arm.getWorldPosition(fadeTmp);
+      fadeTmp.sub(forearmFade.wrists[i]);
+      const d = fadeTmp.length();
+      if (d > 1e-4) fadeTmp.divideScalar(d); else fadeTmp.set(0, 0, 1);
+      forearmFade.dirs[i].set(fadeTmp.x, fadeTmp.y, fadeTmp.z, fb.len);
+    }
+    if (layers.alphaBg || backdrop?.isTexture) {
+      forearmFade.mode.value = 2;
+    } else {
+      const col = backdrop?.isColor ? backdrop : moodBgColor;
+      const hex = col.getHex();
+      if (hex === 0x00b140 || hex === 0x00ff00 || hex === 0x0047bb) forearmFade.mode.value = 0;
+      else if (layers.pianoCase) forearmFade.mode.value = 2;
+      else { forearmFade.bg.copy(col); forearmFade.mode.value = 1; }
+    }
+  }
   const rigCache = new Map();
   let activeRig = null;
   async function loadRig(variant) {
@@ -787,8 +858,36 @@ export async function createStageEngine(container, opts = {}) {
     });
     const updateCorrectives = await setupCorrectives(THREE, model, rig, bones, restQ, new URL(ASSET + '.glb', location.href), false, assetURL);
     const keyLights = {};
+    const fadeBones = {};
     for (const [side, spec] of Object.entries(rig.surfaceCorrectives.hands)) {
-      const material = model.getObjectByName(spec.meshName).material;
+      const skin = model.getObjectByName(spec.meshName);
+      const material = skin.material;
+      const hs = rig.hands[side];
+      const wristBone = bones[hs.wrist], armBone = bones[hs.forearm];
+      let armLen = 0.20;
+      if (skin.isSkinnedMesh && wristBone && armBone) {
+        const invBind = skin.bindMatrix.clone().invert();
+        const biW = skin.skeleton.bones.indexOf(wristBone);
+        const biA = skin.skeleton.bones.indexOf(armBone);
+        if (biW >= 0 && biA >= 0) {
+          const wOrg = new THREE.Vector3().setFromMatrixPosition(invBind.clone().multiply(skin.skeleton.boneInverses[biW].clone().invert()));
+          const aOrg = new THREE.Vector3().setFromMatrixPosition(invBind.clone().multiply(skin.skeleton.boneInverses[biA].clone().invert()));
+          const dir = aOrg.clone().sub(wOrg);
+          if (dir.lengthSq() > 1e-6) {
+            dir.normalize();
+            const pos = skin.geometry.attributes.position;
+            let maxP = 0;
+            const vp = new THREE.Vector3();
+            for (let i = 0; i < pos.count; i++) {
+              vp.fromBufferAttribute(pos, i).sub(wOrg);
+              const pr = vp.dot(dir);
+              if (pr > maxP) maxP = pr;
+            }
+            if (maxP > 0.08) armLen = maxP;
+          }
+        }
+      }
+      if (wristBone && armBone) fadeBones[side] = { wrist: wristBone, arm: armBone, len: armLen };
       const emitters = Array.from({length:5}, () => new THREE.Vector4(0,0,0,0));
       const colors = Array.from({length:5}, () => new THREE.Color());
       const tips = Object.values(rig.hands[side].fingers).map(f => ({
@@ -817,11 +916,12 @@ export async function createStageEngine(container, opts = {}) {
               RE_Direct(bounce, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
             }`);
       };
+      addForearmFade(material, side === 'L' ? 0 : 1);
     }
     const helper = new THREE.SkeletonHelper(model);
     helper.visible = false;
     helper.material.depthTest = false;
-    const appearance = createHandAppearance(model, rig, addKeySpill);
+    const appearance = createHandAppearance(model, rig, mat => { addKeySpill(mat); addForearmFade(mat, -1); });
     const idleAxes = {};
     for (const side of ['L', 'R']) {
       const hs = rig.hands?.[side];
@@ -831,7 +931,7 @@ export async function createStageEngine(container, opts = {}) {
         mcp: ['2', '3', '4', '5'].map(f => hs.fingers?.[f]?.flexAxesLocal?.[0] ? new THREE.Vector3(...hs.fingers[f].flexAxesLocal[0]).normalize() : null),
       };
     }
-    return { version, variant, model, bones, helper, updateCorrectives, keyLights, appearance, idleAxes };
+    return { version, variant, model, bones, helper, updateCorrectives, keyLights, appearance, idleAxes, fadeBones };
   }
   const wantedRig = () => naturalRigForStyle(layers.handStyle);
   async function showRig() {
@@ -1043,9 +1143,10 @@ export async function createStageEngine(container, opts = {}) {
       liveKeyDrags.clear();
     }
     liveKeyPointer = handlers || null;
-    if (!liveKeyPointer) cv.style.cursor = '';
+    if (!liveKeyPointer) cv.style.cursor = 'grab';
   }
   let drag = null;
+  cv.style.cursor = 'grab';
   cv.onpointerdown = e => {
     if (liveKeyPointer && e.button === 0 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       const pitch = pickKeyPitch(e.clientX, e.clientY);
@@ -1056,8 +1157,10 @@ export async function createStageEngine(container, opts = {}) {
         return;
       }
     }
-    drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 };
-    cv.setPointerCapture(e.pointerId);
+    if (e.button === 1) e.preventDefault();
+    drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 1 || e.button === 2 };
+    cv.style.cursor = 'grabbing';
+    try { cv.setPointerCapture(e.pointerId); } catch {}
   };
   cv.onpointerup = cv.onpointercancel = e => {
     if (liveKeyDrags.has(e.pointerId)) {
@@ -1067,6 +1170,11 @@ export async function createStageEngine(container, opts = {}) {
       return;
     }
     drag = null;
+    cv.style.cursor = liveKeyPointer && pickKeyPitch(e.clientX, e.clientY) != null ? 'pointer' : 'grab';
+  };
+  cv.ondblclick = e => {
+    if (liveKeyPointer && pickKeyPitch(e.clientX, e.clientY) != null) return;
+    opts.onCameraReset?.();
   };
   cv.oncontextmenu = e => e.preventDefault();
   cv.onpointermove = e => {
@@ -1081,28 +1189,30 @@ export async function createStageEngine(container, opts = {}) {
       return;
     }
     if (!drag) {
-      if (liveKeyPointer) cv.style.cursor = pickKeyPitch(e.clientX, e.clientY) != null ? 'pointer' : '';
+      cv.style.cursor = liveKeyPointer && pickKeyPitch(e.clientX, e.clientY) != null ? 'pointer' : 'grab';
       return;
     }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (drag.pan) {
       const scale = camState.distance * 0.0014;
-      camState.target.x = THREE.MathUtils.clamp(camState.target.x - dx * scale, -0.75, 0.75);
-      camState.target.z = THREE.MathUtils.clamp(camState.target.z - dy * scale, -0.75, 0.45);
+      const cy = Math.cos(camState.yaw), sy = Math.sin(camState.yaw);
+      camState.target.x = THREE.MathUtils.clamp(camState.target.x + (-dx * cy - dy * sy) * scale, -0.75, 0.75);
+      camState.target.z = THREE.MathUtils.clamp(camState.target.z + (dx * sy - dy * cy) * scale, -0.75, 0.45);
     } else {
+      overheadView = false;   // orbiting out of orthographic top view unlocks 3D perspective
       camState.yaw = THREE.MathUtils.clamp(camState.yaw - dx * 0.006, -Math.PI, Math.PI);
       camState.pitch = THREE.MathUtils.clamp(camState.pitch + dy * 0.006, -0.15, 1.54);
     }
     drag.x = e.clientX;
     drag.y = e.clientY;
     needsDraw = true;
-    opts.onCameraChange?.(getCameraState());
+    opts.onCameraChange?.(getCameraState(), true);
   };
   cv.addEventListener('wheel', e => {
     e.preventDefault();
     camState.distance = THREE.MathUtils.clamp(camState.distance * Math.exp(e.deltaY * 0.001), 0.16, 5.0);
     needsDraw = true;
-    opts.onCameraChange?.(getCameraState());
+    opts.onCameraChange?.(getCameraState(), true);
   }, { passive: false });
 
   window.addEventListener('piano-vfx-video-ready', () => { needsDraw = true; });
@@ -1401,6 +1511,7 @@ export async function createStageEngine(container, opts = {}) {
     const sfx = sampleEffectTimeline(fxOptions, songTime);
     if (Math.abs(laneReach(sfx.laneTop ?? 1, !!sfx.upright) - laneNow) > 1e-3) applyBakedAt(songTime);
     updateVisibility();
+    updateForearmFade();
     updateLiveGeometry(0);
     const sampledFx = sampleEffectTimeline(fxOptions, songTime);
     bloom.render(
@@ -1502,7 +1613,7 @@ export async function createStageEngine(container, opts = {}) {
     camState.fov = p.fov;
     needsDraw = true;
     draw();
-    opts.onCameraChange?.(getCameraState());
+    opts.onCameraChange?.(getCameraState(), false);
   }
 
   function setCameraState(patch, redraw = true) {    // redraw false: the caller draws this frame anyway (auto camera)
@@ -1534,6 +1645,7 @@ export async function createStageEngine(container, opts = {}) {
       yaw: camState.yaw,
       pitch: camState.pitch,
       fov: camState.fov,
+      overhead: overheadView,
     };
   }
 

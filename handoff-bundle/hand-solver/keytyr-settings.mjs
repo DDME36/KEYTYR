@@ -14,10 +14,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   layers: { hands: true, handStyle: 'natural4', handDefault: 4, keyFinish: 'classic', pianoCase: false, keys: true, fallingNotes: true, skeleton: false, handUnderGlow: true, handLightGain: 1 },
   background: { mode: 'theme', color: '#1b2230', imageAdjust: { brightness: 0.55, blur: 4, saturation: 0.85, tintStrength: 0.25, tintColor: '#0a101a' } },   // theme | transparent | green | blue | color | image (image is not kept)
   camera: 'auto',                    // follows the notes, hands on the bottom edge (keytyr-camera.mjs)
+  cameraSlots: { s1: null, s2: null },   // user-saved camera viewpoints
   noteLayout: { upright: false, rise: false },   // kept apart from effect presets: a preset never flips the notes
   noteLabels: { barLabels: false, keyLabels: 'off', format: 'sharp', liveKeycaps3d: true },
   sound: { piano: true, sustain: false, autoLevel: true, reverb: 0.35, tone: 0, volume: 1 },
-  export: { aspect: 'fill', audio: true, quality: '1080', fps: 60, safeGuide: true },   // quality: screen | 1080 | 1440 | 2160 (short side)
+  export: { aspect: '16:9', audio: true, quality: '1080', fps: 60, safeGuide: true },   // quality: screen | 1080 | 1440 | 2160 (short side)
   songSort: 'newest',                // newest | name
   guideSeen: false,                  // the first-run guide opens once, after the first mode choice on the welcome screen
   performance: { lowPower: false },  // slower PCs: lighter live picture (stage-engine setLowPower); videos stay full quality
@@ -69,6 +70,18 @@ export function mergeSettings(saved) {
   if (!['classic', 'porcelain', 'walnut', 'nocturne', 'water', 'pencil'].includes(out.layers.keyFinish)) out.layers.keyFinish = DEFAULT_SETTINGS.layers.keyFinish;
   if (!['off', 'c', 'white', 'all'].includes(out.noteLabels.keyLabels)) out.noteLabels.keyLabels = DEFAULT_SETTINGS.noteLabels.keyLabels;
   if (!['sharp', 'flat', 'letter', 'solfege'].includes(out.noteLabels.format)) out.noteLabels.format = DEFAULT_SETTINGS.noteLabels.format;
+  if (!['fill', '16:9', '9:16', '1:1'].includes(out.export.aspect)) out.export.aspect = DEFAULT_SETTINGS.export.aspect;
+  if (out.camera === 'closeup') out.camera = 'focusBoth';
+  else if (out.camera === 'vertical916' || out.camera === 'custom') out.camera = 'auto';
+  const cleanSlots = { s1: null, s2: null };
+  for (const k of ['s1', 's2']) {
+    const s = saved?.cameraSlots?.[k];
+    if (isObj(s) && Array.isArray(s.target) && s.target.length === 3 && s.target.every(Number.isFinite) &&
+        Number.isFinite(s.distance) && Number.isFinite(s.yaw) && Number.isFinite(s.pitch) && Number.isFinite(s.fov)) {
+      cleanSlots[k] = { target: s.target.slice(0, 3), distance: s.distance, yaw: s.yaw, pitch: s.pitch, fov: s.fov, overhead: !!s.overhead };
+    }
+  }
+  out.cameraSlots = cleanSlots;
   return out;
 }
 export const loadSettings = () => mergeSettings(read(SETTINGS_KEY, {}));

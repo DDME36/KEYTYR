@@ -205,13 +205,43 @@ const FX_NAMES = {
   shockwave: ['คลื่นกระแทกคอร์ด', 'Chord shockwave'], constellation: ['กลุ่มดาวตามทำนอง', 'Melody constellation'],
 };
 // names that come from the engine's tables, in both languages (they were Thai-only in English mode, user 2026-11-21)
-const VIDEO_CAMS = ['auto', 'hands'];
-const CAM_NAMES = { auto: ['ตามโน้ต (อัตโนมัติ)', 'Follow the notes (auto)'], hands: ['เห็นแค่มือ ทั้งคีย์บอร์ด', 'Hands only, whole keyboard'], concert22: ['คอนเสิร์ต (เลนส์ 22°)', 'Concert (22° telephoto)'], concert45: ['คอนเสิร์ต 45°', 'Concert 45°'], top: ['เหนือคีย์', 'Above the keys'], vertical916: ['แนวตั้ง 9:16', 'Vertical 9:16'],
-  sideCinema: ['มุมข้าง', 'Side view'], closeup: ['ใกล้มือ', 'Close-up'], overlayMatch: ['ทับวิดีโอเปียโนจริง', 'Match a real piano video'],
-  grand: ['เต็มตัวเปียโน', 'Whole piano'] };
+const VIDEO_CAMS = ['auto', 'hands', 'focusBoth', 'focusLeft', 'focusRight'];
+const FOCUS_CAM_SIDES = { focusBoth: 'both', focusLeft: 'left', focusRight: 'right' };
+const CAM_NAMES = {
+  auto: ['ตามโน้ต (อัตโนมัติ)', 'Follow notes (auto)'],
+  hands: ['ทั้งคีย์บอร์ด (88 คีย์)', 'Full keyboard (88)'],
+  top: ['เหนือคีย์ (มุมตรง)', 'Top-down (ortho)'],
+  focusBoth: ['สองมือ (ตามมือ)', 'Both hands (track)'],
+  focusLeft: ['มือซ้าย', 'Left hand'],
+  focusRight: ['มือขวา', 'Right hand'],
+  grand: ['เต็มตัวเปียโน', 'Whole piano'],
+  concert45: ['คอนเสิร์ต 45°', 'Concert 45°'],
+  concert22: ['คอนเสิร์ต (22°)', 'Concert (22°)'],
+  sideCinema: ['มุมข้าง', 'Side view'],
+  overlayMatch: ['ทับเปียโนจริง', 'Match real piano'],
+};
 const MOOD_NAMES = { recital: ['ห้องซ้อม', 'Practice room'], 'concert-noir': ['คอนเสิร์ตมืด', 'Concert noir'], 'warm-recital': ['แสงอุ่น', 'Warm recital'],
   'midnight-neon': ['นีออนกลางคืน', 'Midnight neon'], 'studio-clean': ['สตูดิโอสว่าง', 'Clean studio'] };
-const PRESET_NAMES = { recital: ['ฝึกซ้อม · คีย์ล้วน', 'Practice · plain keys'] };
+const PRESET_NAMES = {
+  recital: ['ฝึกซ้อม · คีย์ล้วน', 'Practice · plain keys'],
+  clean: ['สตูดิโอคลีน', 'Studio'],
+  cinema: ['ภาพยนตร์', 'Cinematic'],
+  concert: ['คอนเสิร์ตฮอลล์', 'Concert Hall'],
+  cathedral: ['โถงคริสตัล', 'Crystal Hall'],
+  nocturne: ['แจ๊สยามดึก', 'Midnight Jazz'],
+  arcade: ['อาร์เคดนีออน', 'Arcade Current'],
+  galaxy: ['กาแล็กซี', 'Galaxy'],
+  silk: ['เส้นไหมแสง', 'Silk'],
+  prism: ['ปริซึมสีรุ้ง', 'Prism'],
+  wave: ['คลื่นกังวาน', 'Resonance'],
+  aurora: ['แสงเหนือออโรรา', 'Aurora'],
+  ember: ['เปลวไฟอุ่น', 'Ember'],
+  horizon: ['ขอบฟ้าหลุมดำ', 'Event Horizon'],
+  lotus: ['กลีบบัวจันทร์', 'Moon Lotus'],
+  strings: ['สายสั่นสะท้อน', 'String Resonance'],
+  starlight: ['แสงดาวพร่าง', 'Starlight'],
+  cosmic: ['ห้วงอวกาศ', 'Cosmic'],
+};
 const pick = (table, id, fallback) => table[id]?.[getLang() === 'en' ? 1 : 0] ?? fallback;
 const presetName = id => pick(PRESET_NAMES, id, PRESETS[id]?.name ?? id);
 const fxName = key => (FX_NAMES[key] || [key, key])[getLang() === 'en' ? 1 : 0];
@@ -232,6 +262,7 @@ let settings = loadSettings();
 // A study link gets a clean stage for this tab only. Respect audio and power preferences.
 if (handStudy) settings = mergeSettings({
   sound: settings.sound, performance: settings.performance,
+  camera: { both: 'focusBoth', left: 'focusLeft', right: 'focusRight' }[focusParam] || 'auto',
   layers: { fallingNotes: false, handUnderGlow: false, handStyle: settings.layers.handStyle },
 });
 if (!DEV_UI) settings.layers.skeleton = false;   // a debug layer saved on, with its switch hidden, could not be turned off
@@ -246,7 +277,7 @@ function status(text, kind = '') {
   clearTimeout(statusTimer);
   el.textContent = text || '';
   el.dataset.kind = text ? kind : '';
-  const ttl = { ok: 4000, error: 10000 }[kind];
+  const ttl = { ok: 4000, info: 4000, error: 10000 }[kind];
   if (text && ttl) statusTimer = setTimeout(() => { if (el.textContent === text) status(''); }, ttl);
 }
 $('hud-status').addEventListener('click', () => status(''));
@@ -399,56 +430,84 @@ async function recordAudioStream() {
 }
 
 // ---------- stage ----------
-// a drag on the stage (the engine reports it) takes the camera back from the automatic ones
-const engine = await createStageEngine(stageFrame, { onCameraChange: c => { liveCamCur = null; if (VIDEO_CAMS.includes(settings.camera)) setCameraPreset('top', true, true); syncCameraSliders(c); } });
+// a user drag/wheel on the stage takes the camera into 'custom' mode without overwriting the last chosen preset
+const engine = await createStageEngine(stageFrame, {
+  onCameraChange: (c, fromUser) => {
+    if (fromUser) {
+      liveCamCur = null;
+      activeCamSlot = null;
+      if (settings.camera !== 'custom') setCameraPreset('custom', false, true);
+      syncCameraSlotUi();
+    }
+    syncCameraSliders(c);
+  },
+  onCameraReset: () => { activeCamSlot = null; setCameraPreset(lastCameraPreset); },
+});
 let autoCam = null;
 let wristCam = null;
-let wristZoom = 1;
+let videoZoom = 1;
 let liveCamCur = null;
+let lastCameraPreset = settings.camera && settings.camera !== 'custom' ? settings.camera : 'auto';
+let preTopPreset = 'auto';
+let activeCamSlot = null;
 const stageAspect = () => engine.canvas.width / Math.max(1, engine.canvas.height);
+const safeBottomMargin = () => (settings.export.aspect === '9:16' && settings.export.safeGuide !== false && state.view !== 'edit') ? 0.21 : 0;
 function liveCameraGoal() {
-  const up = !!settings.noteLayout.upright;
+  const up = !!settings.noteLayout.upright, bm = safeBottomMargin();
   if (vkb?.getState().focusRange) {
     const { lo, hi } = vkb.getPlayableRange();
     const xLo = engine.keyX('Key' + lo), xHi = engine.keyX('Key' + hi);
     if (Number.isFinite(xLo) && Number.isFinite(xHi)) {
-      return focusCamera(Math.min(xLo, xHi), Math.max(xLo, xHi), stageAspect(), up);
+      return focusCamera(Math.min(xLo, xHi), Math.max(xLo, xHi), stageAspect(), up, { bottomMargin: bm });
     }
   }
-  return handsCamera(stageAspect(), up);
+  return handsCamera(stageAspect(), up, bm);
 }
 // the video cameras (keytyr-camera.mjs) are set every frame from song time; the frame's own draw shows them
 function applyVideoCamera(dt = 0) {
-  const up = !!settings.noteLayout.upright;
+  const up = !!settings.noteLayout.upright, bm = safeBottomMargin(), aspect = stageAspect();
   if (settings.camera === 'auto' && state.view === 'live') {
     const goal = liveCameraGoal();
+    const goalDist = Math.max(0.16, Math.min(5.0, goal.distance * videoZoom));
     if (dt <= 0 || !liveCamCur) {
-      liveCamCur = { ...goal, target: [...goal.target] };
+      liveCamCur = { ...goal, distance: goalDist, target: [...goal.target] };
       return engine.setCameraState({ ...liveCamCur, overhead: false }, false);
     }
     const diff = Math.max(
       Math.abs(goal.target[0] - liveCamCur.target[0]),
       Math.abs(goal.target[1] - liveCamCur.target[1]),
       Math.abs(goal.target[2] - liveCamCur.target[2]),
-      Math.abs(goal.distance - liveCamCur.distance),
+      Math.abs(goalDist - liveCamCur.distance),
       Math.abs(goal.pitch - liveCamCur.pitch),
       Math.abs(goal.fov - liveCamCur.fov),
     );
     if (diff < 1e-4) return false;
     const a = 1 - Math.exp(-dt * 11);
     liveCamCur.target = liveCamCur.target.map((v, i) => v + (goal.target[i] - v) * a);
-    liveCamCur.distance += (goal.distance - liveCamCur.distance) * a;
+    liveCamCur.distance += (goalDist - liveCamCur.distance) * a;
     liveCamCur.pitch += (goal.pitch - liveCamCur.pitch) * a;
     liveCamCur.yaw += (goal.yaw - liveCamCur.yaw) * a;
     liveCamCur.fov += (goal.fov - liveCamCur.fov) * a;
     return engine.setCameraState({ ...liveCamCur, overhead: false }, false);
   }
-  if (settings.camera === 'auto' && wristCam && state.view === 'file') {
-    const c = wristCam(state.time, stageAspect(), focusSide);
-    return engine.setCameraState({ ...c, distance: c.distance * wristZoom, overhead: false }, false);
+  const focus = FOCUS_CAM_SIDES[settings.camera];
+  if (focus && wristCam && state.view === 'file') {
+    const c = wristCam(state.time, aspect, focus);
+    const dist = Math.max(0.16, Math.min(5.0, c.distance * videoZoom));
+    const target = [...c.target];
+    if (bm > 0 && focus === 'both') target[2] += dist * Math.tan((c.fov * Math.PI / 180) / 2) * (bm * 1.45);
+    return engine.setCameraState({ ...c, target, distance: dist, overhead: false }, false);
   }
-  if (settings.camera === 'auto' && autoCam) return engine.setCameraState({ ...autoCam.sample(state.time, stageAspect(), up), overhead: false }, false);
-  if (settings.camera === 'hands') return engine.setCameraState({ ...handsCamera(stageAspect(), up), overhead: false }, false);
+  if (settings.camera === 'auto' || (focus && !wristCam)) {
+    if (autoCam) {
+      const c = autoCam.sample(state.time, aspect, up, bm);
+      return engine.setCameraState({ ...c, distance: Math.max(0.16, Math.min(5.0, c.distance * videoZoom)), overhead: false }, false);
+    }
+  }
+  if (settings.camera === 'hands') {
+    const c = handsCamera(aspect, up, bm);
+    return engine.setCameraState({ ...c, distance: Math.max(0.16, Math.min(5.0, c.distance * videoZoom)), overhead: false }, false);
+  }
   return false;
 }
 
@@ -479,8 +538,10 @@ function layoutStage() {
   let w = W, h = H;
   if (r) { if (W / H > r) w = Math.round(H * r); else h = Math.round(W / r); }
   stageFrame.style.width = `${w}px`; stageFrame.style.height = `${h}px`;
+  stageFrame.classList.toggle('is-framed', w < W - 2 || h < H - 2);
   engine.resize(w, h);
   if (applyVideoCamera()) engine.draw();
+  if (state.ready) syncExportControls();
 }
 new ResizeObserver(layoutStage).observe(stageWell);
 document.addEventListener('fullscreenchange', layoutStage);
@@ -489,8 +550,9 @@ document.addEventListener('fullscreenchange', layoutStage);
 const persist = () => { if (!handStudy) saveSettings(settings); };
 function applyLayers() {
   const live = state.view === 'live';
+  const showGrandCase = settings.camera === 'grand' && settings.layers.keys && !['water', 'nocturne', 'pencil'].includes(settings.layers.keyFinish);
   const applying = engine.setLayers({
-    ...settings.layers, pianoCase: false,
+    ...settings.layers, pianoCase: showGrandCase,
     hands: settings.layers.hands && !live,
     songNotes: !live,
     alphaBg: settings.background.mode === 'transparent',
@@ -594,7 +656,7 @@ document.querySelectorAll('[data-upright]').forEach(b => {
     settings.noteLayout.upright = b.dataset.upright === '1';
     persist();
     engine.setEffects({ upright: settings.noteLayout.upright });
-    if (settings.noteLayout.upright && settings.camera === 'top') setCameraPreset('concert45');
+    if (settings.noteLayout.upright && settings.camera === 'top') setCameraPreset('hands');
     else if (VIDEO_CAMS.includes(settings.camera)) { applyVideoCamera(); engine.draw(); syncCameraSliders(); }
     syncLayoutControls();
     previewCtrl?.kick();
@@ -668,6 +730,8 @@ function applyAll() {
   syncSoundControls();
   $('exp-audio').checked = settings.export.audio;
   syncExportControls();
+  syncCameraSlotUi();
+  syncCameraButtons();
   engine.setLowPower(settings.performance.lowPower);
   $('opt-lowpower').checked = settings.performance.lowPower;
 }
@@ -785,15 +849,19 @@ function ensurePreview() {
 }
 
 const CURATED_PALETTES = ['aurora', 'amethyst gold', 'dynamic blue', 'ember', 'jazz club', 'retro arcade', 'rose gold', 'sunset', 'forest light'];
+const FEATURED_PRESETS = ['recital', 'clean', 'cinema', 'concert', 'cathedral', 'nocturne'];
 const presetHost = $('preset-grid');
-for (const [id, spec] of Object.entries(PRESETS)) {
+const presetMoreHost = $('preset-grid-more');
+const allPresetIds = [...FEATURED_PRESETS.filter(id => id in PRESETS), ...Object.keys(PRESETS).filter(id => !FEATURED_PRESETS.includes(id))];
+for (const id of allPresetIds) {
   const b = Object.assign(document.createElement('button'), { type: 'button', className: 'choice-btn preset-choice', textContent: presetName(id) });
   b.dataset.preset = id;
   b.style.setProperty('--swatch', presetSwatch(id));
   b.onclick = () => choosePreset(id);
   hoverPreview(b, () => presetOptions(id), () => presetName(id));
-  presetHost.appendChild(b);
+  (FEATURED_PRESETS.includes(id) || !presetMoreHost ? presetHost : presetMoreHost).appendChild(b);
 }
+if ($('more-presets-count') && presetMoreHost) $('more-presets-count').textContent = String(presetMoreHost.children.length);
 function choosePreset(id) {
   manualColorTab = null;
   settings.preset = id; settings.fx = null; persist();
@@ -1273,8 +1341,9 @@ function buildEffectList() {
         tuneBtn.type = 'button';
         tuneBtn.className = 'fx-tune-btn';
         tuneBtn.dataset.fxTune = key;
-        tuneBtn.title = t('fx.tuneItem');
-        tuneBtn.setAttribute('aria-label', t('fx.tuneItem'));
+        const tuneLabel = `${t('fx.tuneItem')}: ${fxName(key)}`;
+        tuneBtn.title = tuneLabel;
+        tuneBtn.setAttribute('aria-label', tuneLabel);
         tuneBtn.setAttribute('aria-expanded', String(fxExpandedKeys.has(key)));
         tuneBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5.5" cy="4" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="6.5" cy="12" r="1.4" fill="currentColor"/></svg>`;
         const panel = document.createElement('div');
@@ -1364,14 +1433,26 @@ function isolatedEffect(key, mode = 'iso') {
   const base = mode === 'mix' ? { ...engine.getEffects() } : previewBase();
   return { ...base, ...fxTurnOn(key), ...(key === 'bloom' ? { _previewBloomBoost: true } : {}) };
 }
-$('practice-view').onclick = () => { setMood('recital'); setCameraPreset('top'); };
+$('practice-view').onclick = () => {
+  setMood('recital');
+  settings.exposure = 1.08;
+  settings.lighting = { ...LIGHT_DEFAULTS, shadowOn: true };
+  engine.setExposure(1.08);
+  persist();
+  applyLighting();
+  syncLayerControls();
+};
 const sliders = [
   ['sl-barwidth', 'out-barwidth', 'barWidth', 0.8],
   ['sl-intensity', 'out-intensity', 'intensity', 0.8],
   ['sl-fall', 'out-fall', 'fallSeconds', 2.6],
   ['sl-lane', 'out-lane', 'laneTop', 1],   // where the notes start, as a share of the picture height (1 = top edge)
 ];
-for (const [el, out, key] of sliders) $(el).oninput = () => { $(out).textContent = (+$(el).value).toFixed(2); changeEffects({ [key]: +$(el).value }); };
+const fmtEffectSlider = (key, v) => key === 'laneTop' ? `${Math.round(v * 100)}%` : v.toFixed(2);
+for (const [el, out, key, def] of sliders) {
+  $(el).oninput = () => { $(out).textContent = fmtEffectSlider(key, +$(el).value); changeEffects({ [key]: +$(el).value }); };
+  $(el).ondblclick = () => { $(el).value = String(def); $(el).oninput(); };
+}
 function bindHexInput(el, applyHex, fallbackFn) {
   el.addEventListener('input', () => {
     const hex = normalizeHex(el.value);
@@ -1525,6 +1606,11 @@ function syncGradientControls(fx) {
 function syncEffectControls() {
   const fx = engine.getEffects();
   document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b.dataset.preset === settings.preset && !settings.fx));
+  const moreCnt = $('more-presets-count');
+  if (moreCnt && presetMoreHost) {
+    const inMore = !settings.fx && Boolean(presetMoreHost.querySelector(`[data-preset="${CSS.escape(settings.preset || '')}"]`));
+    moreCnt.classList.toggle('zero', !inMore);
+  }
   const naturalTab = fx.theme === 'custom-gradient' ? 'gradient'
     : (palettes[fx.theme] || SPECIAL_THEMES[fx.theme]) ? 'palettes'
     : 'hands';
@@ -1567,7 +1653,7 @@ function syncEffectControls() {
   });
   styleHost.querySelectorAll('[data-note-style]').forEach(b => b.classList.toggle('active', b.dataset.noteStyle === (fx.noteStyle || 'glow')));
   surfaceSel.value = (fx.surface in SURFACE_CHOICES) ? fx.surface : 'None';
-  for (const [el, out, key, d] of sliders) { $(el).value = fx[key] ?? d; $(out).textContent = (+$(el).value).toFixed(2); }
+  for (const [el, out, key, d] of sliders) { $(el).value = fx[key] ?? d; $(out).textContent = fmtEffectSlider(key, +$(el).value); }
   const leftHex = normalizeHex(fx.left) || '#4caeff';
   const rightHex = normalizeHex(fx.right) || '#ffc681';
   $('col-left').value = leftHex;
@@ -1729,10 +1815,13 @@ function syncLayerControls() {
   const l = settings.layers;
   $('key-finish').value = l.keyFinish;
   $('stage-grand').hidden = l.keyFinish!=='water';
+  const hasHands = !!state.motion?.hands;
   $('hand-style').value = l.handStyle;
-  $('hand-style').disabled = !state.motion?.hands;
-  $('hand-style').parentElement.hidden = !state.motion?.hands;
-  $('hand-demo').hidden = !!state.motion?.hands;
+  $('hand-style').disabled = !hasHands;
+  const hsRow = $('hand-style-row') || $('hand-style').closest('label');
+  if (hsRow) hsRow.hidden = !hasHands;
+  $('hand-demo').hidden = hasHands;
+  $('btn-build')?.classList.toggle('primary', !hasHands && Boolean(state.motion?.notes?.length || state.midiAnalysis));
   document.querySelectorAll('[data-layer]').forEach(c => { c.checked = !!l[c.dataset.layer]; });
   document.querySelectorAll('[data-recipe]').forEach(b => {
     const r = RECIPES[b.dataset.recipe];
@@ -1747,35 +1836,154 @@ function syncLayerControls() {
 }
 
 // ---------- camera tab ----------
+const CAM_ICONS = {
+  auto: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  hands: '<rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 7v5M10 7v5M14 7v5M18 7v5"/>',
+  top: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/>',
+  focusBoth: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="9.5" cy="12" r="1.6"/><circle cx="14.5" cy="12" r="1.6"/>',
+  focusLeft: '<path d="M4 9V5h4M4 15v4h4"/><circle cx="10" cy="12" r="2.2"/><path d="M16 12h4"/>',
+  focusRight: '<path d="M20 9V5h-4M20 15v4h-4"/><circle cx="14" cy="12" r="2.2"/><path d="M4 12h4"/>',
+  grand: '<path d="M4 17V7h8a6 6 0 0 1 6 6v4H4z"/><path d="M4 13h14"/>',
+  concert45: '<path d="M4 16l8-8 8 8"/><path d="M2 19h20"/>',
+  concert22: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/>',
+  sideCinema: '<path d="M3 17l18-5v5H3z"/><circle cx="7" cy="9" r="2"/>',
+  overlayMatch: '<rect x="3" y="5" width="12" height="10" rx="1.5"/><rect x="9" y="9" width="12" height="10" rx="1.5"/>',
+};
+const CAM_GROUPS = [
+  ['camera.group.main', ['auto', 'hands', 'top']],
+  ['camera.group.focus', ['focusBoth', 'focusLeft', 'focusRight']],
+  ['camera.group.cinema', ['grand', 'concert45', 'concert22', 'sideCinema', 'overlayMatch']],
+];
 const camHost = $('cam-grid');
-for (const [id, spec] of [...VIDEO_CAMS.map(v => [v, { label: v }]), ...Object.entries(CAMERA_PRESETS)]) {
-  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'choice-btn', textContent: spec.label });
-  b.dataset.cam = id;
-  b.onclick = () => setCameraPreset(id);
-  camHost.appendChild(b);
+for (const [labelKey, ids] of CAM_GROUPS) {
+  const wrap = Object.assign(document.createElement('div'), { className: 'cam-group' });
+  const lbl = Object.assign(document.createElement('h4'), { className: 'cam-group-label' });
+  lbl.dataset.i18n = labelKey;
+  lbl.textContent = t(labelKey);
+  const grid = Object.assign(document.createElement('div'), { className: 'grid-2' });
+  for (const id of ids) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'choice-btn cam-btn' });
+    b.dataset.cam = id;
+    b.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CAM_ICONS[id] || ''}</svg><span class="cam-label"></span>`;
+    b.querySelector('.cam-label').textContent = pick(CAM_NAMES, id, CAMERA_PRESETS[id]?.label || id);
+    b.onclick = () => setCameraPreset(id);
+    grid.appendChild(b);
+  }
+  wrap.append(lbl, grid);
+  camHost.appendChild(wrap);
+}
+function syncCameraButtons() {
+  const canTrack = Boolean(wristCam && state.view === 'file');
+  document.querySelectorAll('[data-cam]').forEach(b => {
+    const id = b.dataset.cam;
+    const isFocus = id in FOCUS_CAM_SIDES;
+    b.disabled = isFocus && !canTrack;
+    b.title = b.disabled ? t('camera.needHands') : pick(CAM_NAMES, id, CAMERA_PRESETS[id]?.label || id);
+    const active = id === settings.camera;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+  if ($('cam-custom-badge')) $('cam-custom-badge').hidden = settings.camera !== 'custom';
+  if ($('top-view')) {
+    const isTop = settings.camera === 'top';
+    $('top-view').classList.toggle('active', isTop);
+    $('top-view').setAttribute('aria-pressed', String(isTop));
+  }
+}
+function syncCameraSlotUi() {
+  for (const [idx, key] of [['1', 's1'], ['2', 's2']]) {
+    const saved = settings.cameraSlots?.[key];
+    const loadBtn = $(`cam-slot-load-${idx}`);
+    const saveBtn = $(`cam-slot-save-${idx}`);
+    if (loadBtn) {
+      loadBtn.disabled = !saved;
+      loadBtn.textContent = t(saved ? 'camera.slot' : 'camera.slotEmpty', { n: idx });
+      loadBtn.classList.toggle('active', activeCamSlot === key && settings.camera === 'custom');
+    }
+    if (saveBtn) {
+      const lbl = t('camera.slotSave', { n: idx });
+      saveBtn.title = lbl;
+      saveBtn.setAttribute('aria-label', lbl);
+    }
+  }
+}
+for (const [idx, key] of [['1', 's1'], ['2', 's2']]) {
+  $(`cam-slot-save-${idx}`)?.addEventListener('click', () => {
+    settings.cameraSlots = { ...(settings.cameraSlots || { s1: null, s2: null }), [key]: { ...engine.getCameraState() } };
+    activeCamSlot = key;
+    persist();
+    syncCameraSlotUi();
+    status(t('camera.slotSaved', { n: idx }), 'ok');
+  });
+  $(`cam-slot-load-${idx}`)?.addEventListener('click', () => {
+    const saved = settings.cameraSlots?.[key];
+    if (!saved) return;
+    liveCamCur = null;
+    settings.camera = 'custom';
+    activeCamSlot = key;
+    engine.setCameraState(saved);
+    syncCameraButtons();
+    syncCameraSlotUi();
+    syncCameraSliders();
+  });
+}
+function defaultCameraStateFor(id) {
+  const up = !!settings.noteLayout.upright, bm = safeBottomMargin(), aspect = stageAspect();
+  if (id in FOCUS_CAM_SIDES && wristCam) return wristCam(state.time, aspect, FOCUS_CAM_SIDES[id]);
+  if (id === 'auto' && autoCam) return autoCam.sample(state.time, aspect, up, bm);
+  if (id === 'hands' || id === 'auto') return handsCamera(aspect, up, bm);
+  const p = CAMERA_PRESETS[id] || CAMERA_PRESETS.top;
+  return { target: p.target, panX: p.target[0], panZ: p.target[2], distance: p.distance, yaw: p.yaw, pitch: p.pitch, fov: p.fov };
 }
 function setCameraPreset(id, save = true, keep = false) {
-  if (!CAMERA_PRESETS[id] && !VIDEO_CAMS.includes(id)) id = 'top';
+  if (id === 'closeup') id = wristCam ? 'focusBoth' : 'auto';
+  else if (id === 'vertical916') { if (!keep) setAspect('9:16', save); id = 'auto'; }
+  if (id !== 'custom' && !CAMERA_PRESETS[id] && !VIDEO_CAMS.includes(id)) id = 'top';
+  if (id in FOCUS_CAM_SIDES && state.motion && (!wristCam || state.view !== 'file')) id = 'auto';
+  const prev = settings.camera;
+  if (id !== 'custom') {
+    lastCameraPreset = id;
+    videoZoom = 1;
+    activeCamSlot = null;
+    if (id in FOCUS_CAM_SIDES) focusSide = FOCUS_CAM_SIDES[id];
+  }
   settings.camera = id;
-  syncFocusButtons();
   liveCamCur = null;
-  document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('active', b.dataset.cam === id));
+  syncFocusButtons();
+  syncCameraButtons();
+  syncCameraSlotUi();
+  if ((prev === 'grand') !== (id === 'grand')) applyLayers();
   if (VIDEO_CAMS.includes(id)) { applyVideoCamera(); engine.draw(); }
-  else if (!keep) engine.setCameraPreset(id);         // keep: the user just moved the view, leave it where it is
+  else if (id !== 'custom' && !keep) engine.setCameraPreset(id);
   syncCameraSliders();
-  if (save) persist();
+  if (save && id !== 'custom') persist();
 }
-const CAM = [['cam-fov', 'out-fov', 'fov', v => `${Math.round(v)}°`], ['cam-pitch', 'out-pitch', 'pitch', v => v.toFixed(2)],
-  ['cam-yaw', 'out-yaw', 'yaw', v => v.toFixed(2)], ['cam-dist', 'out-dist', 'distance', v => `${v.toFixed(2)} m`],
+const radDeg = v => `${Math.round(v * 180 / Math.PI)}°`;
+const CAM = [['cam-fov', 'out-fov', 'fov', v => `${Math.round(v)}°`], ['cam-pitch', 'out-pitch', 'pitch', radDeg],
+  ['cam-yaw', 'out-yaw', 'yaw', radDeg], ['cam-dist', 'out-dist', 'distance', v => `${v.toFixed(2)} m`],
   ['cam-panx', 'out-panx', 'panX', v => `${v.toFixed(2)} m`], ['cam-panz', 'out-panz', 'panZ', v => `${v.toFixed(2)} m`]];
-for (const [el, out, key, f] of CAM) $(el).oninput = () => {
-  if (VIDEO_CAMS.includes(settings.camera)) setCameraPreset('top', true, true);   // tuning by hand takes over from auto
-  $(out).textContent = f(+$(el).value); engine.setCameraState({ [key]: +$(el).value });
-};
+for (const [el, out, key, f] of CAM) {
+  $(el).oninput = () => {
+    activeCamSlot = null;
+    if (settings.camera !== 'custom') setCameraPreset('custom', false, true);
+    syncCameraSlotUi();
+    $(out).textContent = f(+$(el).value);
+    const patch = { [key]: +$(el).value };
+    if (key === 'pitch' || key === 'yaw') patch.overhead = false;
+    engine.setCameraState(patch);
+  };
+  $(el).ondblclick = () => {
+    const def = defaultCameraStateFor(lastCameraPreset);
+    const val = key === 'panX' ? (def.target?.[0] ?? def.panX ?? 0) : key === 'panZ' ? (def.target?.[2] ?? def.panZ ?? 0) : def[key];
+    if (!Number.isFinite(val)) return;
+    $(el).value = String(val);
+    $(el).oninput();
+  };
+}
 function syncCameraSliders(c = engine.getCameraState()) {
   for (const [el, out, key, f] of CAM) { $(el).value = c[key]; $(out).textContent = f(+c[key]); }
 }
-$('btn-cam-reset').onclick = () => setCameraPreset(settings.camera);
+$('btn-cam-reset').onclick = () => { activeCamSlot = null; setCameraPreset(lastCameraPreset); };
 $('btn-fullscreen').onclick = () => stageFrame.requestFullscreen().catch(e => fail(e));
 
 // ---------- inspector & A/B compare ----------
@@ -1818,12 +2026,18 @@ function endAbCompare() {
   window.addEventListener('blur', endAbCompare);
 }
 
+function activeInspectorTab() {
+  return document.querySelector('#inspector [data-tab].active')?.dataset.tab || 'effects';
+}
 function setInspector(open) {
   $('inspector').hidden = !open;
   $('btn-visuals').setAttribute('aria-expanded', String(open));
   if (!open) endAbCompare();
-  if (open && document.querySelector('[data-panel="effects"].active')) ensurePreview();
+  const tab = activeInspectorTab();
+  if ($('fx-preview-card')) $('fx-preview-card').hidden = tab !== 'effects' && tab !== 'look';
+  if (open && (tab === 'effects' || tab === 'look')) ensurePreview();
   if (open) closeOverlays('inspector');
+  requestAnimationFrame(layoutStage);
 }
 // one floating surface at a time (menus, look & effects panel, build queue): opening one closes the others, so nothing
 // ever stacks on the right side (user 2026-11-21 and 2026-11-23)
@@ -1851,11 +2065,31 @@ $('btn-visuals').onclick = () => {
 };
 document.querySelectorAll('[data-tab]').forEach(b => {
   b.onclick = () => {
+    const tab = b.dataset.tab;
     document.querySelectorAll('[data-tab]').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', String(x === b)); });
-    document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('active', p.dataset.panel === b.dataset.tab));
-    if (b.dataset.tab === 'effects' && !$('inspector').hidden) ensurePreview();
+    document.querySelectorAll('[data-panel]').forEach(p => {
+      const on = p.dataset.panel === tab;
+      p.classList.toggle('active', on);
+      p.hidden = !on;
+    });
+    if ($('fx-preview-card')) $('fx-preview-card').hidden = tab !== 'effects' && tab !== 'look';
+    if ((tab === 'effects' || tab === 'look') && !$('inspector').hidden) ensurePreview();
   };
 });
+// Keyboard arrow navigation for every ARIA tablist (mode switcher, inspector tabs, colour mode tabs)
+for (const tl of document.querySelectorAll('[role="tablist"]')) {
+  tl.addEventListener('keydown', e => {
+    const tabs = [...tl.querySelectorAll('[role="tab"]:not(:disabled)')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    if (next >= 0) { e.preventDefault(); tabs[next].focus(); tabs[next].click(); }
+  });
+}
 $('btn-reset-all').onclick = async () => {
   if (!(await appConfirm({ title: t('confirm.resetTitle'), message: t('reset.ask'), confirmText: t('confirm.resetOk'), danger: true }))) return;
   manualColorTab = null;
@@ -1953,6 +2187,9 @@ function applyView(view) {
     syncKeyLabels();
   }
   if (view === 'edit') { setInspector(false); syncEditSongPill(); openEditor(); }
+  if (view === 'live' && settings.camera in FOCUS_CAM_SIDES) setCameraPreset('auto', false);
+  syncCameraButtons();
+  syncEditSongPill();
   syncSafeGuide();
   syncExportDestUi();
   layoutStage();
@@ -2171,7 +2408,9 @@ vkb = createVirtualKeyboard($('vkb-dock'), {
   onFocusToggle(next) {
     if (settings.camera !== 'auto') {
       settings.camera = 'auto';
-      document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('active', b.dataset.cam === 'auto'));
+      lastCameraPreset = 'auto';
+      videoZoom = 1;
+      syncCameraButtons();
       persist();
       return true;
     }
@@ -2298,12 +2537,12 @@ function toggleLiveDemo() {
   if ($('stage-demo').classList.contains('playing')) stopLiveDemo();
   else triggerLiveDemo();
 }
-$('stage-room').onclick = $('practice-view').onclick;
 function syncFocusButtons() {
   if (!handStudy) return;
   for (const b of document.querySelectorAll('[data-wrist]')) {
     b.hidden = !wristCam;
-    const active = settings.camera === 'auto' && b.dataset.wrist === focusSide;
+    const camId = { both: 'focusBoth', left: 'focusLeft', right: 'focusRight' }[b.dataset.wrist];
+    const active = settings.camera === camId;
     b.classList.toggle('on', active);
     b.setAttribute('aria-pressed', String(active));
     b.textContent = pick(focusNames, b.dataset.wrist);
@@ -2314,20 +2553,32 @@ if (handStudy) {
   for (const side of Object.keys(focusNames)) {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip file-only' });
     b.dataset.wrist = side;
-    b.onclick = () => { focusSide = side; wristZoom = 1; setCameraPreset('auto'); b.blur(); };
-    $('stage-room').before(b);
+    b.onclick = () => {
+      focusSide = side;
+      setCameraPreset({ both: 'focusBoth', left: 'focusLeft', right: 'focusRight' }[side], false);
+      b.blur();
+    };
+    $('top-view')?.before(b);
   }
 }
-$('stage-grand').onclick = () => setCameraPreset('grand');
-if ($('top-view')) $('top-view').onclick = () => setCameraPreset('top');
-for (const [id, factor] of [['stage-near', .82], ['stage-far', 1/.82]]) {
+$('stage-grand').onclick = () => { $('stage-grand').blur(); setCameraPreset('grand'); };
+if ($('top-view')) $('top-view').onclick = () => {
+  $('top-view').blur();
+  if (settings.camera === 'top') setCameraPreset(preTopPreset === 'top' ? 'auto' : preTopPreset);
+  else {
+    preTopPreset = settings.camera === 'custom' ? lastCameraPreset : settings.camera;
+    setCameraPreset('top');
+  }
+};
+for (const [id, factor] of [['stage-near', 0.84], ['stage-far', 1 / 0.84]]) {
   $(id).onclick = () => {
-    if (wristCam && settings.camera === 'auto' && state.view === 'file') {
-      wristZoom = Math.max(.6, Math.min(2.5, wristZoom * factor));
+    $(id).blur();
+    if (VIDEO_CAMS.includes(settings.camera)) {
+      videoZoom = Math.max(0.55, Math.min(2.2, videoZoom * factor));
       applyVideoCamera(); engine.draw(); syncCameraSliders();
       return;
     }
-    const distance = Math.max(.16, Math.min(5.0, engine.getCameraState().distance * factor));
+    const distance = Math.max(0.16, Math.min(5.0, engine.getCameraState().distance * factor));
     engine.setCameraState({ distance });
     syncCameraSliders();
   };
@@ -2407,11 +2658,16 @@ const defaultSong = () => CURATED_ORDER.find(n => allFixtures.some(f => f.name =
   || allFixtures.find(f => isBuiltFixture(f.name))?.name || allFixtures[0]?.name;
 
 function syncEditSongPill() {
-  const pill = $('edit-song-pill');
-  if (!pill) return;
   const label = state.fileLabel || (state.fixtureName ? songName(state.fixtureName) : '');
-  pill.textContent = label;
-  pill.title = label;
+  const pill = $('edit-song-pill');
+  if (pill) { pill.textContent = label; pill.title = label; }
+  const sumLbl = $('song-summary-label');
+  if (sumLbl) {
+    sumLbl.textContent = label || t('song');
+    const sum = sumLbl.parentElement;
+    if (sum) sum.title = label ? `${t('song.pick')} — ${label}` : t('song.pick');
+  }
+  document.title = label && state.view !== 'live' ? `${label} — KEYTYR` : 'KEYTYR';
 }
 
 function formatSongTime(epochSec) {
@@ -2549,7 +2805,7 @@ function renderSongList() {
     row.tabIndex = 0;
     row.dataset.fixture = f.name;
     const open = () => { $('songs').open = false; loadFixture(f.name).catch(e => fail(e)); };
-    row.onclick = e => { if (!e.target.closest('input,button,.song-row-title')) open(); };
+    row.onclick = e => { if (!e.target.closest('input,button')) open(); };
     row.onkeydown = e => {
       if (e.target !== row) return;
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
@@ -2563,7 +2819,7 @@ function renderSongList() {
     titleEl.className = 'song-row-title';
     titleEl.textContent = songName(f.name);
     titleEl.title = t('song.renameHint');
-    titleEl.onclick = e => { e.stopPropagation(); startRename(); };
+    titleEl.ondblclick = e => { e.stopPropagation(); startRename(); };
     top.append(titleEl);
     function startRename() {
       if (top.querySelector('.song-title-input')) return;
@@ -2600,11 +2856,18 @@ function renderSongList() {
       tb.textContent = f.rangeLabel ? f.rangeLabel : t('queue.scope.trial');
       top.append(tb);
     }
+    const acts = document.createElement('span');
+    acts.className = 'song-row-acts';
+    const renBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'bare song-rename', title: t('song.rename') });
+    renBtn.setAttribute('aria-label', `${t('song.rename')}: ${songName(f.name)}`);
+    renBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>';
+    renBtn.onclick = e => { e.stopPropagation(); startRename(); };
     const delBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'bare song-del', title: t('song.delete') });
     delBtn.setAttribute('aria-label', `${t('song.delete')}: ${songName(f.name)}`);
     delBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
     delBtn.onclick = e => { e.stopPropagation(); deleteSongEntry(f); };
-    top.append(delBtn);
+    acts.append(renBtn, delBtn);
+    top.append(acts);
 
     const parts = [
       formatSongTime(f.createdAt || f.mtime),
@@ -2669,8 +2932,10 @@ async function applyMotion(m) {
   Object.assign($('scrubber'), { min: state.tMin, max: state.tMax, value: state.time });
   const loaded = await engine.loadMotion(m);
   autoCam = buildAutoCamera(m, engine.keyX);
-  wristCam = handStudy ? buildWristCamera(m) : null;
-  wristZoom = 1;
+  wristCam = m?.hands ? buildWristCamera(m) : null;
+  videoZoom = 1;
+  if (settings.camera in FOCUS_CAM_SIDES && !wristCam) settings.camera = 'auto';
+  syncCameraButtons();
   applyVideoCamera();
   await applyLayers();
   updateTime(loaded.info);
@@ -2772,8 +3037,15 @@ function openBuildDialog() {
     const baseName = (state.fileLabel || (state.fixtureName ? songName(state.fixtureName) : '')).replace(/\s*\(สร้างใหม่\)\s*|\s*\(new\)\s*/g, '').trim();
     $('build-song-name').value = baseName;
   }
-  $('build-trial-range').textContent = rangeText(trialRange());
-  $('build-full-range').textContent = rangeText({ start: state.tMin, end: state.tMax });
+  const tr = trialRange();
+  $('build-trial-range').textContent = rangeText({ start: tr.start - state.tMin, end: tr.end - state.tMin });
+  $('build-full-range').textContent = rangeText({ start: 0, end: state.tMax - state.tMin });
+  if ($('build-full-time')) {
+    const dur = Math.max(1, state.tMax - state.tMin);
+    const loM = Math.max(1, Math.round(dur / 80)), hiM = Math.max(loM + 1, Math.ceil(dur / 50));
+    const est = getLang() === 'en' ? (dur <= 20 ? '1–2 min' : `${loM}–${hiM} min`) : (dur <= 20 ? '1–2 นาที' : `${loM}–${hiM} นาที`);
+    $('build-full-time').textContent = t('build.fullEst', { est });
+  }
   $('build-dialog').showModal();
 }
 $('build-song-name')?.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
@@ -2993,10 +3265,16 @@ function renderBuildQueue() {
       stepper.append(sp);
     }
 
+    const pctVal = Math.max(2, Math.min(100, Math.round(runningJob.pct ?? 2)));
     const meter = document.createElement('div');
     meter.className = 'queue-meter';
+    meter.setAttribute('role', 'progressbar');
+    meter.setAttribute('aria-valuemin', '0');
+    meter.setAttribute('aria-valuemax', '100');
+    meter.setAttribute('aria-valuenow', String(pctVal));
+    meter.setAttribute('aria-label', t('queue.pill.running', { pct: pctVal }));
     const bar = document.createElement('i');
-    bar.style.width = `${Math.max(2, Math.min(100, runningJob.pct ?? 2))}%`;
+    bar.style.width = `${pctVal}%`;
     meter.append(bar);
 
     const meta = document.createElement('div');
@@ -3343,24 +3621,34 @@ async function play() {
   if (state.playing || !state.motion) return;
   if (state.time >= state.tMax - 0.005) state.time = state.tMin;
   state.playing = true; updatePlayUi();
-  if (!settings.sound.piano) status(t('sound.off'), 'ok');
+  if (!settings.sound.piano) status(t('sound.off'), 'info');
   try { await startAudio(); }
   catch (err) { status(t('sound.failed', { msg: friendlyError(err) }), 'error'); }   // the hands keep playing, silently
 }
-$('btn-play').onclick = () => (state.playing ? pause() : play());
-$('btn-back').onclick = () => seekTo(state.time - 1);
-$('btn-fwd').onclick = () => seekTo(state.time + 1);
+$('btn-play').onclick = () => { $('btn-play').blur(); state.playing ? pause() : play(); };
+$('btn-back').onclick = () => { $('btn-back').blur(); seekTo(state.time - 1); };
+$('btn-fwd').onclick = () => { $('btn-fwd').blur(); seekTo(state.time + 1); };
 $('speed-select').onchange = () => { if (state.playing) { stopAudio(); startAudio().catch(() => {}); } };
 $('scrubber').oninput = () => seekTo(+$('scrubber').value);
 
 // ---------- export ----------
 function syncSafeGuide() {
   const isVertical = settings.export.aspect === '9:16';
+  const on = settings.export.safeGuide !== false;
   if ($('row-safe-guide')) $('row-safe-guide').hidden = !isVertical;
-  if ($('exp-safe-guide')) $('exp-safe-guide').checked = settings.export.safeGuide !== false;
-  if ($('safe-guide')) $('safe-guide').hidden = !(isVertical && settings.export.safeGuide !== false && state.view !== 'edit');
+  if ($('cam-row-safe-guide')) $('cam-row-safe-guide').hidden = !isVertical;
+  if ($('exp-safe-guide')) $('exp-safe-guide').checked = on;
+  if ($('cam-safe-guide')) $('cam-safe-guide').checked = on;
+  if ($('safe-guide')) $('safe-guide').hidden = !(isVertical && on && state.view !== 'edit');
 }
-$('exp-safe-guide').onchange = () => { settings.export.safeGuide = $('exp-safe-guide').checked; persist(); syncSafeGuide(); };
+for (const id of ['exp-safe-guide', 'cam-safe-guide']) {
+  $(id)?.addEventListener('change', e => {
+    settings.export.safeGuide = e.target.checked;
+    persist();
+    syncSafeGuide();
+    if (applyVideoCamera()) engine.draw();
+  });
+}
 
 function setAspect(a, save = true) {
   settings.export.aspect = a;
@@ -3759,6 +4047,7 @@ async function runExport(job) {
   setRecordingUi(exporter.recording);
 }
 $('btn-export-png').onclick = async () => {
+  $('export-menu').open = false;
   const btn = $('btn-export-png');
   btn.disabled = true;
   try { await exporter.png(); }
@@ -3766,6 +4055,7 @@ $('btn-export-png').onclick = async () => {
   finally { btn.disabled = false; }
 };
 $('btn-record').onclick = async () => {
+  $('export-menu').open = false;
   if (exporter.recording) {
     exporter.cancel();
     try { await exporter.toggle(); } catch (e) { status(t('record.failed', { msg: friendlyError(e) }), 'error'); }
@@ -3786,9 +4076,15 @@ function refreshLanguage() {
   $('btn-lang').textContent = getLang() === 'th' ? 'TH' : 'EN';
   document.querySelectorAll('#welcome-lang [data-lang]').forEach(b => b.classList.toggle('active', b.dataset.lang === getLang()));
   buildEffectList(); renderMyPresets(); renderDevices(); updatePlayUi(); setRecordingUi(exporter.recording); applyLighting();
-  document.querySelectorAll('[data-cam]').forEach(b => { b.textContent = pick(CAM_NAMES, b.dataset.cam, CAMERA_PRESETS[b.dataset.cam]?.label); });
+  document.querySelectorAll('[data-cam]').forEach(b => {
+    const lbl = b.querySelector('.cam-label');
+    const txt = pick(CAM_NAMES, b.dataset.cam, CAMERA_PRESETS[b.dataset.cam]?.label);
+    if (lbl) lbl.textContent = txt; else b.textContent = txt;
+  });
+  syncCameraButtons();
+  syncCameraSlotUi();
   document.querySelectorAll('[data-mood]').forEach(b => { b.textContent = pick(MOOD_NAMES, b.dataset.mood, LIGHTING_MOODS[b.dataset.mood]?.label); });
-  presetHost.querySelectorAll('[data-preset]').forEach(b => { b.textContent = presetName(b.dataset.preset); });
+  document.querySelectorAll('[data-preset]').forEach(b => { if (!b.dataset.preset.startsWith('my:')) b.textContent = presetName(b.dataset.preset); });
   styleHost.querySelectorAll('[data-note-style]').forEach(b => { b.textContent = pick(NOTE_STYLES, b.dataset.noteStyle, b.dataset.noteStyle); });
   for (const opt of surfaceSel.options) opt.textContent = pick(SURFACE_CHOICES, opt.value, opt.value);
   paletteHost.querySelectorAll('[data-theme]').forEach(b => { if (THEME_NAMES[b.dataset.theme]) b.textContent = pick(THEME_NAMES, b.dataset.theme, b.dataset.theme); });
@@ -3838,9 +4134,13 @@ addEventListener('keydown', e => {
     else if (e.code === 'ArrowLeft') { e.preventDefault(); seekTo(state.time - (e.shiftKey ? 0.1 : 1)); }
     else if (e.code === 'ArrowRight') { e.preventDefault(); seekTo(state.time + (e.shiftKey ? 0.1 : 1)); }
   }
-  if (state.view !== 'edit' && !(state.view === 'live' && vkb?.isKeyboardEnabled())) {
+  if (state.view !== 'edit' && !(state.view === 'live' && vkb?.isKeyboardEnabled()) && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.key === '1') setView('live', { animate: true });
     else if (e.key === '2') setView('file', { animate: true });
+    else if (e.code === 'KeyT') $('top-view')?.click();
+    else if (e.code === 'KeyR') $('btn-cam-reset')?.click();
+    else if (e.code === 'KeyV') $('btn-visuals')?.click();
+    else if (e.code === 'KeyF') $('btn-fullscreen')?.click();
   }
 });
 
@@ -3848,6 +4148,12 @@ addEventListener('keydown', e => {
 addEventListener('beforeunload', e => { if (exporter.recording) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- welcome ----------
+function setWelcomeOpen(open) {
+  $('welcome').hidden = !open;
+  for (const el of [document.querySelector('.topbar'), $('workspace-main'), $('transport'), $('vkb-dock')]) {
+    if (el) el.inert = open;
+  }
+}
 // first-run guide (user 2026-11-26: a new user needs to be told the steps): once after the first mode choice, then from ?
 function firstRunGuide() {
   if (settings.guideSeen) return;
@@ -3855,10 +4161,10 @@ function firstRunGuide() {
   $('guide-dialog').showModal();
 }
 $('btn-help').onclick = () => $('guide-dialog').showModal();
-$('welcome-live').onclick = () => { $('welcome').hidden = true; setView('live'); firstRunGuide(); };
+$('welcome-live').onclick = () => { setWelcomeOpen(false); setView('live'); firstRunGuide(); };
 // about / credits: "made by Zentyr", and the piano sound's CC BY 3.0 licence asks for its credit inside the app
 for (const id of ['btn-about', 'welcome-about']) $(id).onclick = () => $('about-dialog').showModal();
-$('welcome-file').onclick = () => { $('welcome').hidden = true; setView('file'); firstRunGuide(); };
+$('welcome-file').onclick = () => { setWelcomeOpen(false); setView('file'); firstRunGuide(); };
 
 // ---------- frame loop ----------
 let lastNow = performance.now();
@@ -3890,6 +4196,7 @@ function frame(now) {
 // ---------- start ----------
 applyI18n();
 enhanceSelects();
+setWelcomeOpen(true);
 const ready = (async () => {
   allFixtures = await Bridge.listFixtures();
   renderSongList();
@@ -3943,8 +4250,8 @@ const ready = (async () => {
     await applyEmptyStage();
   }
   const mode = params.get('mode');
-  if (mode) { $('welcome').hidden = true; setView(mode); }
-  else if (want) $('welcome').hidden = true;   // welcome is up from the first paint (no flash of the half-loaded app on refresh)
+  if (mode) { setWelcomeOpen(false); setView(mode); }
+  else if (want) setWelcomeOpen(false);   // welcome is up from the first paint (no flash of the half-loaded app on refresh)
   state.ready = true;
   requestAnimationFrame(frame);
 })();

@@ -21,18 +21,18 @@
     </button>
 
     <div class="segmented" role="tablist" data-i18n-aria="mode.aria">
-      <button type="button" role="tab" data-mode="live" aria-selected="false">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v6M8 4v4M16 4v4M6 8h12v5a6 6 0 0 1-12 0V8zM12 19v3"/></svg>
+      <button type="button" role="tab" id="tab-mode-live" data-mode="live" aria-selected="false" aria-controls="workspace-main">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 5v8M12 5v8M17 5v8"/></svg>
         <span data-i18n="mode.live"></span>
       </button>
-      <button type="button" role="tab" data-mode="file" class="active" aria-selected="true">
+      <button type="button" role="tab" id="tab-mode-file" data-mode="file" class="active" aria-selected="true" aria-controls="workspace-main">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
         <span data-i18n="mode.file"></span>
       </button>
     </div>
 
     <div class="tools file-only">
-      <details class="menu" id="songs"><summary data-i18n="song"></summary><div class="flyout left song-flyout">
+      <details class="menu" id="songs"><summary data-i18n-title="song.pick" data-i18n-aria="song.pick"><span id="song-summary-label" class="song-summary-label" data-i18n="song"></span></summary><div class="flyout left song-flyout">
         <div class="song-toolbar">
           <div class="song-search-wrap">
             <input id="song-search" type="search" maxlength="80" data-i18n-placeholder="song.search" data-i18n-aria="song.search">
@@ -50,12 +50,12 @@
           <input id="chk-show-dev-songs" type="checkbox">
         </label>
       </div></details>
-      <button type="button" id="btn-open-midi" class="btn needs-studio"><span data-i18n="song.open"></span></button>
-      <button type="button" id="btn-build" class="btn primary needs-studio">
+      <button type="button" id="btn-open-midi" class="btn needs-studio" data-i18n-title="song.open"><span data-i18n="song.open"></span></button>
+      <button type="button" id="btn-build" class="btn needs-studio" data-i18n-title="hands.build" data-i18n-aria="hands.build">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8M6 12a2 2 0 0 0-4 0v3a7 7 0 0 0 14 0v-2a2 2 0 0 0-4 0"/></svg>
         <span data-i18n="hands.build"></span>
       </button>
-      <button type="button" id="btn-edit" class="btn needs-studio">
+      <button type="button" id="btn-edit" class="btn needs-studio" data-i18n-title="notes.edit" data-i18n-aria="notes.edit">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18M3 12h18M3 17h18M8 5v4M15 10v4M11 15v4"/></svg>
         <span data-i18n="notes.edit"></span>
       </button>
@@ -101,11 +101,11 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
         <span data-i18n="export"></span></summary><div class="flyout">
         <span class="slider-head" data-i18n="export.aspect"></span>
-        <div class="segmented">
-          <button type="button" data-aspect="fill" class="active" data-i18n="export.aspectFill">Fill</button>
-          <button type="button" data-aspect="16:9">16:9</button>
+        <div class="segmented" role="group" data-i18n-aria="export.aspect">
+          <button type="button" data-aspect="16:9" class="active">16:9</button>
           <button type="button" data-aspect="9:16">9:16</button>
           <button type="button" data-aspect="1:1">1:1</button>
+          <button type="button" data-aspect="fill" data-i18n="export.aspectFill">Fill</button>
         </div>
         <label class="toggle-item" id="row-safe-guide" hidden>
           <span data-i18n="export.safeGuide"></span>
@@ -153,11 +153,11 @@
           </div>
         </div>
         <hr>
-        <button type="button" id="btn-export-png" class="btn"><span data-i18n="export.png"></span></button>
+        <button type="button" id="btn-record-song" class="btn primary file-only"><span data-i18n="export.song"></span></button>
         <button type="button" id="btn-record" class="btn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>
+          <svg class="rec-dot-svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>
           <span id="txt-record" data-i18n="export.record"></span></button>
-        <button type="button" id="btn-record-song" class="btn file-only"><span data-i18n="export.song"></span></button>
+        <button type="button" id="btn-export-png" class="btn"><span data-i18n="export.png"></span></button>
         <hr class="file-only">
         <button type="button" id="btn-record-layers" class="btn file-only"><span data-i18n="export.layers.go"></span></button>
         <p class="help file-only" data-i18n="export.layers.help"></p>
@@ -210,39 +210,16 @@
   </section>
 
   <main id="workspace-main">
+    <h1 class="sr-only">KEYTYR Studio</h1>
     <section id="stage-well">
       <nav id="stage-actions" data-i18n-aria="stage.controls">
-        <button class="btn" id="stage-room" data-i18n="fx.practice"></button>
-        <button class="btn" id="stage-grand" data-i18n="keys.fullGrand" hidden></button>
-        <button type="button" class="btn" id="top-view" data-i18n="cam.topQuick"></button>
-        <button class="btn" id="stage-near" data-i18n-aria="cam.in">＋</button>
-        <button class="btn" id="stage-far" data-i18n-aria="cam.out">−</button>
-        <button type="button" class="btn" id="stage-note-labels"><span data-i18n="labels.quick"></span></button>
-        <label class="stage-hand-style file-only"><span data-i18n="hand.style"></span>
-          <select id="hand-style" class="compact">
-            <option value="natural4" data-i18n="hand.natural4"></option>
-            <option value="natural5" data-i18n="hand.natural5"></option>
-            <option value="natural6" data-i18n="hand.natural6"></option>
-            <option value="natural2" data-i18n="hand.natural2"></option>
-            <option value="pencil" data-i18n="hand.pencil"></option>
-            <option value="marionette" data-i18n="hand.marionette"></option>
-            <option value="orrery" data-i18n="hand.orrery"></option>
-            <option value="tide" data-i18n="hand.tide"></option>
-            <option value="anime" data-i18n="hand.anime"></option>
-            <option value="bones" data-i18n="hand.bones"></option>
-          </select>
-        </label>
-        <label class="stage-hand-style"><span data-i18n="keys.finish"></span>
-          <select id="key-finish" class="compact">
-            <option value="classic" selected data-i18n="keys.classic"></option>
-            <option value="pencil" data-i18n="keys.pencil"></option>
-            <option value="nocturne" data-i18n="keys.nocturne"></option>
-            <option value="water" data-i18n="keys.water"></option>
-            <option value="porcelain" data-i18n="keys.porcelain"></option>
-            <option value="walnut" data-i18n="keys.walnut"></option>
-          </select>
-        </label>
-        <a id="hand-demo" class="btn file-only" href="?mode=file&amp;demo=hands" target="_blank" rel="noopener" data-i18n="hand.demo" hidden></a>
+        <button type="button" class="btn" id="stage-grand" data-i18n="keys.fullGrand" hidden></button>
+        <button type="button" class="btn" id="top-view" aria-pressed="false" data-i18n="cam.topQuick" data-i18n-title="cam.topTip"></button>
+        <span class="stage-sep" aria-hidden="true"></span>
+        <button type="button" class="btn" id="stage-far" data-i18n-aria="cam.out" data-i18n-title="cam.out">−</button>
+        <button type="button" class="btn" id="stage-near" data-i18n-aria="cam.in" data-i18n-title="cam.in">+</button>
+        <span class="stage-sep" aria-hidden="true"></span>
+        <button type="button" class="btn" id="stage-note-labels" aria-pressed="false"><span data-i18n="labels.quick"></span></button>
         <button type="button" class="btn live-only" id="stage-vkb" aria-controls="vkb-dock" aria-expanded="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 5v8M12 5v8M17 5v8"/></svg>
           <span data-i18n="vkb.toggle"></span>
@@ -303,7 +280,7 @@
 
     <aside id="inspector" hidden>
       <div class="insp-head">
-        <span class="insp-title" data-i18n="visuals"></span>
+        <h2 class="insp-title" data-i18n="visuals"></h2>
         <div class="insp-head-acts">
           <button type="button" id="btn-fx-ab" class="mini-pill" data-i18n-title="fx.ab.tip" data-i18n-aria="fx.ab.tip">
             <span data-i18n="fx.ab"></span>
@@ -313,34 +290,40 @@
           </button>
         </div>
       </div>
-      <div class="insp-tabs" role="tablist">
-        <button type="button" role="tab" data-tab="effects" class="active" aria-selected="true" data-i18n="tab.effects"></button>
-        <button type="button" role="tab" data-tab="look" aria-selected="false" data-i18n="tab.look"></button>
-        <button type="button" role="tab" data-tab="layers" aria-selected="false" data-i18n="tab.layers"></button>
-        <button type="button" role="tab" data-tab="camera" aria-selected="false" data-i18n="tab.camera"></button>
+      <div class="insp-tabs" role="tablist" data-i18n-aria="inspector.tabsAria">
+        <button type="button" role="tab" id="insp-tab-effects" data-tab="effects" aria-controls="insp-panel-effects" class="active" aria-selected="true" data-i18n="tab.effects"></button>
+        <button type="button" role="tab" id="insp-tab-look" data-tab="look" aria-controls="insp-panel-look" aria-selected="false" data-i18n="tab.look"></button>
+        <button type="button" role="tab" id="insp-tab-layers" data-tab="layers" aria-controls="insp-panel-layers" aria-selected="false" data-i18n="tab.layers"></button>
+        <button type="button" role="tab" id="insp-tab-camera" data-tab="camera" aria-controls="insp-panel-camera" aria-selected="false" data-i18n="tab.camera"></button>
       </div>
       <div class="insp-body">
-        <div class="insp-panel active" data-panel="effects">
-          <div id="fx-preview-card" class="fx-preview-card">
-            <div class="fx-preview-head">
-              <div class="fx-preview-title"><span class="fx-preview-dot" aria-hidden="true"></span><span id="fx-preview-cap"></span></div>
-              <div class="fx-preview-tools">
-                <button type="button" id="btn-preview-mode" class="mini-pill" data-i18n="fx.preview.iso"></button>
-                <button type="button" id="btn-preview-pause" class="mini-pill icon" data-i18n-title="fx.preview.pause" data-i18n-aria="fx.preview.pause">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                </button>
-                <button type="button" id="btn-preview-collapse" class="mini-pill icon" aria-expanded="true" data-i18n-title="fx.preview.collapse" data-i18n-aria="fx.preview.collapse">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
-                </button>
-              </div>
+        <div id="fx-preview-card" class="fx-preview-card">
+          <div class="fx-preview-head">
+            <div class="fx-preview-title"><span class="fx-preview-dot" aria-hidden="true"></span><span id="fx-preview-cap"></span></div>
+            <div class="fx-preview-tools">
+              <button type="button" id="btn-preview-mode" class="mini-pill" data-i18n="fx.preview.iso"></button>
+              <button type="button" id="btn-preview-pause" class="mini-pill icon" data-i18n-title="fx.preview.pause" data-i18n-aria="fx.preview.pause">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              </button>
+              <button type="button" id="btn-preview-collapse" class="mini-pill icon" aria-expanded="true" data-i18n-title="fx.preview.collapse" data-i18n-aria="fx.preview.collapse">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+              </button>
             </div>
-            <div id="fx-preview-box"></div>
           </div>
+          <div id="fx-preview-box"></div>
+        </div>
 
+        <div class="insp-panel active" id="insp-panel-effects" data-panel="effects" role="tabpanel" aria-labelledby="insp-tab-effects">
           <div class="group">
-            <div class="group-title" data-i18n="presets"></div>
+            <h3 class="group-title" data-i18n="presets"></h3>
             <p class="group-help" data-i18n="effects.hint"></p>
             <div class="grid-2" id="preset-grid"></div>
+            <details class="sub-fold" id="more-presets-fold">
+              <summary><span data-i18n="presets.more"></span><span id="more-presets-count" class="count-pill zero">0</span></summary>
+              <div class="sub-fold-body">
+                <div class="grid-2" id="preset-grid-more"></div>
+              </div>
+            </details>
             <details class="sub-fold" id="my-presets-fold">
               <summary><span data-i18n="presets.mine"></span><span id="my-presets-count" class="count-pill">0</span></summary>
               <div class="sub-fold-body">
@@ -354,23 +337,48 @@
             </details>
           </div>
 
+          <div class="group">
+            <div class="fx-section-head">
+              <div class="fx-section-title">
+                <h3 class="group-title" data-i18n="effects.list"></h3>
+                <span id="fx-count" class="count-pill"></span>
+              </div>
+              <button type="button" id="btn-fx-clear" class="mini-pill danger-text" data-i18n="fx.clear"></button>
+            </div>
+            <div class="segmented fx-filter-bar" role="group" data-i18n-aria="effects.list">
+              <button type="button" data-fx-filter="all" class="active" data-i18n="fx.filter.all"></button>
+              <button type="button" data-fx-filter="on" data-i18n="fx.filter.on"></button>
+            </div>
+            <div id="fx-list"></div>
+            <details class="fx-tuning">
+              <summary data-i18n="effects.tune"></summary>
+              <label class="slider-row"><span class="slider-head"><span data-i18n="fx.intensity"></span><output id="out-intensity"></output></span>
+                <input id="sl-intensity" type="range" min="0" max="1.6" step="0.05" value="0.8"></label>
+              <label class="slider-row"><span class="slider-head"><span data-i18n="fx.barWidth"></span><output id="out-barwidth"></output></span><input id="sl-barwidth" type="range" min="0.4" max="1.1" step="0.05" value="0.8"></label>
+              <label class="slider-row"><span class="slider-head"><span data-i18n="fx.fall"></span><output id="out-fall"></output></span>
+                <input id="sl-fall" type="range" min="1" max="4.5" step="0.1" value="2.6"></label>
+            </details>
+          </div>
+        </div>
+
+        <div class="insp-panel" id="insp-panel-look" data-panel="look" role="tabpanel" aria-labelledby="insp-tab-look" hidden>
           <div class="group" id="note-color-group">
-            <div class="group-title" data-i18n="notes.colors"></div>
+            <h3 class="group-title" data-i18n="notes.colors"></h3>
             <div class="segmented color-mode-tabs" role="tablist" data-i18n-aria="notes.colors">
-              <button type="button" role="tab" data-color-tab="hands" class="active" aria-selected="true" data-i18n="color.tab.hands"></button>
-              <button type="button" role="tab" data-color-tab="gradient" aria-selected="false" data-i18n="color.tab.gradient"></button>
-              <button type="button" role="tab" data-color-tab="palettes" aria-selected="false" data-i18n="color.tab.palettes"></button>
+              <button type="button" role="tab" id="color-tab-hands" data-color-tab="hands" aria-controls="color-pane-hands" class="active" aria-selected="true" data-i18n="color.tab.hands"></button>
+              <button type="button" role="tab" id="color-tab-gradient" data-color-tab="gradient" aria-controls="color-pane-gradient" aria-selected="false" data-i18n="color.tab.gradient"></button>
+              <button type="button" role="tab" id="color-tab-palettes" data-color-tab="palettes" aria-controls="color-pane-palettes" aria-selected="false" data-i18n="color.tab.palettes"></button>
             </div>
 
-            <div id="color-pane-hands" class="color-pane">
+            <div id="color-pane-hands" class="color-pane" role="tabpanel" aria-labelledby="color-tab-hands">
               <div class="color-pair">
                 <div class="color-field">
                   <div class="color-field-top"><label for="col-left" class="color-label" data-i18n="look.left"></label><input id="col-left" type="color" value="#4caeff"></div>
-                  <input id="hex-left" class="hex-input" type="text" maxlength="7" spellcheck="false" value="#4caeff" data-i18n-aria="color.hexAria">
+                  <input id="hex-left" class="hex-input" type="text" maxlength="7" spellcheck="false" value="#4caeff" data-i18n-aria="color.hexLeftAria">
                 </div>
                 <div class="color-field">
                   <div class="color-field-top"><label for="col-right" class="color-label" data-i18n="look.right"></label><input id="col-right" type="color" value="#ffc681"></div>
-                  <input id="hex-right" class="hex-input" type="text" maxlength="7" spellcheck="false" value="#ffc681" data-i18n-aria="color.hexAria">
+                  <input id="hex-right" class="hex-input" type="text" maxlength="7" spellcheck="false" value="#ffc681" data-i18n-aria="color.hexRightAria">
                 </div>
               </div>
               <div class="color-actions">
@@ -379,7 +387,7 @@
               </div>
             </div>
 
-            <div id="color-pane-gradient" class="color-pane" hidden>
+            <div id="color-pane-gradient" class="color-pane" role="tabpanel" aria-labelledby="color-tab-gradient" hidden>
               <div class="grad-editor">
                 <div id="grad-bar" class="grad-bar" role="group" data-i18n-aria="grad.barAria">
                   <div id="grad-stops" class="grad-stops"></div>
@@ -401,7 +409,7 @@
                   <button type="button" id="btn-grad-reverse" class="btn" data-i18n="grad.reverse"></button>
                   <button type="button" id="btn-grad-random" class="btn" data-i18n="grad.random"></button>
                 </div>
-                <div class="group-subtitle" data-i18n="grad.mode"></div>
+                <h4 class="group-subtitle" data-i18n="grad.mode"></h4>
                 <div class="grid-2" id="grad-mode-grid" role="group" data-i18n-aria="grad.mode">
                   <button type="button" class="choice-btn" data-grad-mode="pitch" data-i18n="grad.mode.pitch"></button>
                   <button type="button" class="choice-btn" data-grad-mode="hands" data-i18n="grad.mode.hands"></button>
@@ -413,8 +421,8 @@
               </div>
             </div>
 
-            <div id="color-pane-palettes" class="color-pane" hidden>
-              <div class="palette-grid" id="note-palettes" aria-label="Note palettes"></div>
+            <div id="color-pane-palettes" class="color-pane" role="tabpanel" aria-labelledby="color-tab-palettes" hidden>
+              <div class="palette-grid" id="note-palettes" data-i18n-aria="color.palettesAria"></div>
               <button type="button" id="btn-palette-remix" class="btn full-width" hidden><span data-i18n="grad.remix"></span></button>
             </div>
 
@@ -433,13 +441,13 @@
           </div>
 
           <div class="group">
-            <div class="group-title" data-i18n="look.title"></div>
+            <h3 class="group-title" data-i18n="look.title"></h3>
             <p class="group-help" data-i18n="look.help"></p>
             <div class="grid-3" id="note-styles"></div>
             <label class="slider-row"><span class="slider-head"><span data-i18n="look.surface"></span></span>
               <select id="note-surface" class="compact" data-i18n-aria="look.surface"></select></label>
             <p class="group-help" data-i18n="look.surfaceHelp"></p>
-            <div class="group-subtitle" data-i18n="layout.title"></div>
+            <h4 class="group-subtitle" data-i18n="layout.title"></h4>
             <div class="grid-2" role="group" data-i18n-aria="layout.title">
               <button type="button" class="choice-btn" data-upright="0" data-i18n="layout.flat"></button>
               <button type="button" class="choice-btn" data-upright="1" data-i18n="layout.upright"></button>
@@ -451,54 +459,8 @@
             <p class="group-help" data-i18n="layout.help"></p>
           </div>
 
-          <div class="group" id="note-labels-group">
-            <div class="group-title" data-i18n="labels.title"></div>
-            <label class="toggle-item"><span data-i18n="labels.bars"></span><input id="chk-bar-labels" type="checkbox"></label>
-            <div class="group-subtitle" data-i18n="labels.keys"></div>
-            <div class="grid-2" role="group" data-i18n-aria="labels.keys">
-              <button type="button" class="choice-btn" data-key-labels="off" data-i18n="labels.keys.off"></button>
-              <button type="button" class="choice-btn" data-key-labels="c" data-i18n="labels.keys.c"></button>
-              <button type="button" class="choice-btn" data-key-labels="white" data-i18n="labels.keys.white"></button>
-              <button type="button" class="choice-btn" data-key-labels="all" data-i18n="labels.keys.all"></button>
-            </div>
-            <div class="group-subtitle" data-i18n="labels.format"></div>
-            <div class="grid-2" role="group" data-i18n-aria="labels.format">
-              <button type="button" class="choice-btn" data-label-format="sharp" data-i18n="labels.fmt.sharp"></button>
-              <button type="button" class="choice-btn" data-label-format="flat" data-i18n="labels.fmt.flat"></button>
-              <button type="button" class="choice-btn" data-label-format="letter" data-i18n="labels.fmt.letter"></button>
-              <button type="button" class="choice-btn" data-label-format="solfege" data-i18n="labels.fmt.solfege"></button>
-            </div>
-            <label class="toggle-item"><span data-i18n="labels.liveKeycaps"></span><input id="chk-live-keycaps-3d" type="checkbox" checked></label>
-            <p class="group-help" data-i18n="labels.help"></p>
-          </div>
-
           <div class="group">
-            <div class="fx-section-head">
-              <div class="fx-section-title">
-                <div class="group-title" data-i18n="effects.list"></div>
-                <span id="fx-count" class="count-pill"></span>
-              </div>
-              <button type="button" id="btn-fx-clear" class="mini-pill danger-text" data-i18n="fx.clear"></button>
-            </div>
-            <div class="segmented fx-filter-bar" role="group" data-i18n-aria="effects.list">
-              <button type="button" data-fx-filter="all" class="active" data-i18n="fx.filter.all"></button>
-              <button type="button" data-fx-filter="on" data-i18n="fx.filter.on"></button>
-            </div>
-            <div id="fx-list"></div>
-            <details class="fx-tuning">
-              <summary data-i18n="effects.tune"></summary>
-              <label class="slider-row"><span class="slider-head"><span data-i18n="fx.intensity"></span><output id="out-intensity"></output></span>
-                <input id="sl-intensity" type="range" min="0" max="1.6" step="0.05" value="0.8"></label>
-              <label class="slider-row"><span class="slider-head"><span data-i18n="fx.barWidth"></span><output id="out-barwidth"></output></span><input id="sl-barwidth" type="range" min="0.4" max="1.1" step="0.05" value="0.8"></label>
-              <label class="slider-row"><span class="slider-head"><span data-i18n="fx.fall"></span><output id="out-fall"></output></span>
-                <input id="sl-fall" type="range" min="1" max="4.5" step="0.1" value="2.6"></label>
-            </details>
-          </div>
-        </div>
-
-        <div class="insp-panel" data-panel="look">
-          <div class="group">
-            <div class="group-title" data-i18n="look.bg"></div>
+            <h3 class="group-title" data-i18n="look.bg"></h3>
             <div class="grid-3" id="bg-grid">
               <button type="button" class="choice-btn" data-bg="theme" data-i18n="bg.theme"></button>
               <button type="button" class="choice-btn" data-bg="transparent" data-i18n="bg.transparent"></button>
@@ -510,8 +472,8 @@
             <label class="color-field" id="bg-color-row" hidden><span data-i18n="bg.color"></span><input id="bg-color" type="color" value="#1b2230"></label>
             <div class="bg-img-controls" id="bg-image-controls" hidden>
               <div class="bg-img-head">
-                <button type="button" class="mini-btn" id="btn-bg-image-change" data-i18n="bg.imgChange"></button>
-                <button type="button" class="mini-btn" id="btn-bg-image-reset" data-i18n="bg.imgReset"></button>
+                <button type="button" class="mini-pill" id="btn-bg-image-change" data-i18n="bg.imgChange"></button>
+                <button type="button" class="mini-pill" id="btn-bg-image-reset" data-i18n="bg.imgReset"></button>
               </div>
               <label class="slider-row"><span class="slider-head"><span data-i18n="bg.bright"></span><output id="out-bg-bright"></output></span>
                 <input id="sl-bg-bright" type="range" min="0.1" max="1.5" step="0.05" value="0.55"></label>
@@ -525,50 +487,88 @@
             </div>
             <input id="bg-image" type="file" accept="image/*" hidden>
           </div>
+
           <div class="group">
-            <div class="group-title" data-i18n="look.mood"></div>
+            <h3 class="group-title" data-i18n="look.mood"></h3>
             <div class="grid-2" id="mood-grid"></div>
           </div>
+
           <div class="group">
-            <div class="group-title" data-i18n="look.light"></div>
+            <div class="group-head">
+              <h3 class="group-title" data-i18n="look.light"></h3>
+              <button type="button" id="practice-view" class="mini-pill" data-i18n="fx.practice"></button>
+            </div>
             <label class="slider-row"><span class="slider-head"><span data-i18n="look.exposure"></span><output id="out-exposure"></output></span>
               <input id="sl-exposure" type="range" min="0.6" max="1.8" step="0.02" value="1.08"></label>
             <label class="slider-row"><span class="slider-head"><span data-i18n="look.refl"></span><output id="out-refl"></output></span>
               <input id="sl-refl" type="range" min="0" max="2.5" step="0.05" value="1"></label>
             <label class="toggle-item"><span data-i18n="look.handlight"></span><input id="chk-underglow" type="checkbox" checked></label>
-            <label class="slider-row"><span class="slider-head"><span></span><output id="out-hand-light"></output></span>
-              <input id="sl-hand-light" type="range" min="0" max="2.5" step=".05" value="1" data-i18n-aria="look.handlight"></label>
-
-          </div>
-          <div class="group" id="light-group">
-            <div class="group-title" data-i18n="light.title"></div>
-            <label class="toggle-item"><span data-i18n="light.shadowOn"></span><input id="chk-shadow" type="checkbox" checked></label>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="light.shadow"></span><output data-light-out="shadow"></output></span>
-              <input type="range" data-light="shadow" min="0.05" max="1" step="0.05"></label>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="light.contact"></span><output data-light-out="contact"></output></span>
-              <input type="range" data-light="contact" min="0" max="1.6" step="0.05"></label>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="light.soft"></span><output data-light-out="soft"></output></span>
-              <input type="range" data-light="soft" min="0" max="1" step="0.05"></label>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="light.angle"></span><output data-light-out="angle"></output></span>
-              <input type="range" data-light="angle" min="-90" max="90" step="1"></label>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="light.height"></span><output data-light-out="height"></output></span>
-              <input type="range" data-light="height" min="15" max="88" step="1"></label>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="light.key"></span><output data-light-out="key"></output></span>
-              <input type="range" data-light="key" min="0" max="2" step="0.05"></label>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="light.rim"></span><output data-light-out="rim"></output></span>
-              <input type="range" data-light="rim" min="0" max="2" step="0.05"></label>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="light.fill"></span><output data-light-out="fill"></output></span>
-              <input type="range" data-light="fill" min="0" max="2" step="0.05"></label>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="light.ambient"></span><output data-light-out="ambient"></output></span>
-              <input type="range" data-light="ambient" min="0" max="2" step="0.05"></label>
-            <p class="help" data-i18n="light.help"></p>
-            <button type="button" id="btn-light-reset" class="mini-pill" data-i18n="light.reset"></button>
+            <label class="slider-row"><span class="slider-head"><span data-i18n="look.handlightGain"></span><output id="out-hand-light"></output></span>
+              <input id="sl-hand-light" type="range" min="0" max="2.5" step=".05" value="1"></label>
+            <details class="sub-fold" id="light-group">
+              <summary><span data-i18n="light.title"></span></summary>
+              <div class="sub-fold-body">
+                <label class="toggle-item"><span data-i18n="light.shadowOn"></span><input id="chk-shadow" type="checkbox" checked></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.shadow"></span><output data-light-out="shadow"></output></span>
+                  <input type="range" data-light="shadow" min="0.05" max="1" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.contact"></span><output data-light-out="contact"></output></span>
+                  <input type="range" data-light="contact" min="0" max="1.6" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.soft"></span><output data-light-out="soft"></output></span>
+                  <input type="range" data-light="soft" min="0" max="1" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.angle"></span><output data-light-out="angle"></output></span>
+                  <input type="range" data-light="angle" min="-90" max="90" step="1"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.height"></span><output data-light-out="height"></output></span>
+                  <input type="range" data-light="height" min="15" max="88" step="1"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.key"></span><output data-light-out="key"></output></span>
+                  <input type="range" data-light="key" min="0" max="2" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.rim"></span><output data-light-out="rim"></output></span>
+                  <input type="range" data-light="rim" min="0" max="2" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.fill"></span><output data-light-out="fill"></output></span>
+                  <input type="range" data-light="fill" min="0" max="2" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.ambient"></span><output data-light-out="ambient"></output></span>
+                  <input type="range" data-light="ambient" min="0" max="2" step="0.05"></label>
+                <p class="group-help" data-i18n="light.help"></p>
+                <button type="button" id="btn-light-reset" class="mini-pill" data-i18n="light.reset"></button>
+              </div>
+            </details>
           </div>
         </div>
 
-        <div class="insp-panel" data-panel="layers">
+        <div class="insp-panel" id="insp-panel-layers" data-panel="layers" role="tabpanel" aria-labelledby="insp-tab-layers" hidden>
           <div class="group">
-            <div class="group-title" data-i18n="layers.quick"></div>
+            <h3 class="group-title" data-i18n="style.handsKeys"></h3>
+            <label class="style-field file-only" id="hand-style-row"><span data-i18n="hand.style"></span>
+              <select id="hand-style" class="compact">
+                <optgroup data-i18n-label="hand.group.natural" label="Natural">
+                  <option value="natural4" data-i18n="hand.natural4"></option>
+                  <option value="natural5" data-i18n="hand.natural5"></option>
+                  <option value="natural6" data-i18n="hand.natural6"></option>
+                  <option value="natural2" data-i18n="hand.natural2"></option>
+                </optgroup>
+                <optgroup data-i18n-label="hand.group.stylized" label="Stylized">
+                  <option value="pencil" data-i18n="hand.pencil"></option>
+                  <option value="marionette" data-i18n="hand.marionette"></option>
+                  <option value="orrery" data-i18n="hand.orrery"></option>
+                  <option value="tide" data-i18n="hand.tide"></option>
+                  <option value="anime" data-i18n="hand.anime"></option>
+                  <option value="bones" data-i18n="hand.bones"></option>
+                </optgroup>
+              </select>
+            </label>
+            <a id="hand-demo" class="btn file-only" href="?mode=file&amp;demo=hands" target="_blank" rel="noopener" data-i18n="hand.demo" hidden></a>
+            <label class="style-field"><span data-i18n="keys.finish"></span>
+              <select id="key-finish" class="compact">
+                <option value="classic" selected data-i18n="keys.classic"></option>
+                <option value="pencil" data-i18n="keys.pencil"></option>
+                <option value="nocturne" data-i18n="keys.nocturne"></option>
+                <option value="water" data-i18n="keys.water"></option>
+                <option value="porcelain" data-i18n="keys.porcelain"></option>
+                <option value="walnut" data-i18n="keys.walnut"></option>
+              </select>
+            </label>
+          </div>
+          <div class="group">
+            <h3 class="group-title" data-i18n="layers.quick"></h3>
             <div class="grid-3">
               <button type="button" class="choice-btn" data-recipe="full" data-i18n="layers.full"></button>
               <button type="button" class="choice-btn" data-recipe="nohands" data-i18n="layers.nohands"></button>
@@ -576,7 +576,7 @@
             </div>
           </div>
           <div class="group">
-            <div class="group-title" data-i18n="layers.each"></div>
+            <h3 class="group-title" data-i18n="layers.each"></h3>
             <div class="toggle-list">
               <label class="toggle-item"><span data-i18n="layer.hands"></span><input type="checkbox" data-layer="hands"></label>
               <label class="toggle-item"><span data-i18n="layer.keys"></span><input type="checkbox" data-layer="keys"></label>
@@ -584,8 +584,28 @@
               <label class="toggle-item"><span data-i18n="layer.bones"></span><input type="checkbox" data-layer="skeleton"></label>
             </div>
           </div>
+          <div class="group" id="note-labels-group">
+            <h3 class="group-title" data-i18n="labels.title"></h3>
+            <label class="toggle-item"><span data-i18n="labels.bars"></span><input id="chk-bar-labels" type="checkbox"></label>
+            <h4 class="group-subtitle" data-i18n="labels.keys"></h4>
+            <div class="grid-2" role="group" data-i18n-aria="labels.keys">
+              <button type="button" class="choice-btn" data-key-labels="off" data-i18n="labels.keys.off"></button>
+              <button type="button" class="choice-btn" data-key-labels="c" data-i18n="labels.keys.c"></button>
+              <button type="button" class="choice-btn" data-key-labels="white" data-i18n="labels.keys.white"></button>
+              <button type="button" class="choice-btn" data-key-labels="all" data-i18n="labels.keys.all"></button>
+            </div>
+            <h4 class="group-subtitle" data-i18n="labels.format"></h4>
+            <div class="grid-2" role="group" data-i18n-aria="labels.format">
+              <button type="button" class="choice-btn" data-label-format="sharp" data-i18n="labels.fmt.sharp"></button>
+              <button type="button" class="choice-btn" data-label-format="flat" data-i18n="labels.fmt.flat"></button>
+              <button type="button" class="choice-btn" data-label-format="letter" data-i18n="labels.fmt.letter"></button>
+              <button type="button" class="choice-btn" data-label-format="solfege" data-i18n="labels.fmt.solfege"></button>
+            </div>
+            <label class="toggle-item"><span data-i18n="labels.liveKeycaps"></span><input id="chk-live-keycaps-3d" type="checkbox" checked></label>
+            <p class="group-help" data-i18n="labels.help"></p>
+          </div>
           <div class="group">
-            <div class="group-title" data-i18n="perf.title"></div>
+            <h3 class="group-title" data-i18n="perf.title"></h3>
             <div class="toggle-list">
               <label class="toggle-item"><span data-i18n="perf.lowPower"></span><input type="checkbox" id="opt-lowpower" aria-describedby="perf-hint"></label>
             </div>
@@ -593,28 +613,59 @@
           </div>
         </div>
 
-        <div class="insp-panel" data-panel="camera">
+        <div class="insp-panel" id="insp-panel-camera" data-panel="camera" role="tabpanel" aria-labelledby="insp-tab-camera" hidden>
           <div class="group">
-            <div class="group-title" data-i18n="camera.views"></div>
-            <div class="grid-2" id="cam-grid"></div>
-            <label class="slider-row"><span class="slider-head"><span data-i18n="fx.laneTop"></span><output id="out-lane"></output></span>
-              <input id="sl-lane" type="range" min="0.3" max="1" step="0.05" value="1"></label>
-            <button type="button" id="practice-view" class="btn" data-i18n="fx.practice"></button>
+            <h3 class="group-title" data-i18n="export.aspect"></h3>
+            <div class="segmented cam-aspect-seg" role="group" data-i18n-aria="export.aspect">
+              <button type="button" data-aspect="16:9" class="active">16:9</button>
+              <button type="button" data-aspect="9:16">9:16</button>
+              <button type="button" data-aspect="1:1">1:1</button>
+              <button type="button" data-aspect="fill" data-i18n="export.aspectFill">Fill</button>
+            </div>
+            <label class="toggle-item" id="cam-row-safe-guide" hidden>
+              <span data-i18n="export.safeGuide"></span>
+              <input id="cam-safe-guide" type="checkbox" checked>
+            </label>
           </div>
           <div class="group">
-            <div class="group-title" data-i18n="camera.tune"></div>
+            <h3 class="group-title" data-i18n="camera.views"></h3>
+            <div class="cam-groups" id="cam-grid"></div>
+            <h4 class="group-subtitle" data-i18n="camera.slots"></h4>
+            <div class="cam-slots">
+              <div class="cam-slot">
+                <button type="button" class="btn cam-slot-load" id="cam-slot-load-1" data-cam-slot="s1"></button>
+                <button type="button" class="btn icon cam-slot-save" id="cam-slot-save-1" data-cam-save="s1">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                </button>
+              </div>
+              <div class="cam-slot">
+                <button type="button" class="btn cam-slot-load" id="cam-slot-load-2" data-cam-slot="s2"></button>
+                <button type="button" class="btn icon cam-slot-save" id="cam-slot-save-2" data-cam-save="s2">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                </button>
+              </div>
+            </div>
+            <label class="slider-row"><span class="slider-head"><span data-i18n="fx.laneTop"></span><output id="out-lane"></output></span>
+              <input id="sl-lane" type="range" min="0.3" max="1" step="0.05" value="1"></label>
+          </div>
+          <div class="group">
+            <div class="group-head">
+              <h3 class="group-title" data-i18n="camera.tune"></h3>
+              <span id="cam-custom-badge" class="count-pill" data-i18n="camera.custom" hidden></span>
+            </div>
+            <p class="group-help" data-i18n="camera.hint"></p>
             <label class="slider-row"><span class="slider-head"><span data-i18n="camera.fov"></span><output id="out-fov"></output></span>
               <input id="cam-fov" type="range" min="18" max="65" step="1" value="36"></label>
             <label class="slider-row"><span class="slider-head"><span data-i18n="camera.pitch"></span><output id="out-pitch"></output></span>
-              <input id="cam-pitch" type="range" min="-0.1" max="1.54" step="0.01" value="0.72"></label>
+              <input id="cam-pitch" type="range" min="-0.15" max="1.54" step="0.01" value="0.72"></label>
             <label class="slider-row"><span class="slider-head"><span data-i18n="camera.yaw"></span><output id="out-yaw"></output></span>
-              <input id="cam-yaw" type="range" min="-1.5" max="1.5" step="0.01" value="0"></label>
+              <input id="cam-yaw" type="range" min="-3.14" max="3.14" step="0.01" value="0"></label>
             <label class="slider-row"><span class="slider-head"><span data-i18n="camera.dist"></span><output id="out-dist"></output></span>
-              <input id="cam-dist" type="range" min="0.25" max="5.0" step="0.01" value="1.08"></label>
+              <input id="cam-dist" type="range" min="0.16" max="5.0" step="0.01" value="1.08"></label>
             <label class="slider-row"><span class="slider-head"><span data-i18n="camera.panx"></span><output id="out-panx"></output></span>
-              <input id="cam-panx" type="range" min="-0.6" max="0.6" step="0.01" value="0"></label>
+              <input id="cam-panx" type="range" min="-0.75" max="0.75" step="0.01" value="0"></label>
             <label class="slider-row"><span class="slider-head"><span data-i18n="camera.panz"></span><output id="out-panz"></output></span>
-              <input id="cam-panz" type="range" min="-1.5" max="0.3" step="0.01" value="-0.09"></label>
+              <input id="cam-panz" type="range" min="-0.75" max="0.45" step="0.01" value="-0.09"></label>
             <button type="button" id="btn-cam-reset" class="btn"><span data-i18n="camera.reset"></span></button>
           </div>
         </div>
@@ -647,19 +698,19 @@
     <div id="timecode" class="timecode">00:00.0 / 00:00.0</div>
   </footer>
 
-  <div id="welcome">   <!-- shown from the first paint; the app hides it when a song or mode is asked for in the URL -->
+  <div id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-heading">   <!-- shown from the first paint; the app hides it when a song or mode is asked for in the URL -->
     <div class="inner">
       <div class="brand-line">
         <img width="28" height="28" src="../brand/keytyr-upright-transparent-256.png" alt="">
         KEYTYR
       </div>
-      <h1 data-i18n="welcome.title"></h1>
+      <h1 id="welcome-heading" data-i18n="welcome.title"></h1>
       <div class="choices">
-        <button type="button" class="choice-card glass-card" id="welcome-live">
-          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v6M8 4v4M16 4v4M6 8h12v5a6 6 0 0 1-12 0V8zM12 19v3"/></svg>
+        <button type="button" class="choice-card" id="welcome-live">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 5v8M12 5v8M17 5v8"/></svg>
           <strong data-i18n="welcome.live"></strong><span data-i18n="welcome.live.text"></span>
         </button>
-        <button type="button" class="choice-card glass-card" id="welcome-file">
+        <button type="button" class="choice-card" id="welcome-file">
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
           <strong data-i18n="welcome.file"></strong><span data-i18n="welcome.file.text"></span>
         </button>
@@ -703,13 +754,13 @@
       <p data-i18n="build.p2"></p>
       <label class="toggle-item"><span data-i18n="build.auto"></span><input id="build-auto" type="checkbox" checked></label>
       <div class="build-choices">
-        <button class="choice-card glass-card" value="trial" id="build-trial">
+        <button class="choice-card" value="trial" id="build-trial">
           <strong data-i18n="build.trial"></strong><span class="range" id="build-trial-range"></span>
           <small data-i18n="build.trial.help"></small>
         </button>
-        <button class="choice-card glass-card" value="full" id="build-full">
+        <button class="choice-card" value="full" id="build-full">
           <strong data-i18n="build.full"></strong><span class="range" id="build-full-range"></span>
-          <small data-i18n="build.time"></small>
+          <small id="build-full-time" data-i18n="build.time"></small>
         </button>
       </div>
       <div class="row">
@@ -768,6 +819,8 @@
         <dt><kbd>Space</kbd></dt><dd data-i18n="guide.keyPlay"></dd>
         <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd data-i18n="guide.keySeek"></dd>
         <dt><kbd>1</kbd> <kbd>2</kbd></dt><dd data-i18n="guide.keyMode"></dd>
+        <dt><kbd>T</kbd> <kbd>R</kbd> <kbd>V</kbd></dt><dd data-i18n="guide.keyCam"></dd>
+        <dt><kbd>F</kbd></dt><dd data-i18n="guide.keyFull"></dd>
         <dt><kbd>Esc</kbd></dt><dd data-i18n="guide.keyEsc"></dd>
       </dl>
       <div class="row"><span class="help guide-again" data-i18n="guide.again"></span><span class="spacer"></span>

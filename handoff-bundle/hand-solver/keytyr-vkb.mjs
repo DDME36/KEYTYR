@@ -127,7 +127,7 @@ export function createVirtualKeyboard(rootEl, opts = {}) {
           <span class="vkb-kbd-dot" aria-hidden="true"></span>
           <span id="vkb-kbd-text"></span>
         </button>
-        <div class="segmented vkb-seg" role="group" aria-label="Layout">
+        <div class="segmented vkb-seg" role="group" data-vkb-group="layout" aria-label="Layout">
           <button type="button" data-vkb-layout="twoRow"></button>
           <button type="button" data-vkb-layout="oneRow"></button>
         </div>
@@ -144,7 +144,7 @@ export function createVirtualKeyboard(rootEl, opts = {}) {
           <span id="vkb-sustain-text"></span>
           <kbd>Space</kbd>
         </button>
-        <div class="segmented vkb-seg" role="group" aria-label="Velocity">
+        <div class="segmented vkb-seg" role="group" data-vkb-group="velocity" aria-label="Velocity">
           <button type="button" data-vkb-vel="soft"></button>
           <button type="button" data-vkb-vel="medium"></button>
           <button type="button" data-vkb-vel="loud"></button>
@@ -293,6 +293,8 @@ export function createVirtualKeyboard(rootEl, opts = {}) {
     collapseBtn.title = tr('vkb.collapse');
     collapseBtn.setAttribute('aria-label', tr('vkb.collapse'));
     rootEl.setAttribute('aria-label', tr('vkb.aria'));
+    rootEl.querySelector('[data-vkb-group="layout"]')?.setAttribute('aria-label', tr('vkb.layout.aria'));
+    rootEl.querySelector('[data-vkb-group="velocity"]')?.setAttribute('aria-label', tr('vkb.vel.aria'));
     renderReadout();
   }
 

@@ -44,8 +44,13 @@ function enhance(select) {
     valueEl.textContent = opt ? opt.textContent : '';
     button.disabled = select.disabled;
     const label = select.getAttribute('aria-label') || select.closest('label')?.querySelector('span')?.textContent || '';
-    if (label) button.setAttribute('aria-label', `${label}: ${valueEl.textContent}`);
-    else button.removeAttribute('aria-label');
+    if (label) {
+      button.setAttribute('aria-label', `${label}: ${valueEl.textContent}`);
+      list.setAttribute('aria-label', label);
+    } else {
+      button.removeAttribute('aria-label');
+      list.removeAttribute('aria-label');
+    }
     button.title = select.title || '';
   }
   // the page sets select.value / selectedIndex in code: keep the button label in step
@@ -56,7 +61,7 @@ function enhance(select) {
 
   function render() {
     list.innerHTML = '';
-    [...select.options].forEach((opt, i) => {
+    const appendOpt = (opt, i) => {
       if (opt.hidden) return;
       const row = document.createElement('div');
       row.className = 'kt-select-option';
@@ -67,10 +72,25 @@ function enhance(select) {
       row.setAttribute('aria-selected', String(i === select.selectedIndex));
       if (opt.disabled) row.setAttribute('aria-disabled', 'true');
       list.append(row);
-    });
+    };
+    const allOpts = [...select.options];
+    for (const child of select.children) {
+      if (child.tagName === 'OPTGROUP' && !child.hidden) {
+        const hdr = document.createElement('div');
+        hdr.className = 'kt-select-group';
+        hdr.setAttribute('role', 'presentation');
+        hdr.textContent = child.label || '';
+        list.append(hdr);
+        for (const opt of child.children) appendOpt(opt, allOpts.indexOf(opt));
+      } else if (child.tagName === 'OPTION') {
+        appendOpt(child, allOpts.indexOf(child));
+      }
+    }
   }
+  const optionRows = () => [...list.querySelectorAll('.kt-select-option')];
   function highlight(i) {
-    const rows = [...list.children];
+    const rows = optionRows();
+    if (!rows.length) { active = -1; return; }
     active = Math.max(0, Math.min(rows.length - 1, i));
     rows.forEach((r, n) => r.classList.toggle('active', n === active));
     const row = rows[active];
@@ -97,7 +117,7 @@ function enhance(select) {
     place();
     button.setAttribute('aria-expanded', 'true');
     wrap.classList.add('open');
-    highlight([...list.children].findIndex(r => +r.dataset.index === select.selectedIndex));
+    highlight(optionRows().findIndex(r => +r.dataset.index === select.selectedIndex));
     OPEN.add(close);
     addEventListener('resize', close, { once: true });
   }
@@ -122,10 +142,10 @@ function enhance(select) {
   button.addEventListener('click', () => (list.hidden ? open() : close()));
   list.addEventListener('pointerdown', e => e.preventDefault());   // keep focus on the button
   list.addEventListener('click', e => choose(e.target.closest('.kt-select-option')));
-  list.addEventListener('pointermove', e => { const row = e.target.closest('.kt-select-option'); if (row) highlight([...list.children].indexOf(row)); });
+  list.addEventListener('pointermove', e => { const row = e.target.closest('.kt-select-option'); if (row) highlight(optionRows().indexOf(row)); });
   let typed = '', typedAt = 0;
   button.addEventListener('keydown', e => {
-    const rows = [...list.children];
+    const rows = optionRows();
     if (list.hidden) {
       if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); open(); }
       return;

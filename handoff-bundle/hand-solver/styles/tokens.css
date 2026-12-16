@@ -1,7 +1,6 @@
 /* KEYTYR Design Tokens & Base Reset
-   Typography: Cormorant Garamond (display brand), Anuphan (headings & controls),
-   IBM Plex Sans Thai (readable body/labels), JetBrains Mono (tabular metrics & timecodes).
-   Self-hosted Kanit & Sarabun in ../../fonts/fonts.css act as an instant offline fallback. */
+   Self-hosted Kanit (controls, headings, brand) and Sarabun (body, labels) loaded offline
+   from ../../fonts/fonts.css; timecodes and readouts use system monospace with tabular figures. */
 /* 2026-11-23: the user's chosen pair is Kanit (controls, headings) + Sarabun (body), self-hosted so KEYTYR works offline;
    no web-font CDN. Timecodes use the system monospace. */
 @import url('../../fonts/fonts.css');
@@ -55,7 +54,10 @@
   --r-sm:8px;
   --r-md:10px;
   --r-lg:14px;
-  --spring:cubic-bezier(.3,1.4,.5,1);
+  --r-btn:var(--r-sm);
+  --r-card:var(--r-md);
+  --ease-out:cubic-bezier(.22,1,.36,1);
+  --spring:var(--ease-out);
 }
 
 *{box-sizing:border-box}
