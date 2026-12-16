@@ -264,6 +264,8 @@ def penetration(solver, kb, sch, pose, t):
 # equal or better on every bench number; tasks/standard-bench-smooth-compare.json). KEYTYR_EXP=nosmooth restores the old.
 SMOOTH_EXP = motion_profile.SMOOTH_EXP
 SLOT_SAFE = motion_profile.SLOT_SAFE
+PREP_V3 = motion_profile.PREP_V3
+CONTINUITY_V3 = motion_profile.CONTINUITY_V3
 WRIST_EASE_S = 0.15
 FINGER_GUARD_EASE_S = 0.075
 
@@ -420,27 +422,65 @@ def _plan_approach(path, free, dt, limit, finger):
     return path + np.clip(delta, -limit, limit)
 
 
-def plan_next_contacts(x, contacts, times, dt, other_x):
-    """Plan 200–380 ms ahead according to the next leap and its urgency."""
+def _contact_pitch(c):
+    kid = c.get('keyId')
+    if isinstance(kid, str) and kid.startswith('Key') and kid[3:].isdigit():
+        return int(kid[3:])
+    return None
+
+
+def prep_lead_seconds(distance_m, speed_mps, *, finger_pitch_gap=0, adaptive=False):
+    """Approach preparation window (s) from wrist leap distance, speed, and (in V3) per-finger pitch shift."""
+    if not adaptive:
+        return 0.20 + min(0.18, max(0.0, distance_m - 0.045) * (1.0 + min(speed_mps, 1.0)))
+    wrist_term = min(0.20, max(0.0, distance_m - 0.035) * (0.9 + min(speed_mps, 1.2)))
+    finger_term = min(0.10, max(0.0, finger_pitch_gap - 2) * 0.015)
+    return float(np.clip(0.16 + wrist_term + finger_term, 0.16, 0.44))
+
+
+def smooth_free_continuity(x, contacts, times, dt, other_x=None, hz=9.0):
+    """Light post-prep C2 continuity polish on strictly contact-free frames (press/hold stay bit-identical)."""
+    if len(x) < 4:
+        return x.copy()
+    out = x.copy()
+    w_hand = hand_free_weight(contacts, times)
+    w_hand[[0, -1]] = 0.0
+    w_xyz = w_hand if other_x is None else w_hand * np.clip((np.abs(x[:, 0] - other_x) - 0.06) / 0.07, 0.0, 1.0)
+    _smooth_cols_by_weight(x, out, [0, 1, 2], w_xyz, hz, dt)
+    _smooth_cols_by_weight(x, out, [3, 4, 5, 6, 7], w_hand, hz, dt)
+    for f in range(1, 6):
+        wf = calm_weight(contacts, times, f)
+        wf[[0, -1]] = 0.0
+        _smooth_cols_by_weight(x, out, FINGER_COLS[f - 1], wf, hz, dt)
+    return out
+
+
+def plan_next_contacts(x, contacts, times, dt, other_x, *, adaptive=None):
+    """Plan ahead according to the next leap, speed, and (in V3) per-finger pitch shift."""
     if not contacts or len(x) < 3:
         return 0
+    use_adaptive = motion_profile.PREP_V3 if adaptive is None else bool(adaptive)
     # Difference arrays keep work linear even for dense, overlapping chords.
     windows = np.zeros((2, 6, len(x) + 1), dtype=int)
     prev = None
+    prev_pitch = {}
     for c in sorted(contacts, key=lambda c: c['phases']['press'][0]):
         p = c['phases']
         t = p['press'][0]
         b, e = times.searchsorted([t, p['hold'][1]])
         i = min(b, len(x) - 1)
-        lead_s = .20
-        if prev is not None:
-            distance = abs(x[i, 0] - x[prev, 0])
-            speed = distance / max(dt, (i - prev) * dt)
-            lead_s += min(.18, max(0., distance - .045) * (1 + min(speed, 1.)))
+        fg = c['finger']
+        pitch = _contact_pitch(c)
+        f_gap = abs(pitch - prev_pitch[fg]) if (pitch is not None and fg in prev_pitch) else 0
+        if pitch is not None:
+            prev_pitch[fg] = pitch
+        distance = abs(x[i, 0] - x[prev, 0]) if prev is not None else 0.0
+        speed = (distance / max(dt, (i - prev) * dt)) if prev is not None else 0.0
+        lead_s = prep_lead_seconds(distance, speed, finger_pitch_gap=f_gap, adaptive=use_adaptive) if (prev is not None or use_adaptive) else 0.20
         if prev is None or (i - prev) * dt > .035:
             prev = i
         a = times.searchsorted(t - lead_s)
-        for f in (0, c['finger']):
+        for f in (0, fg):
             windows[0, f, a] += 1
             windows[0, f, b] -= 1
             windows[1, f, max(0, b - 1)] += 1
@@ -513,13 +553,23 @@ def shape_travel(m, poses, solvers, sch, kb, schedule=None):
         x[:] = gathered
         report['leapsGathered'] += n_g
     report['plannedApproachSamples'] = 0
-    if not motion_profile.LOOKAHEAD:
-        return report
-    wrist_x = {s: poses[s][:, 0].copy() for s in ('L', 'R')}
-    for side, other in [('L', 'R'), ('R', 'L')]:
-        contacts = [c for c in m['contacts'] if c['hand'] == side]
-        report['plannedApproachSamples'] += plan_next_contacts(
-            poses[side], contacts, times, dt, wrist_x[other])
+    report['continuityFrames'] = 0
+    if motion_profile.LOOKAHEAD or motion_profile.PREP_V3:
+        wrist_x = {s: poses[s][:, 0].copy() for s in ('L', 'R')}
+        for side, other in [('L', 'R'), ('R', 'L')]:
+            contacts = [c for c in m['contacts'] if c['hand'] == side]
+            report['plannedApproachSamples'] += plan_next_contacts(
+                poses[side], contacts, times, dt, wrist_x[other],
+                adaptive=motion_profile.PREP_V3,
+            )
+    if motion_profile.CONTINUITY_V3:
+        wrist_x = {s: poses[s][:, 0].copy() for s in ('L', 'R')}
+        for side, other in [('L', 'R'), ('R', 'L')]:
+            contacts = [c for c in m['contacts'] if c['hand'] == side]
+            before_c = poses[side]
+            after_c = smooth_free_continuity(before_c, contacts, times, dt, other_x=wrist_x[other])
+            report['continuityFrames'] += int(np.any(np.abs(after_c - before_c) > 1e-6, axis=1).sum())
+            poses[side][:] = after_c
     return report
 
 

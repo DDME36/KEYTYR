@@ -1,17 +1,20 @@
 """One profile per process, shared by Studio's MIDI analyzer and the bake worker.
 
 Set KEYTYR_HAND_ENGINE to one of:
-  - classic   : baseline matching main (all V2 hand-animation extensions off)
+  - classic   : baseline matching main (all V2/V3 hand-animation extensions off)
   - v2        : V2.1 natural-motion engine (default on exp/hand-animation-v2)
-  - lookahead : lookahead + natural-touch engine (V2 extensions off)
+  - v3        : V3 expressive biomechanics (V2.1 + 6 V3 systems)
+  - lookahead : lookahead + natural-touch engine (V2/V3 extensions off)
 
 Comma-separated tokens in KEYTYR_EXP override individual flags on top of the
-chosen engine (e.g. nobiomech, noplayv2, playv2, restv1, restv2, notorsosway,
-torsosway, noulnarcap, ulnarcap, nobakedsustain, bakedsustain).
+chosen engine (e.g. nobiomech, noplayv2, playv2, noplayv3, playv3,
+nocontactaware, noweighttransfer, noindependence, nostiffness, noprepv3,
+nocontinuity, restv1, restv2, notorsosway, torsosway, noulnarcap, ulnarcap,
+nobakedsustain, bakedsustain).
 """
 import os
 
-VALID_ENGINES = ('classic', 'v2', 'lookahead')
+VALID_ENGINES = ('classic', 'v2', 'v3', 'lookahead')
 DEFAULT_ENGINE = 'v2'
 
 
@@ -36,7 +39,8 @@ def load_profile(env=None):
     if engine not in VALID_ENGINES:
         raise ValueError(f'Unknown KEYTYR_HAND_ENGINE={engine!r}; expected one of {VALID_ENGINES}')
     tokens = parse_tokens(src.get('KEYTYR_EXP', ''))
-    is_v2 = engine == 'v2'
+    is_v3 = engine == 'v3'
+    is_v2 = engine in ('v2', 'v3')
     lookahead = engine == 'lookahead'
 
     # Baseline (main) defaults — active in classic unless opted out via KEYTYR_EXP.
@@ -71,9 +75,19 @@ def load_profile(env=None):
     else:
         baked_sustain_mode = 'auto' if play_v2 else 'off'
 
+    # V3 extensions — off in classic/v2/lookahead unless explicitly opted in via KEYTYR_EXP.
+    play_v3 = play_v2 and _flag(tokens, is_v3, on=('playv3',), off=('noplayv3',))
+    contact_aware_v3 = play_v3 and _flag(tokens, True, off=('nocontactaware',))
+    weight_transfer_v3 = play_v3 and _flag(tokens, True, off=('noweighttransfer',))
+    independence_v3 = play_v3 and _flag(tokens, True, off=('noindependence',))
+    stiffness_v3 = play_v3 and _flag(tokens, True, off=('nostiffness',))
+    prep_v3 = play_v3 and _flag(tokens, True, off=('noprepv3',))
+    continuity_v3 = play_v3 and _flag(tokens, True, off=('nocontinuity',))
+
     return {
         'ENGINE': engine,
         'IS_V2': is_v2,
+        'IS_V3': is_v3,
         'LOOKAHEAD': lookahead,
         'EXP_TOKENS': tokens,
         'BIOMECH': biomech,
@@ -99,6 +113,13 @@ def load_profile(env=None):
         'TORSO_SWAY': torso_sway,
         'ULNAR_CAP_V2': ulnar_cap_v2,
         'BAKED_SUSTAIN_MODE': baked_sustain_mode,
+        'PLAY_V3': play_v3,
+        'CONTACT_AWARE_V3': contact_aware_v3,
+        'WEIGHT_TRANSFER_V3': weight_transfer_v3,
+        'INDEPENDENCE_V3': independence_v3,
+        'STIFFNESS_V3': stiffness_v3,
+        'PREP_V3': prep_v3,
+        'CONTINUITY_V3': continuity_v3,
     }
 
 

@@ -218,6 +218,8 @@ def _gesture(x, solver, events, times, dt, kb, style):
         x[:, cols] += np.clip(delta, np.minimum(0., solver.lo[cols] - current),
                               np.maximum(0., solver.hi[cols] - current))
     air = free.min(axis=1) * edge
+    if motion_profile.CONTACT_AWARE_V3:
+        air = air * air
     dy = np.clip(wrist, -.002, .003) * air
     x[:, 1] += np.clip(dy, np.minimum(0., solver.lo[1]-x[:, 1]), np.maximum(0., solver.hi[1]-x[:, 1]))
     if motion_profile.PLAY_V2:

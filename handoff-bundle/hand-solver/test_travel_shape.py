@@ -263,7 +263,30 @@ def test_fractional_contact_anchors_both_interpolation_samples():
     assert np.abs(x[:, 8:] - old[:, 8:]).max() <= np.deg2rad(6) + 1e-12
 
 
+def test_v3_adaptive_prep_lead_and_continuity_polish():
+    assert abs(ts.prep_lead_seconds(0.0, 0.0, adaptive=False) - 0.20) < 1e-9
+    l_small = ts.prep_lead_seconds(0.0, 0.0, adaptive=True)
+    l_leap = ts.prep_lead_seconds(0.18, 0.8, adaptive=True)
+    l_f1 = ts.prep_lead_seconds(0.0, 0.0, finger_pitch_gap=1, adaptive=True)
+    l_f7 = ts.prep_lead_seconds(0.0, 0.0, finger_pitch_gap=7, adaptive=True)
+    assert 0.16 <= l_small < l_leap <= 0.44 and l_f1 < l_f7 <= 0.44
+
+    dt = 1.0 / 60.0
+    times = np.arange(90) * dt
+    rng = np.random.default_rng(11)
+    x = rng.normal(0.0, 0.02, (len(times), 29))
+    x[:, 0] = 0.0
+    cs = [{'finger': 2, 'phases': {'approach': [0.40, 0.50], 'press': [0.50, 0.55], 'hold': [0.55, 0.90], 'release': [0.90, 0.96]}}]
+    out = ts.smooth_free_continuity(x, cs, times, dt)
+    assert np.array_equal(out[0], x[0]) and np.array_equal(out[-1], x[-1])
+    on_key = (times >= 0.50) & (times <= 0.90)
+    assert np.array_equal(out[on_key, :8], x[on_key, :8])
+    assert np.array_equal(out[on_key][:, ts.FINGER_COLS[1]], x[on_key][:, ts.FINGER_COLS[1]])
+    assert np.linalg.norm(np.diff(out[:, 3:], n=3, axis=0)) < 0.75 * np.linalg.norm(np.diff(x[:, 3:], n=3, axis=0))
+
+
 if __name__ == '__main__':
+    test_v3_adaptive_prep_lead_and_continuity_polish()
     test_large_leap_begins_preparation_earlier()
     test_fractional_contact_anchors_both_interpolation_samples()
     test_future_contacts_prepare_free_fingers_only()

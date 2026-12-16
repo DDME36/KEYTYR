@@ -60,6 +60,13 @@ def test_idle_neighbours_move_while_support_is_fixed():
         with patch.object(hx.motion_profile, 'PLAY_V2', False), patch.object(hx, '_pad_geometry', return_value=(centres, low, jac)):
             hx._gesture(classic_ctrl, solver, events, times, dt, kb, 'natural')
         assert np.all(classic_ctrl[:, [5, 6]] == 0)
+        v2_ctrl = np.zeros((n, 29))
+        v3_ctrl = np.zeros((n, 29))
+        with patch.object(hx.motion_profile, 'PLAY_V2', True), patch.object(hx.motion_profile, 'CONTACT_AWARE_V3', False), patch.object(hx, '_pad_geometry', return_value=(centres, low, jac)):
+            hx._gesture(v2_ctrl, solver, events, times, dt, kb, 'natural')
+        with patch.object(hx.motion_profile, 'PLAY_V2', True), patch.object(hx.motion_profile, 'CONTACT_AWARE_V3', True), patch.object(hx, '_pad_geometry', return_value=(centres, low, jac)):
+            hx._gesture(v3_ctrl, solver, events, times, dt, kb, 'natural')
+        assert np.abs(v3_ctrl[:, [1, 5, 6]]).sum() <= np.abs(v2_ctrl[:, [1, 5, 6]]).sum() + 1e-12
 
 
 def test_bake_preserves_unedited_chains():

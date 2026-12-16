@@ -654,6 +654,91 @@ def test_engine_profile_isolates_classic_from_v2():
     }, snap
 
 
+def test_v3_profile_flags_and_isolation():
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    v3_keys = (
+        'IS_V3', 'PLAY_V3', 'CONTACT_AWARE_V3', 'WEIGHT_TRANSFER_V3',
+        'INDEPENDENCE_V3', 'STIFFNESS_V3', 'PREP_V3', 'CONTINUITY_V3',
+    )
+    for eng in ('classic', 'v2', 'lookahead'):
+        prof = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': eng})
+        assert all(prof[k] is False for k in v3_keys), (eng, {k: prof[k] for k in v3_keys})
+    v3 = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'v3'})
+    assert v3['ENGINE'] == 'v3' and v3['IS_V2'] and v3['PLAY_V2'] and not v3['LOOKAHEAD']
+    assert all(v3[k] is True for k in v3_keys), {k: v3[k] for k in v3_keys}
+    off_all = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'v3', 'KEYTYR_EXP': 'noplayv3'})
+    assert off_all['PLAY_V2'] and not off_all['PLAY_V3'] and all(not off_all[k] for k in v3_keys[1:])
+    off_one = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'v3', 'KEYTYR_EXP': 'noweighttransfer,nostiffness'})
+    assert off_one['PLAY_V3'] and not off_one['WEIGHT_TRANSFER_V3'] and not off_one['STIFFNESS_V3'] and off_one['PREP_V3']
+    opt_in = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'v2', 'KEYTYR_EXP': 'playv3'})
+    assert opt_in['PLAY_V3'] and opt_in['CONTINUITY_V3']
+
+    solver_dir = str(Path(__file__).resolve().parent)
+    code = (
+        'import json, sys; sys.path.insert(0, ' + repr(solver_dir) + '); '
+        'import motion_profile as mp, own_gen as og, gpu_refine as gr, travel_shape as ts; '
+        'print(json.dumps({"eng": mp.ENGINE, "og3": og.PLAY_V3, "gr3": gr.PLAY_V3, '
+        '"prep3": ts.PREP_V3, "cont3": ts.CONTINUITY_V3, "k_v3": gr.TOGETHER_K == gr.TOGETHER_K_V3}))'
+    )
+    for eng, expect in (('v2', False), ('v3', True)):
+        env = {k: v for k, v in os.environ.items() if k not in ('KEYTYR_HAND_ENGINE', 'KEYTYR_EXP', 'KEYTYR_TOUCH')}
+        env['KEYTYR_HAND_ENGINE'] = eng
+        res = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, check=True)
+        snap = json.loads(res.stdout.strip().splitlines()[-1])
+        assert snap == {'eng': eng, 'og3': expect, 'gr3': expect, 'prep3': expect, 'cont3': expect, 'k_v3': expect}, snap
+
+
+def test_v3_contact_aware_weight_transfer_independence_stiffness():
+    import numpy as np
+    import gpu_refine as gr
+
+    # 1. Contact-aware attenuation.
+    hs = np.linspace(0.0, 1.0, 21)
+    qs = og.contact_quiet_scale(hs)
+    assert abs(qs[0] - 1.0) < 1e-9 and qs[-1] <= 0.10 + 1e-9
+    assert np.all(np.diff(qs) <= 1e-9)
+    assert float(og.contact_quiet_scale(1.0, 1.0)) < float(og.contact_quiet_scale(1.0, 0.0))
+
+    # 2. Weight transfer (legato active, mirror-symmetric, zero on detached gap).
+    times = np.arange(0.0, 2.0, 1.0 / 60.0)
+    g_up = [{'t': 0.5, 'max_off': 1.0, 'x': 0.0, 'e_rel': 0.7, 'n': 1, 'span': 0.0},
+            {'t': 1.0, 'max_off': 1.5, 'x': 0.05, 'e_rel': 0.7, 'n': 1, 'span': 0.0}]
+    sx, sy, sz, rl = og.compute_weight_transfer(times, g_up)
+    idx_b = int(round(1.0 * 60))
+    idx_r = int(round(1.032 * 60))
+    assert sx[idx_b] > 0.001 and sy[idx_b] < -0.001 and sz[idx_b] < -0.0005 and rl[idx_r] < -0.01
+    assert np.all(np.abs(sx) <= 0.0055 + 1e-9) and np.all(np.abs(rl) <= 5.5 * og.DEG + 1e-9)
+    g_dn = [dict(g_up[0], x=0.05), dict(g_up[1], x=0.0)]
+    sx_d, sy_d, sz_d, rl_d = og.compute_weight_transfer(times, g_dn)
+    assert np.allclose(sx_d, -sx, atol=1e-9) and np.allclose(rl_d, -rl, atol=1e-9) and np.allclose(sy_d, sy, atol=1e-9)
+    g_det = [dict(g_up[0], max_off=0.70), dict(g_up[1])]
+    assert all(np.allclose(a, 0.0) for a in og.compute_weight_transfer(times, g_det))
+
+    # 3. Finger independence hierarchy (index & pinky freer than ring; 2-3 > 4-5 > 3-4).
+    k3 = np.asarray(gr.TOGETHER_K_V3)
+    assert k3[0].sum() < k3[2].sum() and k3[3].sum() < k3[2].sum()
+    lim = np.asarray(gr.COUPLE_LIM_V3_DEG)
+    assert np.all(lim[0] > lim[2]) and np.all(lim[2] > lim[1])
+
+    # 4. Dynamic stiffness profile.
+    nf = 120
+    own_easy = np.full((nf, 5), -1); own_easy[:, 1] = 40
+    own_hard = np.full((nf, 5), -1); own_hard[:, [0, 2, 4]] = [40, 47, 52]
+    wide_step = np.zeros(nf); wide_step[60:] = 1.0
+    wx_still = np.zeros(nf)
+    wx_fast = np.linspace(0.0, 0.9, nf)
+    s_easy = gr.compute_stiffness_profile(own_easy, np.zeros(nf), wx_still, 60.0)
+    s_hard = gr.compute_stiffness_profile(own_hard, np.ones(nf), wx_fast, 60.0)
+    assert float(s_easy.mean()) < float(s_hard.mean()) - 0.5
+    s_step = gr.compute_stiffness_profile(own_easy, wide_step, wx_still, 60.0)
+    assert s_step.min() >= 0.0 and s_step.max() <= 1.0 and np.abs(np.diff(s_step)).max() < 0.08
+
+
 if __name__ == '__main__':
     test_classic_does_not_advance_octaves()
     test_soft_restrike_keeps_its_dynamics()
@@ -677,4 +762,6 @@ if __name__ == '__main__':
     test_rest_weights_continuous_across_thresholds()
     test_ulnar_dev_bounds_caps_v2_and_widens_classic()
     test_engine_profile_isolates_classic_from_v2()
+    test_v3_profile_flags_and_isolation()
+    test_v3_contact_aware_weight_transfer_independence_stiffness()
     print('own_gen travel ok')

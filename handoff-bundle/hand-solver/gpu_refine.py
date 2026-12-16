@@ -285,6 +285,12 @@ BIOMECH = motion_profile.BIOMECH
 PLAY_V2 = motion_profile.PLAY_V2
 VARY_V2 = motion_profile.VARY_V2
 SPLAY_CAP_V2 = motion_profile.SPLAY_CAP_V2
+# V3 expressive biomechanics (off in classic/v2/lookahead; individual opt-outs via KEYTYR_EXP).
+PLAY_V3 = motion_profile.PLAY_V3
+CONTACT_AWARE_V3 = motion_profile.CONTACT_AWARE_V3
+INDEPENDENCE_V3 = motion_profile.INDEPENDENCE_V3
+STIFFNESS_V3 = motion_profile.STIFFNESS_V3
+CONTINUITY_V3 = motion_profile.CONTINUITY_V3
 #  'elbowik' (tried 2026-11-26, removed): the elbow-model forearm target (arm_model.py) as a stronger refine cost.
 #  Forearms turned the right way, but spirit within 0.947 -> 0.912 and skim x1.8 (tasks/variant-bench-ek.json); the
 #  forearm angle is now a post pass that keeps the hand exactly (forearm_pass.py, token 'armangle').
@@ -352,11 +358,44 @@ TOGETHER_FLOOR_MM = 15.5 if 'together' in _TOKENS else 17.5
 #             (keys 6.75 old default / 7.22 together2); lifting it needed knuckle hyperextension, which other terms forbid.
 OCT_WRIST_MM = 22.0 if 'octwrist' in _TOKENS else 0.0
 OCT_WRIST_W = 5.0   # octave rows weigh this much more in 'wristh' (x1: wrist unmoved; +22 x20: 23 -> 26 mm; +30 x80: 34 mm but bigass/spirit within fell)
+# V3 anatomical juncturae tendinum matrix (follower x leader for fingers 2..5):
+# index (extensor indicis) and pinky (extensor digiti minimi) are freer than the ring finger.
+TOGETHER_K_V3 = [
+    [0.0, 0.14, 0.0, 0.0],
+    [0.16, 0.0, 0.50, 0.0],
+    [0.0, 0.68, 0.0, 0.60],
+    [0.0, 0.0, 0.44, 0.0],
+]
+# Pairwise (2-3, 3-4, 4-5) x (MCP, PIP) separation limits (deg) and base coupling weights in V3.
+COUPLE_LIM_V3_DEG = [[30.0, 24.0], [17.0, 14.0], [21.0, 17.0]]
+PAIR_COUPLE_W_V3 = [0.55, 1.35, 0.95]
 TOGETHER_K = (
+    TOGETHER_K_V3 if INDEPENDENCE_V3 else
     [[0.0, 0.28, 0.0, 0.0], [0.24, 0.0, 0.58, 0.0], [0.0, 0.62, 0.0, 0.56], [0.0, 0.0, 0.54, 0.0]]
     if PLAY_V2 else
     [[0.0, 0.4, 0.0, 0.0], [0.3, 0.0, 0.6, 0.0], [0.0, 0.6, 0.0, 0.5], [0.0, 0.0, 0.6, 0.0]]
 )   # follower x leader (anatomical juncturae tendinum)
+
+
+def compute_stiffness_profile(own_side, wide_f, wrist_x, fps):
+    """Return smooth per-frame demand/stiffness in [0, 1] (0 = relaxed/narrow, 1 = wide/fast/dense)."""
+    from scipy.ndimage import gaussian_filter1d
+    own_arr = np.asarray(own_side)
+    n = len(own_arr)
+    if n == 0:
+        return np.zeros(0, dtype=np.float32)
+    n_act = (own_arr >= 0).sum(axis=1).astype(float)
+    w_arr = np.clip(np.asarray(wide_f, dtype=float), 0.0, 1.0)
+    wx = np.asarray(wrist_x, dtype=float)
+    speed = np.abs(np.diff(wx, prepend=wx[0])) * float(fps) if n > 1 else np.zeros(n)
+    load = np.clip(
+        0.45 * w_arr
+        + 0.20 * np.clip(n_act - 1.0, 0.0, 3.0) / 3.0
+        + 0.35 * np.clip(speed / 0.45, 0.0, 1.0),
+        0.0, 1.0,
+    )
+    sigma = max(0.5, 0.08 * float(fps))
+    return np.clip(gaussian_filter1d(load, sigma=sigma, mode='nearest'), 0.0, 1.0).astype(np.float32)
 if TOGETHER:
     REST_ABD_DEG = (
         {'L': [-13.0, 0.0, 8.5, 8.5], 'R': [13.0, 0.0, -8.5, -8.5]}
@@ -1207,7 +1246,11 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     rest_pip_t = torch.tensor([18.0, 19.0, 20.0, 21.0] if preserve_source else [19.5 - FLAT_PIP + pip_casc[0], 20.0 - FLAT_PIP + pip_casc[1], 20.5 - FLAT_PIP + pip_casc[2], 20.0 - FLAT_PIP + pip_casc[3]], dtype=torch.float32, device=dev)[None, :]
     grip_w_t = torch.tensor([1.0, 0.12, 1.0, 1.35, 1.0, 0.35, 0.12, 1.35] if (PLAY_V2 and not preserve_source) else [1.0] * 8, dtype=torch.float32, device=dev)[None, :]
     pair_cap_t = torch.tensor([12.5, 12.5, 22.0], dtype=torch.float32, device=dev)[None, :]
-    couple_lim_t = torch.tensor([22.0, 16.0, 16.0] if PLAY_V2 else [24.0, 20.0, 20.0], dtype=torch.float32, device=dev)[None, :, None]
+    couple_lim_t = (
+        torch.tensor(COUPLE_LIM_V3_DEG, dtype=torch.float32, device=dev)[None, :, :]
+        if (INDEPENDENCE_V3 and not preserve_source) else
+        torch.tensor([22.0, 16.0, 16.0] if PLAY_V2 else [24.0, 20.0, 20.0], dtype=torch.float32, device=dev)[None, :, None]
+    )
     kt_t = torch.tensor(TOGETHER_K if TOGETHER else TENDON_K, dtype=torch.float32, device=dev) if (TENDON or TOGETHER) else None
     exp_toks = {t_.strip() for t_ in os.environ.get('KEYTYR_EXP', '').split(',') if t_.strip()}
     couple_exp_gain = 3.0 if 'rest2' in exp_toks else 5.0 if 'rest' in exp_toks else 1.0
@@ -1247,6 +1290,28 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         d['free_th'] = d['Fw'][:, 13]
         d['free_abd'] = d['Fw'][:, 9:13]
         d['hand_idle'] = d['Fw'][:, 13:28:3].min(dim=1).values
+        # V3 per-frame static tensors (precomputed outside CUDA graph).
+        if INDEPENDENCE_V3 and not preserve_source:
+            fm = d['free_mcp']
+            act_pair = torch.maximum(1.0 - fm[:, :3], 1.0 - fm[:, 1:])
+            base_pw = torch.tensor(PAIR_COUPLE_W_V3, dtype=torch.float32, device=dev)[None, :]
+            d['pair_w'] = (base_pw * (1.0 - 0.55 * act_pair))[:, :, None]
+        if STIFFNESS_V3 and not preserve_source:
+            st_np = compute_stiffness_profile(own[s], d['wide_f'].cpu().numpy(), Xs[s][:, 0], fps)
+            st_t = T(st_np)
+            d['stiff'] = st_t
+            wsm_f = wsm[None, :].expand(nf, -1).clone()
+            wsm_f[:, :3] = wsm_f[:, :3] * (0.92 + 0.36 * st_t[:, None])
+            wsm_f[:, 3:8] = wsm_f[:, 3:8] * (0.85 + 0.60 * st_t[:, None])
+            wsm_f[:, 8:13] = wsm_f[:, 8:13] * (0.90 + 0.45 * st_t[:, None])
+            wsm_f[:, 13:28] = wsm_f[:, 13:28] * (1.08 - 0.26 * st_t[:, None])
+            d['wsm_f'] = wsm_f
+        elif CONTINUITY_V3 and not preserve_source:
+            d['wsm_f'] = wsm[None, :].expand(nf, -1).clone()
+        if CONTINUITY_V3 and not preserve_source:
+            wsm_j = d['wsm_f'].clone()
+            wsm_j[:, :13] = wsm_j[:, :13] * 1.35
+            d['wsm_j'] = wsm_j
         d['rest_abd'] = T(REST_ABD_DEG[s])[None, :]
         if OCT_FAN:
             fan_row = d['fan_f'][:, None]
@@ -1259,12 +1324,16 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             w_mcp = np.stack([organic_wave(times, sd_s + 3.1 * fi, freqs=(0.11, 0.19, 0.31)) for fi in range(4)], axis=1)
             w_pip = np.stack([organic_wave(times, sd_s + 5.7 * fi + 11.0, freqs=(0.09, 0.17, 0.27)) for fi in range(4)], axis=1)
             w_abd = np.stack([organic_wave(times, sd_s + 8.3 * fi + 23.0, freqs=(0.08, 0.15)) for fi in range(4)], axis=1)
-            k_c = np.array([[1.0, 0.25, 0.0, 0.0], [0.25, 1.0, 0.38, 0.0], [0.0, 0.38, 1.0, 0.35], [0.0, 0.0, 0.35, 1.0]])
+            if INDEPENDENCE_V3:
+                k_c = np.eye(4) + 0.55 * np.asarray(TOGETHER_K_V3, dtype=float)
+            else:
+                k_c = np.array([[1.0, 0.25, 0.0, 0.0], [0.25, 1.0, 0.38, 0.0], [0.0, 0.38, 1.0, 0.35], [0.0, 0.0, 0.35, 1.0]])
             k_c = k_c / k_c.sum(axis=1, keepdims=True)
-            d['rest_mcp'] = rest_mcp_t + T((w_mcp @ k_c.T) * 6.5)
-            d['rest_pip'] = rest_pip_t + T((w_pip @ k_c.T) * 8.0)
+            c_gate = (0.25 + 0.75 * d['hand_idle'][:, None]) if CONTACT_AWARE_V3 else 1.0
+            d['rest_mcp'] = rest_mcp_t + T((w_mcp @ k_c.T) * 6.5) * c_gate
+            d['rest_pip'] = rest_pip_t + T((w_pip @ k_c.T) * 8.0) * c_gate
             abd_gate = (1.0 - d['fan_f'][:, None]) if OCT_FAN else 1.0
-            d['rest_abd'] = d['rest_abd'] + T(w_abd * 3.4) * abd_gate
+            d['rest_abd'] = d['rest_abd'] + T(w_abd * 3.4) * abd_gate * c_gate
         else:
             d['rest_mcp'] = rest_mcp_t
             d['rest_pip'] = rest_pip_t
@@ -1557,7 +1626,13 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         L['fingers'] = fp / nf
         z5 = Zs[:, 13:28].view(nf, 5, 3)
         df = z5[:, 2:5, :2] - z5[:, 1:4, :2]
-        if PLAY_V2 and not preserve_source:
+        if INDEPENDENCE_V3 and not preserve_source:
+            pair_w = d['pair_w']
+            cp = (
+                torch.relu(df.abs() - couple_lim_t).pow(2).sum()
+                + (pair_w[:, :, 0] * (0.065 * df[:, :, 0].pow(2) + 0.035 * df[:, :, 1].pow(2))).sum()
+            )
+        elif PLAY_V2 and not preserve_source:
             cp = torch.relu(df.abs() - couple_lim_t).pow(2).sum() + 0.065 * df[:, :, 0].pow(2).sum() + 0.035 * df[:, :, 1].pow(2).sum()
         else:
             cp = torch.relu(df.abs() - couple_lim_t).pow(2).sum() + 0.02 * df.pow(2).sum()
@@ -1597,11 +1672,13 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 L['ready'] = aim.sum()/nf
         L['couple'] = cp / nf * couple_exp_gain   # 'rest': tendon coupling followed firmly
         acc = Zs[2:] - 2 * Zs[1:-1] + Zs[:-2]
-        L['acc'] = (acc.pow(2) * wsm).sum() / nf
+        wsm_acc = d['wsm_f'][1:-1] if ((STIFFNESS_V3 or CONTINUITY_V3) and not preserve_source) else wsm
+        L['acc'] = (acc.pow(2) * wsm_acc).sum() / nf
         if hold_lock and natural_hand and not preserve_source and 'g_m' in d:
             L['grip_calm'] = (d['g_m'] * grip_w_t * acc[:, :8].pow(2)).sum() / nf
         jerk = Zs[3:] - 3 * Zs[2:-1] + 3 * Zs[1:-2] - Zs[:-3]
-        L['jerk'] = (jerk.pow(2) * wsm).sum() / nf
+        wsm_jrk = d['wsm_j'][1:-2] if (CONTINUITY_V3 and not preserve_source) else wsm_acc[:len(jerk)] if wsm_acc.ndim == 2 else wsm
+        L['jerk'] = (jerk.pow(2) * wsm_jrk).sum() / nf
         L['vel'] = (Zs[1:] - Zs[:-1]).pow(2).sum() / nf
         free_cap = (2.0 if preserve_source else 2.8) if natural_hand else FREE_CAP_DEG
         L['fspeed'] = (torch.relu((Zs[1:] - Zs[:-1]).abs() - free_cap).pow(2) * d['Fw'][1:]).sum() / nf
@@ -1743,9 +1820,10 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 c_lo, c_pip_hi = (-6.0, 24.0) if PLAY_V2 else (-8.0, 25.0)
                 rest_mcp_eff = rest_mcp_eff + ((mcp_25.detach() - rm_base) @ kt_t.T).clamp(c_lo, 20.0)
                 rest_pip_eff = rest_pip_eff + ((pip_25.detach() - rp_base) @ kt_t.T).clamp(c_lo, c_pip_hi)
+            dome_stiff = (1.0 - 0.30 * d['stiff'][:, None]) if (STIFFNESS_V3 and not preserve_source) else 1.0
             idle_dome = id_sc * (2.0 if (TENDON or TOGETHER) else 1.0) * (
-                0.35 * (free_mcp * (mcp_25 - rest_mcp_eff).pow(2)).sum()
-                + 0.25 * (free_pip * (pip_25 - rest_pip_eff).pow(2)).sum()
+                0.35 * (dome_stiff * free_mcp * (mcp_25 - rest_mcp_eff).pow(2)).sum()
+                + 0.25 * (dome_stiff * free_pip * (pip_25 - rest_pip_eff).pow(2)).sum()
             )
             if fold_exp:   # experiment: idle fingers keep their curled dome firmly
                 idle_dome = idle_dome * 4.0
@@ -1826,6 +1904,14 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             if BIOMECH and nf > 1:   # suppress >8.5 mm/frame (510 mm/s) strictly-idle vertical warps without affecting strikes
                 idle_vy_mm = (tip_c[1:, 1:5, 1] - tip_c[:-1, 1:5, 1]).abs() * 1000.0
                 fx_terms = fx_terms + 4.0 * (free_mcp[1:] * free_mcp[:-1] * torch.relu(idle_vy_mm - 8.5).pow(2)).sum()
+            if CONTINUITY_V3 and not preserve_source and nf > 3:
+                # Soft peak-acceleration and peak-jerk hinge guards so fast transitions stay C2-smooth.
+                fx_terms = fx_terms + (
+                    1.2 * torch.relu(acc[:, :3].abs() - 3.2).pow(2).sum()
+                    + 1.5 * torch.relu(acc[:, 3:].abs() - 4.5).pow(2).sum()
+                    + 2.5 * torch.relu(jerk[:, 3:8].abs() - 2.5).pow(2).sum()
+                    + 0.8 * torch.relu(jerk[:, 8:].abs() - 6.0).pow(2).sum()
+                )
             L['natural_hand'] = (6.0 * thumb_tuck + thumb_splay + 1.0 * thumb_curl + knuckle_hyper + straight_poker + scissor_guard + idle_dome + blk_hover_pen + slot_depth_pen + idle_thumb + idle_spread + fx_terms + pause_posture + joint_snap + wrist_warp + play_lift_pen) / nf
         L['prior'] = ((Zs - Z0[s]).pow(2) * d['wprior']).sum() / nf
         return L

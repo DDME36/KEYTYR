@@ -46,7 +46,7 @@ def main() -> None:
     ap.add_argument('--allow-release', action='store_false', dest='no_release')
     ap.add_argument('--hold-calm', action='store_true')
     ap.add_argument('--touch', choices=[*hand_expression.TOUCH, 'off'],
-                    help='Finger phrasing preset (default off in classic/v2, natural in lookahead, or KEYTYR_TOUCH)')
+                    help='Finger phrasing preset (default off in classic/v2/v3, natural in lookahead, or KEYTYR_TOUCH)')
     args = ap.parse_args()
 
     if not args.name or Path(args.name).name != args.name:

@@ -101,6 +101,11 @@ ROTATE_V2 = motion_profile.ROTATE_V2
 TOUCH_V2 = motion_profile.TOUCH_V2
 VARY_V2 = motion_profile.VARY_V2
 WRIST_LEAD_V2 = motion_profile.WRIST_LEAD_V2
+# V3 expressive biomechanics (off in classic/v2/lookahead; individual opt-outs via KEYTYR_EXP).
+PLAY_V3 = motion_profile.PLAY_V3
+CONTACT_AWARE_V3 = motion_profile.CONTACT_AWARE_V3
+WEIGHT_TRANSFER_V3 = motion_profile.WEIGHT_TRANSFER_V3
+INDEPENDENCE_V3 = motion_profile.INDEPENDENCE_V3
 FLAT_PIP = motion_profile.FLAT_PIP
 if FLAT_PIP:
     PLAY_FLEX_DEG = {f: ([a, b - FLAT_PIP, c - FLAT_PIP / 2] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
@@ -469,6 +474,87 @@ def _build_phrase(sch, side, vel):
     return by_id, dynamic, hand_seed(ev_in, side)
 
 
+def contact_quiet_scale(held_env, multi_env=None):
+    """Attenuation factor in [0.06, 1.0] that calms decorative waves while fingertips contact keys."""
+    h = np.clip(np.asarray(held_env, dtype=float), 0.0, 1.0)
+    scale = 0.10 + 0.90 * np.power(1.0 - h, 1.5)
+    if multi_env is not None:
+        m = np.clip(np.asarray(multi_env, dtype=float), 0.0, 1.0)
+        scale = scale * (1.0 - 0.40 * m)
+    return scale
+
+
+def _strike_group_summary(sch, side, SP, ph_map):
+    """Build time-ordered strike groups with mean spot x, span, count, max_off, and relative energy."""
+    ev = sorted(((e, f) for f in range(1, 6) for e in sch.finger[side][f] if e['id'] in SP), key=lambda a: a[0]['on'])
+    groups = []
+    for e, _ in ev:
+        x_e = float(SP[e['id']][0])
+        er = float(ph_map.get(e['id'], {}).get('e_rel', 0.5))
+        if groups and e['on'] - groups[-1]['t'] < CHORD_S:
+            groups[-1]['xs'].append(x_e)
+            groups[-1]['e_rel'] = max(groups[-1]['e_rel'], er)
+            groups[-1]['max_off'] = max(groups[-1]['max_off'], float(e['off']))
+        else:
+            groups.append({'t': float(e['on']), 'xs': [x_e], 'e_rel': er, 'max_off': float(e['off'])})
+    for grp in groups:
+        xs = grp['xs']
+        grp['x'] = float(np.mean(xs))
+        grp['span'] = float(max(xs) - min(xs))
+        grp['n'] = len(xs)
+    return groups
+
+
+def compute_weight_transfer(times, groups):
+    """Smooth legato palm weight-transfer waves across connected strike groups.
+
+    Returns (shift_x_m, sink_y_m, shift_z_m, roll_rad) of shape (len(times),).
+    FK-verified roll sign: -roll lowers +X, +roll lowers -X.
+    """
+    t_arr = np.asarray(times, dtype=float)
+    n = len(t_arr)
+    shift_x = np.zeros(n, dtype=float)
+    sink_y = np.zeros(n, dtype=float)
+    shift_z = np.zeros(n, dtype=float)
+    roll = np.zeros(n, dtype=float)
+    if n == 0 or len(groups) < 2:
+        return shift_x, sink_y, shift_z, roll
+    for k in range(1, len(groups)):
+        ga, gb = groups[k - 1], groups[k]
+        t_b = float(gb['t'])
+        dt = t_b - float(ga['t'])
+        gap = t_b - float(ga.get('max_off', ga['t']))
+        dx = float(gb['x']) - float(ga['x'])
+        if gap > 0.09 or dt < 0.06 or dt > 1.35 or not (0.008 <= abs(dx) <= 0.14):
+            continue
+        leg_w = float(S_((0.09 - gap) / 0.10))
+        if leg_w <= 1e-4:
+            continue
+        d_dir = 1.0 if dx > 0 else -1.0
+        n_b = int(gb.get('n', 1))
+        span_b = float(gb.get('span', 0.0))
+        chord_sc = 1.0 if n_b == 1 else float(np.clip(1.0 - span_b / 0.09, 0.25, 0.80))
+        span_w = float(np.tanh(abs(dx) / 0.045))
+        dyn_w = 0.70 + 0.35 * max(float(ga.get('e_rel', 0.5)), float(gb.get('e_rel', 0.5)))
+        amp = leg_w * span_w * dyn_w * chord_sc
+        dt_next = (float(groups[k + 1]['t']) - t_b) if k + 1 < len(groups) else max(dt, 0.28)
+        sig_pre = float(np.clip(0.32 * dt, 0.036, 0.115))
+        sig_post = float(np.clip(0.30 * dt_next, 0.036, 0.115))
+        sig = np.where(t_arr < t_b, sig_pre, sig_post)
+        env = np.exp(-0.5 * ((t_arr - t_b) / sig) ** 2)
+        roll_env = np.exp(-0.5 * ((t_arr - (t_b + 0.032)) / sig) ** 2)
+        roll += (-d_dir * 3.6 * DEG * amp) * roll_env
+        sink_y += (-0.0022 * amp) * env
+        shift_z += (-0.0018 * amp) * env
+        shift_x += (float(np.clip(0.06 * dx, -0.005, 0.005)) * leg_w * chord_sc) * env
+    return (
+        np.clip(shift_x, -0.0055, 0.0055),
+        np.clip(sink_y, -0.0032, 0.0),
+        np.clip(shift_z, -0.0025, 0.0),
+        np.clip(roll, -5.5 * DEG, 5.5 * DEG),
+    )
+
+
 def _rotation_roll_wave(sch, side, times, SP, ph_map, seed):
     """Continuous directional Taubman forearm rotation + subtle chord-voicing tilt (radians).
 
@@ -476,24 +562,11 @@ def _rotation_roll_wave(sch, side, times, SP, ph_map, seed):
     """
     from hand_expression import organic_wave
     wave = np.zeros(len(times))
-    ev = sorted(((e, f) for f in range(1, 6) for e in sch.finger[side][f] if e['id'] in SP), key=lambda a: a[0]['on'])
-    if not ev:
+    groups = _strike_group_summary(sch, side, SP, ph_map)
+    if not groups:
         return wave
-    groups = []
-    for e, f in ev:
-        x_e = float(SP[e['id']][0])
-        er = float(ph_map.get(e['id'], {}).get('e_rel', 0.5))
-        if groups and e['on'] - groups[-1]['t'] < CHORD_S:
-            groups[-1]['xs'].append(x_e)
-            groups[-1]['e_rel'] = max(groups[-1]['e_rel'], er)
-        else:
-            groups.append({'t': float(e['on']), 'xs': [x_e], 'e_rel': er})
     sgn = -1.0 if side == 'L' else 1.0
     for k, grp in enumerate(groups):
-        xs = grp['xs']
-        grp['x'] = float(np.mean(xs))
-        grp['span'] = float(max(xs) - min(xs))
-        grp['n'] = len(xs)
         w_var = float(organic_wave(grp['t'], seed + 0.37 * k)) if VARY_V2 else 0.0
         # Gentle voicing lean toward outer melody (R +X -> -roll) or bass (L -X -> +roll) on comfortable chords.
         if grp['n'] >= 2 and 0.025 <= grp['span'] < 0.075:
@@ -513,6 +586,10 @@ def _rotation_roll_wave(sch, side, times, SP, ph_map, seed):
         tempo_sc = float(np.clip((dt - 0.045) / 0.12, 0.30, 1.0)) * float(np.clip((1.25 - dt) / 0.45, 0.25, 1.0))
         dist_sc = float(np.tanh(abs(dx) / 0.040))
         hit_deg = (3.8 + 6.8 * dist_sc) * tempo_sc * chord_damp * (0.80 + 0.38 * grp['e_rel']) * (1.0 + 0.26 * w_var)
+        if WEIGHT_TRANSFER_V3:
+            # Complement continuous legato weight transfer instead of double-rolling the forearm.
+            leg_pair = float(S_((0.09 - (grp['t'] - gp['max_off'])) / 0.10))
+            hit_deg *= (1.0 - 0.35 * leg_pair)
         sig_hit = float(np.clip(0.36 * dt, 0.048, 0.145))
         # Peak right as weight settles into the keybed (after lateral travel finishes) so vx_sm doesn't cancel it.
         wave += (-d_dir * hit_deg * DEG) * np.exp(-0.5 * ((times - (grp['t'] + 0.036)) / sig_hit) ** 2)
@@ -725,12 +802,13 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         _wrist_lead_while_holding(times, ev, G, T, pos, wrist[:, 0], wy, wflex_wave)
     # Check active holds separately from release tails so rapid jumps between detached notes get buoyant arcs too
     busy_any = np.zeros(nf, bool)
-    held_any = np.zeros(nf, bool)
+    held_cnt = np.zeros(nf, int)
     for e, _ in ev:
         busy_any[fr(e['touch']):fr(e['end']) + 1] = True
         a_h, b_h = fr(e['on'] + 0.02), fr(e['off'] - 0.02)
         if b_h > a_h:
-            held_any[a_h:b_h] = True
+            held_cnt[a_h:b_h] += 1
+    held_any = held_cnt > 0
     for k in range(len(G) - 1):
         i0, i1 = kf[k], kf[k + 1]
         if i1 - i0 > 5:
@@ -772,6 +850,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
                 wy[i0:i1 + 1] += arc_h * shape_b
     from scipy.ndimage import gaussian_filter1d
     held_env = gaussian_filter1d(held_any.astype(float), sigma=1.8, mode='nearest')
+    multi_env = gaussian_filter1d((held_cnt >= 2).astype(float), sigma=1.8, mode='nearest') if CONTACT_AWARE_V3 else None
     lift_free = 1.0 - (0.38 if TOUCH_V2 else 0.75) * np.clip(held_env, 0.0, 1.0)
     drop_free = 1.0 - (0.28 if TOUCH_V2 else 0.65) * np.clip(held_env, 0.0, 1.0)
     strike_groups = [q for q in G if q['n_strike'] > 0]
@@ -825,6 +904,8 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
             sig_drop = max(0.028, 0.048 + 0.028 * loud + 0.018 * leg - 0.012 * stac)
             drop_env = np.exp(-0.5 * ((dt_s - t_drop) / sig_drop) ** 2) * drop_free
             lift_gain = (0.72 + 0.36 * q['space'] - 0.28 * leg) * (1.0 + 0.18 * w_var)
+            if WEIGHT_TRANSFER_V3 and leg > 0.50:
+                lift_gain *= (1.0 - 0.25 * (leg - 0.50) / 0.50)
             drop_gain = (0.68 + 0.52 * loud + 0.22 * min(2, q['n_strike'] - 1) - 0.15 * stac) * (1.0 + 0.15 * w_var2)
             wy += amp * (lift_gain * lift_env - drop_gain * drop_env)
         else:
@@ -837,9 +918,10 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
             flex_amp *= (0.60 if (TOUCH_V2 and n_held == 1) else 0.25 if TOUCH_V2 else 0.20)
         wflex_wave += flex_amp * (1.00 * lift_env - (0.78 if TOUCH_V2 else 0.70) * drop_env)
         if TOUCH_V2:
+            chord_quiet = float(1.0 - 0.72 * multi_env[fr(ts)]) if (CONTACT_AWARE_V3 and multi_env is not None) else 1.0
             # Sustained-note sink-and-bloom: while holding a note (>=0.32 s), the wrist cushions down then gently floats up.
             if q['dur'] >= 0.32 and n_held <= 1:
-                bloom_sc = float(np.clip((q['dur'] - 0.30) / 0.55, 0.35, 1.0)) * (0.65 + 0.45 * loud) * (1.0 + 0.28 * w_var)
+                bloom_sc = float(np.clip((q['dur'] - 0.30) / 0.55, 0.35, 1.0)) * (0.65 + 0.45 * loud) * (1.0 + 0.28 * w_var) * chord_quiet
                 t_sink = ts + 0.075
                 t_bloom = ts + min(q['dur'] * 0.68, max(0.26, q['dur'] - 0.12))
                 s_env = np.exp(-0.5 * ((times - t_sink) / 0.068) ** 2)
@@ -855,7 +937,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
                     float(np.clip((gap_next - 0.10) / 0.28, 0.0, 1.0)),
                     0.62 * stac,
                     0.55 if (q['n_strike'] >= 2 and gap_next >= 0.08) else 0.0,
-                ) * (0.72 + 0.42 * loud) * (1.0 + 0.26 * w_var) * (0.65 if n_held == 1 else 1.0)
+                ) * (0.72 + 0.42 * loud) * (1.0 + 0.26 * w_var) * (0.65 if n_held == 1 else 1.0) * chord_quiet
                 t_rel = q['max_off']
                 rel_sig = float(np.clip(0.044 + 0.040 * min(gap_next, 0.45), 0.036, 0.092))
                 rel_env = np.exp(-0.5 * ((times - (t_rel + 0.055)) / rel_sig) ** 2) * lift_free
@@ -874,12 +956,17 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         free_breath = 1.0 - np.clip(held_env, 0.0, 1.0)
         if VARY_V2:
             bw = organic_wave(times, seed + 31.0, freqs=(0.17, 0.29, 0.47), amps=(0.50, 0.32, 0.18))
-            live_w = 0.38 + 0.62 * free_breath
+            live_w = contact_quiet_scale(held_env, multi_env) if CONTACT_AWARE_V3 else (0.38 + 0.62 * free_breath)
             wy += 0.0052 * (0.5 + 0.5 * bw) * live_w
             wrist[:, 2] += 0.0044 * organic_wave(times, seed + 47.0, freqs=(0.12, 0.23), amps=(0.60, 0.40)) * free_breath
             wflex_wave += (3.8 * DEG) * organic_wave(times, seed + 61.0, freqs=(0.14, 0.26), amps=(0.58, 0.42)) * live_w
         else:
             wy += 0.0018 * (0.5 + 0.5 * np.sin(2.0 * np.pi * 0.75 * times + (0.0 if side == 'L' else 0.9))) * free_breath
+    if WEIGHT_TRANSFER_V3 and PLAY_V2:
+        wt_x, wt_y, wt_z, _ = compute_weight_transfer(times, _strike_group_summary(sch, side, SP, ph_map))
+        wrist[:, 0] += wt_x
+        wy += wt_y
+        wrist[:, 2] += wt_z
     wy = np.clip(wy, (0.011 if (EXP & {'weight', 'weight3'}) else (0.012 if TOUCH_V2 else 0.017)) + 0.011 - LOW_HAND_M, (0.056 if TOUCH_V2 else 0.052) + 0.011) + arcs
     wrist[:, 1] = wy
     step = np.abs(np.diff(wrist[:, 0])) * 1000
@@ -1220,19 +1307,26 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
     home_frame[:, 5] = hs.home[5] + (-sgn * (f_rot_deg * DEG) * f_rot + np.clip(0.14 * vx_bank, -6.0 * DEG, 6.0 * DEG)) * roll_gate
     if cross_roll_wave is not None:
         home_frame[:, 5] += cross_roll_wave * roll_gate
+    contact_gate = (
+        contact_quiet_scale(gaussian_filter1d(w_act.max(axis=1), sigma=2.0, mode='nearest'), multi_pin)
+        if CONTACT_AWARE_V3 else 1.0
+    )
+    if extra_waves and extra_waves.get('roll_drift') is not None:
+        home_frame[:, 5] += extra_waves['roll_drift'] * roll_gate * contact_gate
     if extra_waves and extra_waves.get('pitch') is not None:
-        home_frame[:, 4] += extra_waves['pitch']
+        home_frame[:, 4] += extra_waves['pitch'] * contact_gate
     # Living finger-arch articulation + real anatomical juncturae tendinum coupling (ring strongly bound to middle & pinky)
     act_sm = gaussian_filter1d(w_act, sigma=2.5, axis=0, mode='nearest')
     pip_bias = extra_waves.get('pip_bias') if extra_waves else None
-    tend_k = ((0.0, 0.28, 0.0, 0.0), (0.24, 0.0, 0.58, 0.0), (0.0, 0.62, 0.0, 0.56), (0.0, 0.0, 0.54, 0.0))
+    tend_k = g.TOGETHER_K_V3 if INDEPENDENCE_V3 else ((0.0, 0.28, 0.0, 0.0), (0.24, 0.0, 0.58, 0.0), (0.0, 0.62, 0.0, 0.56), (0.0, 0.0, 0.54, 0.0))
     for fk in range(1, 5):
         if PLAY_V2:
             neigh = sum(tend_k[fk - 1][j] * act_sm[:, j + 1] for j in range(4) if tend_k[fk - 1][j] > 0.0)
             neigh_c = np.minimum(1.0, neigh)
             pip_add = (7.5 * DEG) * act_sm[:, fk] + (4.2 * DEG) * (1.0 - act_sm[:, fk]) * neigh_c
             if pip_bias is not None:
-                pip_add = pip_add + pip_bias[:, fk - 1]
+                pb_gate = (1.0 - 0.85 * act_sm[:, fk]) if CONTACT_AWARE_V3 else 1.0
+                pip_add = pip_add + pip_bias[:, fk - 1] * pb_gate
             home_frame[:, 14 + 3 * fk] += pip_add
             home_frame[:, 15 + 3 * fk] += pip_add * 0.65
             # Sympathetic MCP flexion follows pressing neighbours downward (never lifting backward like a detached antenna!)
@@ -1277,7 +1371,11 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
     mcp = slice(16, 28, 3)                                 # fingers 2-5 knuckle flexion
     pip = slice(17, 28, 3)                                 # fingers 2-5 PIP flexion
     dip = slice(18, 28, 3)                                 # fingers 2-5 DIP flexion
-    tendon_lim = T([22.0, 16.0, 16.0] if PLAY_V2 else [24.0, 20.0, 20.0])[None, :, None]
+    tendon_lim = (
+        T(g.COUPLE_LIM_V3_DEG)[None, :, :]
+        if INDEPENDENCE_V3 else
+        T([22.0, 16.0, 16.0] if PLAY_V2 else [24.0, 20.0, 20.0])[None, :, None]
+    )
     tw, tt, ww = T(wrist * 1000), T(tips * 1000), T(weight)
     w_act_t = T(w_act)
     w_xyz = T([1.0, 0.75, 1.0])                            # grounded wrist height while letting subtle arm weight absorb
@@ -1489,11 +1587,20 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
             if ROTATE_V2:
                 rot_w = _rotation_roll_wave(sch, s, times, H[s]['SP'], ph_map, seed)
                 cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + rot_w, -14.5 * DEG, 14.5 * DEG)
+            if WEIGHT_TRANSFER_V3:
+                _, _, _, wt_roll = compute_weight_transfer(times, _strike_group_summary(sch, s, H[s]['SP'], ph_map))
+                cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + wt_roll, -15.5 * DEG, 15.5 * DEG)
+            roll_drift = None
             if VARY_V2:
-                cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + (3.0 * DEG) * organic_wave(times, seed + 71.0, freqs=(0.11, 0.21)), -15.5 * DEG, 15.5 * DEG)
+                drift_w = (3.0 * DEG) * organic_wave(times, seed + 71.0, freqs=(0.11, 0.21))
+                if CONTACT_AWARE_V3:
+                    roll_drift = drift_w
+                else:
+                    cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + drift_w, -15.5 * DEG, 15.5 * DEG)
             extra_waves = {
                 'pitch': (2.0 * DEG) * organic_wave(times, seed + 83.0, freqs=(0.09, 0.17)) if VARY_V2 else None,
                 'pip_bias': _touch_pip_bias(sch, s, times, ph_map, dynamic, seed) if TOUCH_V2 else None,
+                'roll_drift': roll_drift,
             }
         cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], W[s], tips, weight, dev, wflex_wave=WF[s], cross_roll_wave=cr_wave, extra_waves=extra_waves)
         stats[s].update(tipOffSpotAtStrikeMaxMm=round(worst * 1000, 2), fitTipErrOnKeyMm=e_on, fitTipErrRestMm=e_rest)
