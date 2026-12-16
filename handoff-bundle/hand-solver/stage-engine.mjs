@@ -6,7 +6,7 @@ import { createKeyModels } from './key-models.mjs';
 import { GLTFLoader } from '../character-viewer/vendor/loaders/GLTFLoader.js';
 import { setupCorrectives } from '../hand-workshop/correctives.mjs';
 import { createHandAppearance, naturalRigForStyle } from './hand-appearance.mjs';
-import { sampleMotion } from './motion-player.mjs?v=3';
+import { sampleMotion, decayIdleResumeBlend } from './motion-player.mjs?v=4';
 import { createFallingNotes, NOTE_COLORS, resolveThemeEnds } from './falling-notes.mjs?v=labels-1';
 import { formatNoteName } from './studio-media.mjs?v=labels-1';
 import { presetOptions } from './effect-presets.mjs';
@@ -1283,26 +1283,15 @@ export async function createStageEngine(container, opts = {}) {
     const phi = 2 * Math.PI * (t - phase) / 4.4;
     return 0.72 * Math.sin(phi) + 0.28 * Math.sin(2 * phi - 0.9);
   }
-  function stepIdleBreath(dt) {
-    if (exportSize || !motion?.hands || !activeRig?.model.visible || !layers.hands || layers.songNotes === false || prefersReducedMotion()) {
-      const wasActive = idleBlend.L > 1e-4 || idleBlend.R > 1e-4;
-      idleBlend.L = idleBlend.R = 0;
-      if (wasActive && motion) applyBakedAt(songTime);
-      return wasActive;
-    }
-    let any = false;
-    const rate = dt / 0.75;
-    for (const s of ['L', 'R']) {
-      const target = handIsFreeAt(s, songTime) ? 1 : 0;
-      idleBlend[s] = target > idleBlend[s] ? Math.min(1, idleBlend[s] + rate) : Math.max(0, idleBlend[s] - rate * 2);
-      if (idleBlend[s] > 1e-4) any = true;
-    }
-    if (!any) return false;
-    idleClock += dt;
-    const pose = sampleMotion(motion, songTime, opts.fingerLead);
+  function idleBreathEnabled() {
+    return Boolean(!exportSize && motion?.hands && activeRig?.model.visible && layers.hands && layers.songNotes !== false && !prefersReducedMotion());
+  }
+  function applyIdleBreathOverlay(pose) {
+    let applied = false;
     for (const s of ['L', 'R']) {
       const w = idleBlend[s] * idleBlend[s] * (3 - 2 * idleBlend[s]);
       if (w <= 1e-4) continue;
+      applied = true;
       const names = motion.hands[s].bones;
       const phase = s === 'L' ? 0 : 0.48;
       const sign = s === 'L' ? 1 : -1;
@@ -1337,11 +1326,30 @@ export async function createStageEngine(container, opts = {}) {
         }
       }
     }
+    if (!applied) return false;
     activeRig.updateCorrectives();
     activeRig.model.updateMatrixWorld(true);
     placeContactShadows(true);
     needsDraw = true;
     return true;
+  }
+  function stepIdleBreath(dt) {
+    if (!idleBreathEnabled()) {
+      const wasActive = idleBlend.L > 1e-4 || idleBlend.R > 1e-4;
+      idleBlend.L = idleBlend.R = 0;
+      if (wasActive && motion) applyBakedAt(songTime);
+      return wasActive;
+    }
+    let any = false;
+    const rate = dt / 0.75;
+    for (const s of ['L', 'R']) {
+      const target = handIsFreeAt(s, songTime) ? 1 : 0;
+      idleBlend[s] = target > idleBlend[s] ? Math.min(1, idleBlend[s] + rate) : Math.max(0, idleBlend[s] - rate * 2);
+      if (idleBlend[s] > 1e-4) any = true;
+    }
+    if (!any) return false;
+    idleClock += dt;
+    return applyIdleBreathOverlay(sampleMotion(motion, songTime, opts.fingerLead));
   }
   function applyBakedAt(t) {
     songTime = t;
@@ -1757,9 +1765,24 @@ export async function createStageEngine(container, opts = {}) {
     canvas: cv,
     loadMotion,
     seek(t, dt = 0) {
-      idleBlend.L = idleBlend.R = 0;
+      const prevTime = songTime;
+      let keepIdle = false;
+      if ((idleBlend.L > 1e-4 || idleBlend.R > 1e-4) && idleBreathEnabled()) {
+        const next = decayIdleResumeBlend(idleBlend, dt, prevTime, t, {
+          exporting: Boolean(exportSize),
+          freeL: handIsFreeAt('L', t),
+          freeR: handIsFreeAt('R', t),
+        });
+        idleBlend.L = next.L;
+        idleBlend.R = next.R;
+        keepIdle = next.active;
+        if (keepIdle) idleClock += dt;
+      } else {
+        idleBlend.L = idleBlend.R = 0;
+      }
       if (dt > 0) updateLiveGeometry(dt);
       const info = applyBakedAt(t);
+      if (keepIdle && motion) applyIdleBreathOverlay(sampleMotion(motion, t, opts.fingerLead));
       draw();
       return info;
     },

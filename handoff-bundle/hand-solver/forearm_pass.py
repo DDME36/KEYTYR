@@ -10,27 +10,27 @@ Default since 2026-11-26 (off: KEYTYR_EXP=noarmangle). Before: forearms within -
 so a right hand playing left of its shoulder still had a straight, parallel forearm. The same elbow target as a refine
 cost ('elbowik') turned the forearms the right way but cost spirit within 0.947 -> 0.912 (tasks/variant-bench-ek.json).
 """
-import os
-
 import numpy as np
 import torch
 
 import arm_model
+import motion_profile
 
 # Default since 2026-11-26 (user OK; off: KEYTYR_EXP=noarmangle). Boyd fast check identical with and without
 # (within 0.979, contactMax 1.56, slip 6.85), finger points moved <= 0.0001 mm (MASTER-PLAN-LOG 2026-11-26 02:30).
-_EXP_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
-ARMANGLE = 'noarmangle' not in _EXP_TOKENS
-TORSO_SWAY = 'notorsosway' not in _EXP_TOKENS
+ARMANGLE = motion_profile.ARMANGLE
+TORSO_SWAY = motion_profile.TORSO_SWAY
 TORSO_SIGMA_S = 0.55         # heavy lag: the seated upper body follows phrase-level hand drift, not fast runs
 TORSO_FOLLOW_X = 0.42        # share of the two hands' midpoint shift carried by leaning sideways
 TORSO_MAX_X_M = 0.20         # clamp lean at +-20 cm
 TORSO_MAX_Z_M = 0.025        # slight forward lean (-Z) when reaching wide or far toward bass/treble
 MAX_TILT_DEG = 42.0          # what the forearm yaw (+-40 deg) can reach
 SMOOTH_S = 0.12              # the forearm turn is smoothed in time before the wrist is solved exactly
-# Keep wrist ulnar deviation inside an anatomically comfortable pianist range (<= 19 deg) so overhead view
-# never shows a harsh 28-32 deg broken-wrist kink while the hand stays aligned with the keys.
-ULNAR_DEV_DEG = 19.0
+# Classic widens ulnar deviation past the +-20 deg rig bound to 32 deg (main behavior).
+# V2 caps ulnar deviation at <= 19 deg (with TORSO_SWAY sharing the lean) to avoid a harsh wrist kink.
+ULNAR_DEV_CLASSIC_DEG = 32.0
+ULNAR_DEV_V2_DEG = 19.0
+ULNAR_DEV_DEG = ULNAR_DEV_V2_DEG if motion_profile.ULNAR_CAP_V2 else ULNAR_DEV_CLASSIC_DEG
 YAW, ROLL, FLEX, DEV = 3, 5, 6, 7
 CHUNK = 4096
 H = 1e-3                     # finite-difference step (rad)
@@ -104,6 +104,26 @@ def _torso_shift(poses, step):
     return np.column_stack((shift_x, np.zeros(n), shift_z))
 
 
+def ulnar_dev_bounds(lo_val, hi_val, side, *, cap=None, deg=None):
+    """Adjust wrist deviation bounds [lo, hi] (rad) on the ulnar side (+ for R, - for L).
+
+    When `cap` is True (V2), tighten the ulnar limit down to `deg` (default 19 deg) without
+    widening past the rig bound. When `cap` is False (classic), widen out to `deg` (default
+    32 deg) so the forearm can lean toward the seated elbow as on main.
+    """
+    use_cap = motion_profile.ULNAR_CAP_V2 if cap is None else bool(cap)
+    lim_deg = (ULNAR_DEV_V2_DEG if use_cap else ULNAR_DEV_CLASSIC_DEG) if deg is None else deg
+    lim = float(np.radians(lim_deg))
+    lo_out, hi_out = float(lo_val), float(hi_val)
+    if side == 'R':
+        hi_out = min(hi_out, lim) if use_cap else max(hi_out, lim)
+        hi_out = max(hi_out, lo_out)
+    else:
+        lo_out = max(lo_out, -lim) if use_cap else min(lo_out, -lim)
+        lo_out = min(lo_out, hi_out)
+    return lo_out, hi_out
+
+
 def apply_forearm(motion, poses, solvers):
     """Turn the forearms toward the seated-arm elbow, hand kept. poses: side -> (n, 29) dofs (edited in place)."""
     from gpu_refine import TorchHand
@@ -117,10 +137,8 @@ def apply_forearm(motion, poses, solvers):
         th = TorchHand(hs, dev)
         lo = torch.as_tensor(hs.lo, dtype=torch.float32, device=dev)
         hi = torch.as_tensor(hs.hi, dtype=torch.float32, device=dev)
-        if side == 'R':
-            hi[DEV] = max(float(hi[DEV]), np.radians(ULNAR_DEV_DEG))
-        else:
-            lo[DEV] = min(float(lo[DEV]), -np.radians(ULNAR_DEV_DEG))
+        lo_d, hi_d = ulnar_dev_bounds(float(lo[DEV]), float(hi[DEV]), side)
+        lo[DEV], hi[DEV] = lo_d, hi_d
         tgt_all = np.clip(arm_model.forearm_tilt_deg(x[:, :3], side, torso_shift=torso), -MAX_TILT_DEG, MAX_TILT_DEG)
         out = x.copy()
         yaw = np.empty(len(x))

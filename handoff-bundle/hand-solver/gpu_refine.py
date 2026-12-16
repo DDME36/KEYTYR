@@ -257,7 +257,7 @@ def _box_sd(local, c, h, top):
 # Spirited -1.7 -> -5.5, technique -7.4 -> -10.9, Big Ass -4.1 -> -4.7, Boyd -2.1 -> -2.9; soft strikes nearly unchanged;
 # notes on key equal on 4 windows, technique 0.969 -> 0.961 (one note 1.47 -> 1.55 mm); keys max within 0.1 mm.
 # A looser pull (x1.0, floor 0.4) did not bring that note back and sank less, so x1.6 / 0.6 stay.
-ARM_WEIGHT = 'noarmweight' not in os.environ.get('KEYTYR_EXP', '')
+ARM_WEIGHT = motion_profile.ARM_WEIGHT
 ARM_PULL, ARM_FLOOR = 1.6, 0.6   # pull of the sink target, share of the sink the wrist floor gives way
 
 # Finger experiments (KEYTYR_EXP, 2026-11-23; user: idle middle/ring fingers stick out straight to dodge keys):
@@ -279,16 +279,16 @@ TENDON, CURL_HIDE, MID_FRONT = 'tendon' in _FX, 'curlhide' in _FX, 'midfront' in
 #  0.99 -> 0.98 (one note 1.47 -> 1.58 mm); keysMm +0.2-0.4 on boyd/bigass/tech (bigass: left little finger clips
 #  G#2 hopping F#2 -> F3), -0.2/-0.5 on heart/fujii. With 'tendon' (fk2) keys rose more (+0.77 mm summed), so tendon
 #  stays opt-in. 'curlhide' is what dropped spirit within 0.93 -> 0.90 in the knuckle+curlhide+tendon set (fknk).
-_TOKENS = {x.strip() for x in _FX.split(',')}
-BIOMECH = 'nobiomech' not in _TOKENS
-# Active-playing naturalness v2 (off: 'noplayv2'; organic drift off: 'novary'; splay cap off: 'nosplaycap').
-PLAY_V2 = BIOMECH and 'noplayv2' not in _TOKENS
-VARY_V2 = PLAY_V2 and 'novary' not in _TOKENS
-SPLAY_CAP_V2 = PLAY_V2 and 'nosplaycap' not in _TOKENS
+_TOKENS = motion_profile.EXP_TOKENS
+BIOMECH = motion_profile.BIOMECH
+# Active-playing naturalness v2 (off in classic/lookahead; individual opt-outs via KEYTYR_EXP).
+PLAY_V2 = motion_profile.PLAY_V2
+VARY_V2 = motion_profile.VARY_V2
+SPLAY_CAP_V2 = motion_profile.SPLAY_CAP_V2
 #  'elbowik' (tried 2026-11-26, removed): the elbow-model forearm target (arm_model.py) as a stronger refine cost.
 #  Forearms turned the right way, but spirit within 0.947 -> 0.912 and skim x1.8 (tasks/variant-bench-ek.json); the
 #  forearm angle is now a post pass that keeps the hand exactly (forearm_pass.py, token 'armangle').
-SLOT_HOP, HAND_SHARE, KNUCKLE = 'slothop' in _TOKENS, 'handshare' in _FX, 'noknuckle' not in _FX
+SLOT_HOP, HAND_SHARE, KNUCKLE = 'slothop' in _TOKENS, 'handshare' in _FX, motion_profile.KNUCKLE
 #  'lowidle'   an idle finger over the white keys hovers LOW_IDLE_MM above them instead of ~17 mm. Idle fingers only had
 #             joint-angle targets, so when the hand rode high they stayed up while the pressing ones bent 37-42 deg at the
 #             knuckle to reach down: a claw from above (Fujii 70.27 s, left hand; idle tips 16-19 mm over the whole song,
@@ -304,7 +304,7 @@ CURVE_PRESS, CURVE_PIP_DEG = 'curvepress' in _FX, 24.0
 #  'flat1' / 'flat2' idle fingers rest with the middle joint 8 / 14 deg flatter (own_gen.FLAT_PIP does the same to the
 #             plan's home pose); flat2 also lowers straight_poker's 12 deg floor to 4 deg. User 2026-11-24: fingers curl
 #             like claws even at rest, next to Concert Creator's.
-FLAT_PIP = 14.0 if 'flat2' in _TOKENS else (8.0 if ('flat1' in _TOKENS or BIOMECH) else 0.0)
+FLAT_PIP = motion_profile.FLAT_PIP
 #  'lowhand'  the wrist may sit LOW_HAND_MM nearer the striking pad (floors 20/14 mm -> 14/8 mm); own_gen.LOW_HAND_M lowers
 #             the planned wrist path the refine tracks.
 LOW_HAND_MM = 6.0 if 'lowhand' in _TOKENS else (4.0 if 'lowhand1' in _TOKENS else 0.0)
@@ -326,7 +326,7 @@ TENDON_K = [[0.0, 0.25, 0.0, 0.0], [0.25, 0.0, 0.5, 0.0], [0.0, 0.5, 0.0, 0.5], 
 #  straight next to a pressing neighbour R3 fujii 35 -> 9 %, tech 17 -> 1 %. Costs: tech keys 6.75 -> 7.22 (the C4-C5 octave
 #  ring finger in C#5, an old spot), tech skim 194 -> 275 /min, tech finger overlap 0.12 -> 0.49 mm, boyd keys +0.25.
 #  Clips (fujii, bigass, spirit) in the side-session notes. 'together' still selects the 15.5 mm first draft.
-TOGETHER = 'notogether' not in _TOKENS
+TOGETHER = motion_profile.TOGETHER
 # 'octfan' (opt-in, 2026-11-27; user picture: on an octave the thumb and little finger stretch but index, middle and ring
 #   stay bunched; on a real hand they fan out with the stretch, coupled by the hand's tendons and skin). On wide-span /
 #   octave frames (wide_f, eased in and out over ~0.1 s) the idle fingers aim for a fanned spread instead of the
@@ -334,7 +334,7 @@ TOGETHER = 'notogether' not in _TOKENS
 #   DEFAULT since 2026-11-27 (user OK; off: 'nooctfan'). tasks/variant-bench-base27*.json vs -octfan1*.json: octInner24
 #   tech 50.4 -> 75.4, boyd 48.3 -> 71.5 mm; within equal or better on all 5 windows (tech 0.953 -> 0.961); keys equal
 #   except fujii 5.89 -> 6.19 mm (its known R3-in-black-key spot); bigass skim +3 %, spirit skim 55 -> 60 /min.
-OCT_FAN = 'nooctfan' not in _TOKENS
+OCT_FAN = motion_profile.OCT_FAN
 # v8 already fans fingers at abd=0 (2-3: 16.3, 3-4: 9.4, 4-5: 10.6 deg), so keep octave fan modest.
 FAN_ABD_DEG = (
     {'L': [4.0, 0.0, -4.0, -10.0], 'R': [-4.0, 0.0, 4.0, 10.0]}
@@ -1740,8 +1740,9 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 rest_mcp_eff = rm_base * (1.0 - (0.25 if CURL_HIDE else 0.65) * over_blk)
                 rest_pip_eff = rp_base + 18.0 * over_blk if CURL_HIDE else rp_base
             if kt_t is not None:   # neighbours' bend away from rest pulls an idle finger's target along (detached: one-way per step)
-                rest_mcp_eff = rest_mcp_eff + ((mcp_25.detach() - rm_base) @ kt_t.T).clamp(-6.0, 20.0)
-                rest_pip_eff = rest_pip_eff + ((pip_25.detach() - rp_base) @ kt_t.T).clamp(-6.0, 24.0)
+                c_lo, c_pip_hi = (-6.0, 24.0) if PLAY_V2 else (-8.0, 25.0)
+                rest_mcp_eff = rest_mcp_eff + ((mcp_25.detach() - rm_base) @ kt_t.T).clamp(c_lo, 20.0)
+                rest_pip_eff = rest_pip_eff + ((pip_25.detach() - rp_base) @ kt_t.T).clamp(c_lo, c_pip_hi)
             idle_dome = id_sc * (2.0 if (TENDON or TOGETHER) else 1.0) * (
                 0.35 * (free_mcp * (mcp_25 - rest_mcp_eff).pow(2)).sum()
                 + 0.25 * (free_pip * (pip_25 - rest_pip_eff).pow(2)).sum()

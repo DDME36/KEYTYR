@@ -13,13 +13,12 @@ Flags in KEYTYR_EXP:
   - norestpose: disable this pass completely.
   - restv1: restore the earlier subtle rest pose (4.0 s threshold, 1.2 mm breath, no wrist/thumb angles).
 """
-import os
-
 import numpy as np
 
-_EXP_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
-RESTPOSE = 'norestpose' not in _EXP_TOKENS
-REST_V2 = 'restv1' not in _EXP_TOKENS
+import motion_profile
+
+RESTPOSE = motion_profile.RESTPOSE
+REST_V2 = motion_profile.REST_V2
 
 LEAD_IN_S = 2.5          # own_gen: at least this much time before the first note (frames start at a negative time)
 TIP_CLEAR_M = 0.004      # resting fingertips stay at least this far above the white key tops
@@ -66,8 +65,12 @@ HOME_DRIFT_SHARE = 0.22  # in long full rests, drift gently toward comfortable s
 REST_THUMB_FLEX_DEG = (9.5, 13.0, 10.0)
 REST_THUMB_ABD_DEG = 2.0
 REST_THUMB_ROLL_DEG = 9.0  # multiplied by +1 for L, -1 for R
-# Softer, gentler resting curve (MCP, PIP, DIP deg) — avoids the tight "claw" arch when resting.
-REST_FLEX_DEG = {2: (11.0, 16.0, 7.0), 3: (13.0, 18.0, 8.0), 4: (16.0, 20.0, 9.0), 5: (20.0, 23.0, 10.0)}
+# Softer, gentler resting curve in V2 (MCP, PIP, DIP deg); classic restores the main baseline curve.
+REST_FLEX_DEG = (
+    {2: (11.0, 16.0, 7.0), 3: (13.0, 18.0, 8.0), 4: (16.0, 20.0, 9.0), 5: (20.0, 23.0, 10.0)}
+    if REST_V2 else
+    {2: (16.0, 26.0, 10.0), 3: (19.0, 29.0, 11.0), 4: (22.0, 31.0, 12.0), 5: (26.0, 34.0, 13.0)}
+)
 # In the v8 rig, abd=0 fans fingers wide; pull fingers 2-5 softly together toward these angles at rest.
 REST_ABD_DEG = {'L': (-14.0, 0.0, 7.0, 6.0), 'R': (14.0, 0.0, -7.0, -6.0)}
 FOLD = 0.5               # v1 fallback only
@@ -153,7 +156,9 @@ def rest_weights(times, busy):
         inside = (times >= a) & (times <= b)
         if not inside.any():
             continue
-        if (first or last or gap >= MIN_GAP_S) and full_room >= 0:
+        if first or last:
+            if full_room < 0:
+                continue
             ww = _gap_envelope(times, a, b, first, last, MARGIN_S, MARGIN_S, SETTLE_S, RETURN_S, 1.0)
             if REST_V2:
                 # Fingers enter rest slightly after the wrist and still finish returning by b - MARGIN_S.
@@ -165,23 +170,30 @@ def rest_weights(times, busy):
                 wf = ww
             w_wrist[inside] = np.maximum(w_wrist[inside], ww[inside])
             w_finger[inside] = np.maximum(w_finger[inside], wf[inside])
-            pull_scale[inside] = np.where(ww[inside] > 1e-4, 1.0, pull_scale[inside])
-        elif REST_V2 and not first and not last and gap >= SOFT_GAP_S:
-            # Smoothly scale soft hover-relax from 0 at SOFT_GAP_S up to 0.55 just below MIN_GAP_S.
-            u = smooth((gap - SOFT_GAP_S) / max(1e-4, MIN_GAP_S - SOFT_GAP_S))
-            peak = 0.22 + 0.33 * u
+            pull_scale[inside] = np.where(ww[inside] > 1e-6, 1.0, pull_scale[inside])
+        elif REST_V2 and gap > SOFT_GAP_S:
+            # Single continuous C1 ramp from 0 at SOFT_GAP_S up to 1.0 at MIN_GAP_S (no step jump at 1.5 s or 4.0 s).
+            u = float(smooth((gap - SOFT_GAP_S) / max(1e-4, MIN_GAP_S - SOFT_GAP_S)))
+            peak = u
             avail = max(0.0, gap - 2 * MARGIN_S)
-            if avail < 0.25:
+            if peak <= 1e-6 or avail < 0.25:
                 continue
-            settle = min(SOFT_SETTLE_S, avail * 0.45)
-            ret = min(SOFT_RETURN_S, avail * 0.50)
+            settle = min(SOFT_SETTLE_S + (SETTLE_S - SOFT_SETTLE_S) * u, avail * 0.45)
+            ret = min(SOFT_RETURN_S + (RETURN_S - SOFT_RETURN_S) * u, avail * 0.50)
             ww = _gap_envelope(times, a, b, False, False, MARGIN_S, MARGIN_S, settle, ret, peak)
-            lag = min(FINGER_LAG_S * 0.65, max(0.0, avail - settle - ret) * 0.4)
-            wf = _gap_envelope(times, a, b, False, False, MARGIN_S + lag, MARGIN_S, settle, ret, peak)
+            lag_target = FINGER_LAG_S * (0.65 + 0.35 * u)
+            lag = min(lag_target, max(0.0, avail - settle - ret) * 0.4)
+            wf = _gap_envelope(times, a, b, False, False, MARGIN_S + lag, MARGIN_S, settle, max(0.35, ret - 0.5 * lag), peak)
             wf = np.where(ww > 0, wf, 0.0)
+            ps_val = 0.35 + 0.65 * u
             w_wrist[inside] = np.maximum(w_wrist[inside], ww[inside])
             w_finger[inside] = np.maximum(w_finger[inside], wf[inside])
-            pull_scale[inside] = np.where(ww[inside] > 1e-4, 0.45 + 0.25 * u, pull_scale[inside])
+            pull_scale[inside] = np.where(ww[inside] > 1e-6, ps_val, pull_scale[inside])
+        elif not REST_V2 and gap >= MIN_GAP_S and full_room >= 0:
+            ww = _gap_envelope(times, a, b, False, False, MARGIN_S, MARGIN_S, SETTLE_S, RETURN_S, 1.0)
+            w_wrist[inside] = np.maximum(w_wrist[inside], ww[inside])
+            w_finger[inside] = np.maximum(w_finger[inside], ww[inside])
+            pull_scale[inside] = np.where(ww[inside] > 1e-6, 1.0, pull_scale[inside])
     return w_wrist, w_finger, pull_scale
 
 
@@ -307,7 +319,7 @@ def apply_rest_pose(motion, poses, solvers=None):
                 for tip in hs.geometry(frame_dof)[1]:
                     y_vals = tip[..., 1]
                     z_vals = tip[..., 2]
-                    floor = np.where(z_vals < BLK_KEY_Z_M, BLK_CLEAR_M, TIP_CLEAR_M)
+                    floor = np.where(z_vals < BLK_KEY_Z_M, BLK_CLEAR_M, TIP_CLEAR_M) if REST_V2 else TIP_CLEAR_M
                     worst_need = max(worst_need, float(np.max(floor - y_vals)))
                 req[idx] = max(0.0, worst_need)
             need = np.zeros(len(x))
@@ -352,6 +364,16 @@ def _self_check():
     if REST_V2:
         assert 0.15 < at(ww, 13.3) < 0.65 and at(ps, 13.3) < 0.8, 'a 2.6 s gap gets soft hover-relax'
         assert at(ww, 3.30) > at(wf, 3.30), 'wrist leads fingers slightly into rest (overlapping action)'
+        prev_pb = None
+        for g in (1.49, 1.50, 1.51, 3.99, 4.00, 4.01):
+            gt_c = np.array([0.0, 1.0 + g / 2.0, 2.0 + g])
+            wc, _, pc = rest_weights(gt_c, [[0.0, 1.0], [1.0 + g, 2.0 + g]])
+            pb = float(wc[1] * pc[1] * BACK_M * 1000.0)
+            if prev_pb is not None and g in (1.50, 1.51, 4.00, 4.01):
+                assert 0.0 <= pb - prev_pb < 0.1, (g, prev_pb, pb)
+            prev_pb = pb
+    else:
+        assert at(ww, 13.3) == 0.0, 'classic leaves gaps below MIN_GAP_S untouched'
     assert at(ww, 19.8) > 0.99 and at(ww, 21.9) > 0.99, 'rests after the last note'
     x = np.zeros((3, 29)); x[:, FLEX + 3:FLEX + 6] = 0.1
     yL = rest_pose(x, np.array([0.0, 0.5, 1.0]), np.array([0.0, 0.5, 1.0]), 'L')

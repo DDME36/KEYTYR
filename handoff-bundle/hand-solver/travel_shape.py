@@ -262,9 +262,8 @@ def penetration(solver, kb, sch, pose, t):
 # guard blended poses back within ~1.5 frames, so a hop got kinks ("warps"): the wrist's second difference rose from 2.9
 # to 6.8 mm/frame^2 (max 13.5) on the technique piece. Both now ease over 0.15 s (default since 2026-11-23, 6 song windows
 # equal or better on every bench number; tasks/standard-bench-smooth-compare.json). KEYTYR_EXP=nosmooth restores the old.
-_EXP_TOKS = {t_.strip() for t_ in os.environ.get('KEYTYR_EXP', '').split(',') if t_.strip()}
-SMOOTH_EXP = 'nosmooth' not in _EXP_TOKS
-SLOT_SAFE = ('noplayv2' not in _EXP_TOKS) and ('noslotsafe' not in _EXP_TOKS)
+SMOOTH_EXP = motion_profile.SMOOTH_EXP
+SLOT_SAFE = motion_profile.SLOT_SAFE
 WRIST_EASE_S = 0.15
 FINGER_GUARD_EASE_S = 0.075
 

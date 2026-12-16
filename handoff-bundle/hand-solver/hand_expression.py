@@ -186,10 +186,11 @@ def _gesture(x, solver, events, times, dt, kb, style):
         # tilt gently toward the upcoming finger/key, and soften wrist-flex into releases.
         pulse = np.exp(-.5*((tau - .105)/.070)**2)
         wrist[sl] += pulse * weight * (.0035 * energy - .002) * (.45 + .55*space)
-        wrist_flex[sl] -= pulse * weight * np.deg2rad(2.8 * (energy - 0.35)) * (.35 + .65*space)
-        rel_pulse = np.exp(-.5*((times[sl] - (end + .065))/.060)**2)
-        wrist_flex[sl] += rel_pulse * weight * np.deg2rad(2.2 * (.4 + .6*energy)) * (1 - .7*legato)
-        wrist_roll[sl] -= pulse * weight * np.deg2rad(2.4) * np.clip(dx / .045, -1., 1.) * (.35 + .65*space)
+        if motion_profile.PLAY_V2:
+            wrist_flex[sl] -= pulse * weight * np.deg2rad(2.8 * (energy - 0.35)) * (.35 + .65*space)
+            rel_pulse = np.exp(-.5*((times[sl] - (end + .065))/.060)**2)
+            wrist_flex[sl] += rel_pulse * weight * np.deg2rad(2.2 * (.4 + .6*energy)) * (1 - .7*legato)
+            wrist_roll[sl] -= pulse * weight * np.deg2rad(2.4) * np.clip(dx / .045, -1., 1.) * (.35 + .65*space)
 
     # A relaxed ring finger follows the middle and little fingers more than
     # the index does. Release this pull when spreading or preparing to strike.
@@ -219,10 +220,11 @@ def _gesture(x, solver, events, times, dt, kb, style):
     air = free.min(axis=1) * edge
     dy = np.clip(wrist, -.002, .003) * air
     x[:, 1] += np.clip(dy, np.minimum(0., solver.lo[1]-x[:, 1]), np.maximum(0., solver.hi[1]-x[:, 1]))
-    droll = np.clip(gaussian_filter1d(wrist_roll, .045/dt), -np.deg2rad(2.8), np.deg2rad(2.8)) * air
-    x[:, 5] += np.clip(droll, np.minimum(0., solver.lo[5]-x[:, 5]), np.maximum(0., solver.hi[5]-x[:, 5]))
-    dflex = np.clip(gaussian_filter1d(wrist_flex, .045/dt), -np.deg2rad(3.2), np.deg2rad(3.2)) * air
-    x[:, 6] += np.clip(dflex, np.minimum(0., solver.lo[6]-x[:, 6]), np.maximum(0., solver.hi[6]-x[:, 6]))
+    if motion_profile.PLAY_V2:
+        droll = np.clip(gaussian_filter1d(wrist_roll, .045/dt), -np.deg2rad(2.8), np.deg2rad(2.8)) * air
+        x[:, 5] += np.clip(droll, np.minimum(0., solver.lo[5]-x[:, 5]), np.maximum(0., solver.hi[5]-x[:, 5]))
+        dflex = np.clip(gaussian_filter1d(wrist_flex, .045/dt), -np.deg2rad(3.2), np.deg2rad(3.2)) * air
+        x[:, 6] += np.clip(dflex, np.minimum(0., solver.lo[6]-x[:, 6]), np.maximum(0., solver.hi[6]-x[:, 6]))
 
 
 def apply_expression(motion, poses, solvers, sch, kb, style=None):

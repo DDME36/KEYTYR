@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {sampleMotion} from './motion-player.mjs';
+import {sampleMotion, decayIdleResumeBlend} from './motion-player.mjs';
 
 const hand={forearmTranslationM:[[0,0,0],[2,4,6]],localRotations:[[0,0,0,1],[0,0,-1,0]]};
 const motion={t0:1,step:2,frameCount:2,hands:{L:hand,R:structuredClone(hand)},keys:{ids:['Key60'],anglesRad:[[0],[.1]]}};
@@ -79,4 +79,28 @@ for (const turn of [.09,.38]) {
   for (let k=0;k<240;k++) assert(difference(k/240) <= 3.00001);
   if (turn > .3) assert(difference(time)<.00001, 'do not accelerate an already fast joint');
   else assert(difference(time)>1, 'a moderate rotation should still prepare');
+}
+
+// Smooth idle-to-playback resume fade vs instant snap on scrub/jump/export.
+{
+  let cur = {L: 1, R: 1};
+  let t = 5.0;
+  const dt = 1 / 60;
+  const first = decayIdleResumeBlend(cur, dt, t, t + dt);
+  assert(first.active && first.L > 0.85 && first.L < 1, 'continuous playback must not snap idle to zero on frame 1');
+  assert.equal(first.L, first.R);
+  let prevL = 1;
+  for (let i = 0; i < 16; i++) {
+    cur = decayIdleResumeBlend(cur, dt, t, t + dt);
+    t += dt;
+    assert(cur.L <= prevL);
+    prevL = cur.L;
+  }
+  assert.deepEqual(cur, {L: 0, R: 0, active: false});
+  const mixed = decayIdleResumeBlend({L: 1, R: 1}, 0.06, 2.0, 2.06, {freeL: true, freeR: false});
+  assert(mixed.R < mixed.L && mixed.active, 'busy hand must fade idle out faster than free hand');
+  assert.deepEqual(decayIdleResumeBlend({L: 1, R: 1}, 0, 5.0, 5.0), {L: 0, R: 0, active: false});
+  assert.deepEqual(decayIdleResumeBlend({L: 1, R: 1}, dt, 5.0, 4.9), {L: 0, R: 0, active: false});
+  assert.deepEqual(decayIdleResumeBlend({L: 1, R: 1}, dt, 5.0, 6.0), {L: 0, R: 0, active: false});
+  assert.deepEqual(decayIdleResumeBlend({L: 1, R: 1}, dt, 5.0, 5.0 + dt, {exporting: true}), {L: 0, R: 0, active: false});
 }

@@ -109,3 +109,30 @@ export function sampleMotion(m, t, fingerLead = 1) {
   out.keys = Object.fromEntries(m.keys.ids.map((id, c) => [id, (1-a)*ka[c] + a*kb[c]]));
   return out;
 }
+
+export const IDLE_RESUME_FADE_S = 0.22;
+export const IDLE_RESUME_BUSY_FADE_S = 0.12;
+
+// Decay paused-idle breathing smoothly on continuous forward playback;
+// snap to zero immediately on scrubs, backward seeks, jumps, or offline export.
+export function decayIdleResumeBlend(blend, dt, prevTime, nextTime, opts = {}) {
+  const {
+    exporting = false,
+    fadeS = IDLE_RESUME_FADE_S,
+    busyFadeS = IDLE_RESUME_BUSY_FADE_S,
+    freeL = true,
+    freeR = true,
+  } = opts;
+  if (exporting || !(dt > 0) || !Number.isFinite(prevTime) || !Number.isFinite(nextTime)) {
+    return { L: 0, R: 0, active: false };
+  }
+  const jump = nextTime - prevTime;
+  if (jump < -1e-4 || jump > Math.max(0.25, dt * 4.5)) {
+    return { L: 0, R: 0, active: false };
+  }
+  const rawL = Math.max(0, (blend?.L || 0) - dt / (freeL ? fadeS : busyFadeS));
+  const rawR = Math.max(0, (blend?.R || 0) - dt / (freeR ? fadeS : busyFadeS));
+  const L = rawL > 1e-4 ? rawL : 0;
+  const R = rawR > 1e-4 ? rawR : 0;
+  return { L, R, active: L > 0 || R > 0 };
+}

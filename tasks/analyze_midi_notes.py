@@ -726,7 +726,8 @@ def analyze_raw_midi(midi_path: Path, muted_ids: set[str] | None = None,
         plan_advisories: list[dict[str, Any]] = []
         kept = planner.source_notes(score_for_plan, advisories=plan_advisories)
         rolls = []
-        planned = planner.finger_notes(kept, rolled_groups=rolls, advisories=plan_advisories)[0] if kept else []
+        baked_sustain = planner.detect_baked_sustain(kept, pedals_raw)
+        planned = planner.finger_notes(kept, rolled_groups=rolls, advisories=plan_advisories, baked_sustain=baked_sustain)[0] if kept else []
         assign = dict(zip(active_ids, planned))
 
     notes_out = []

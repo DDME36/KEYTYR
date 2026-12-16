@@ -107,7 +107,7 @@ SPLIT_WIN_S, SPLIT_REACH = 0.45, 12
 # dropped a held bass to take the lower note of right-hand octaves in tasks/technique-fixture.json (3.3-3.8 s).
 # DEFAULT since 2026-11-24 (off: 'norelsplit', user OK). tasks/variant-bench-rsp2.json vs -fk1.json: fujii within
 # 0.71 -> 0.87, contact max 80 -> 2.6 mm, keys 11.8 -> 7.7 mm; boyd, bigass, heart, spirit identical, tech keys 6.95 -> 6.78.
-RELSPLIT = 'norelsplit' not in {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
+RELSPLIT = motion_profile.RELSPLIT
 RELEASE_COST = 20.0
 # 'reform' (2026-11-24): from a melody note into a block chord (3+ notes) the hand lifts and places a
 # new shape, so the melodic crossing rules against notes just played do not apply. Fujii 205.2 s, right hand: E5 on 4,
@@ -118,15 +118,14 @@ RELEASE_COST = 20.0
 # the left thumb on C#4), contact 0.35 -> 2.23 mm (tasks/variant-bench-reform1.json vs -def24k.json).
 # DEFAULT since 2026-11-24 (off: 'noreform', user OK). tasks/variant-bench-reform3.json vs -rsp2.json/-def24k.json: fujii within
 # 0.873 -> 0.891, keys 7.69 -> 7.68 mm, contact 2.626 -> 2.628 mm; bigass, boyd, heart, spirit, tech equal.
-REFORM = 'noreform' not in {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
+REFORM = motion_profile.REFORM
 # 'letgo' (KEYTYR_EXP opt-in, 2026-11-24): a finger may let go of a key it has held for LETGO_S or more to play a new note
 # (a pianist lifts it and lets the pedal hold the sound). Transcribed MIDIs bake the pedal into note lengths: Fujii 68.7 s,
 # right index held F#5 for 12.7 s, so every melody note below it (F5 D5 F5 D5 A#4 C5, 0.22 s apart) went to the thumb
 # with 0 ms between them (24 red SAME_FINGER_CLASH in the editor; auto-fix used to cut those notes). Reusing the finger
 # marks the note 'conflict', and midi_note_plan.finger_notes then lifts the held key just before it (the sound keeps
 # soundEnd). Held keys under LETGO_S still cost 250.
-_FING_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
-LETGO = not (_FING_TOKENS & {'nobiomech', 'noletgo'})
+LETGO = motion_profile.LETGO
 LETGO_S, LETGO_COST = 1.0, 8.0
 
 
@@ -205,16 +204,16 @@ def _settle_split(notes, side):
 
 def own(hps, pitches, f):
     c = 0.0
+    v2 = motion_profile.PLAY_V2
     for i in range(len(f) - 1):
         d = hps[i + 1] - hps[i]
         mx = SPAN.get(f[i] * 10 + f[i + 1], 0)
         mn = f[i + 1] - f[i]
-        adj_nonthumb = (f[i + 1] - f[i] == 1 and f[i] >= 2)
-        over_w = 11.0 if (f[i + 1] - f[i] == 1 and f[i] >= 3) else 3.0
+        over_w = 11.0 if (v2 and f[i + 1] - f[i] == 1 and f[i] >= 3) else 3.0
         c += over_w * max(0, d - mx) + 2 * max(0, mn - d) + 0.3 * abs(d - (OFF[f[i + 1] - 1] - OFF[f[i] - 1]))
-        if d > mx + 2:
+        if v2 and d > mx + 2:
             c += 140.0 * (d - mx - 1)
-        if adj_nonthumb:
+        if v2 and f[i + 1] - f[i] == 1 and f[i] >= 2:
             # Avoid cramping tendon-bound non-thumb pairs (3-4, 4-5) to their anatomical limit when freer fingers exist.
             if f[i] == 3 and d >= 3:
                 c += 3.4 if len(f) == 2 else 1.4
@@ -229,7 +228,7 @@ def own(hps, pitches, f):
             mx = SPAN.get(f[i] * 10 + f[j], 0)
             d = hps[j] - hps[i]
             c += 4 * max(0, d - mx)
-            if d > mx + 2 and (1 not in (f[i], f[j]) or d > mx + 3):
+            if v2 and d > mx + 2 and (1 not in (f[i], f[j]) or d > mx + 3):
                 c += 140.0 * (d - mx - 1)
     wide_dyad = len(f) == 2 and (hps[-1] - hps[0]) >= 7
     chord = len(f) >= 3 or wide_dyad
@@ -458,17 +457,20 @@ def plan_hand(notes, side, hold_tolerance=HOLD_EPS, *, allow_letgo=True):
                             elif dt_on < 0.10 and free_on < need_s:
                                 c += 25.0 * (need_s - free_on) * min(d_st, 6)
                 if clash:
-                    # A held finger that cannot physically coexist with the new chord (>12 st away or >=10 st wide chord)
-                    # lets go cleanly under the pedal instead of forcing an impossible non-thumb stretch like 4-5 on an octave.
-                    new_span = (max(hps) - min(hps)) if hps else 0
-                    unreach_held = lambda x: (
-                        allow_letgo and LETGO and (
-                            g['t'] - live[x][0] >= LETGO_S
-                            or any(abs(hp_ - live[x][2]) > 12 for hp_ in hps)
-                            or (new_span >= 10 and x == 1 and g['t'] - live[x][0] >= 0.12)
+                    if motion_profile.PLAY_V2:
+                        # A held finger that cannot physically coexist with the new chord (>12 st away or >=10 st wide chord)
+                        # lets go cleanly under the pedal instead of forcing an impossible non-thumb stretch like 4-5 on an octave.
+                        new_span = (max(hps) - min(hps)) if hps else 0
+                        unreach_held = lambda x: (
+                            allow_letgo and LETGO and (
+                                g['t'] - live[x][0] >= LETGO_S
+                                or any(abs(hp_ - live[x][2]) > 12 for hp_ in hps)
+                                or (new_span >= 10 and x == 1 and g['t'] - live[x][0] >= 0.12)
+                            )
                         )
-                    )
-                    long_held = sum(unreach_held(x) for x in clash)   # see LETGO
+                        long_held = sum(unreach_held(x) for x in clash)   # see LETGO
+                    else:
+                        long_held = sum(allow_letgo and LETGO and g['t'] - live[x][0] >= LETGO_S for x in clash)   # see LETGO
                     c += 250.0 * (len(clash) - long_held) + LETGO_COST * long_held
                 # held + new notes together must be playable as one hand shape
                 allh = sorted([(h[2], h[3], x) for x, h in live.items() if x not in f] + list(zip(hps, pitches, f)))

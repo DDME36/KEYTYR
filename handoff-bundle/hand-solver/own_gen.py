@@ -19,7 +19,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fingering  # noqa: E402
 import motion_profile  # noqa: E402
-from midi_note_plan import CHORD_S, REPEAT_GAP_S, ROLL_SPAN, ROLL_STEP_S, finger_notes, source_notes
+from midi_note_plan import (
+    CHORD_S, REPEAT_GAP_S, ROLL_SPAN, ROLL_STEP_S,
+    detect_baked_sustain, finger_notes, has_sustain, pedal_down_fn, source_notes,
+)
 import gpu_refine as g  # noqa: E402
 import hand_path  # noqa: E402
 import rest_pose  # noqa: E402
@@ -90,15 +93,15 @@ if 'nocurl' not in os.environ.get('KEYTYR_EXP', '') and 'compact' not in os.envi
     PLAY_FLEX_DEG = {f: ([a + 4.0, b + 4.0, c] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
 # 'flat1' / 'flat2' (experiment, 2026-11-24; user: our fingers curl like claws next to Concert Creator's): fingers 2-5 rest
 # with the middle joint 8 / 14 deg flatter and the end joint half that. Keep in step with gpu_refine.FLAT_PIP.
-_TOKENS = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',')}
-BIOMECH = 'nobiomech' not in _TOKENS
-# Active-playing naturalness v2 (off: 'noplayv2'; individual opt-outs below).
-PLAY_V2 = BIOMECH and 'noplayv2' not in _TOKENS
-ROTATE_V2 = PLAY_V2 and 'norotate' not in _TOKENS
-TOUCH_V2 = PLAY_V2 and 'notouchmix' not in _TOKENS
-VARY_V2 = PLAY_V2 and 'novary' not in _TOKENS
-WRIST_LEAD_V2 = PLAY_V2 and 'nowristlead' not in _TOKENS
-FLAT_PIP = 14.0 if 'flat2' in _TOKENS else (8.0 if ('flat1' in _TOKENS or BIOMECH) else 0.0)
+_TOKENS = motion_profile.EXP_TOKENS
+BIOMECH = motion_profile.BIOMECH
+# Active-playing naturalness v2 (off in classic/lookahead; individual opt-outs via KEYTYR_EXP).
+PLAY_V2 = motion_profile.PLAY_V2
+ROTATE_V2 = motion_profile.ROTATE_V2
+TOUCH_V2 = motion_profile.TOUCH_V2
+VARY_V2 = motion_profile.VARY_V2
+WRIST_LEAD_V2 = motion_profile.WRIST_LEAD_V2
+FLAT_PIP = motion_profile.FLAT_PIP
 if FLAT_PIP:
     PLAY_FLEX_DEG = {f: ([a, b - FLAT_PIP, c - FLAT_PIP / 2] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
 # 'lowhand' (experiment, 2026-11-24): the wrist rides LOW_HAND_M lower (baseline and floor), so pressing fingers need less
@@ -124,7 +127,7 @@ STYLE_RULES_OFF = ('lift',)
 NEIGHBOUR = 0.30               # modest resting neighbour following without pulling idle fingers into chatter
 # opt-in experiments (2026-11-23, user: octave hops shoot straight, idle fingers sit spread / sunk between black keys).
 # KEYTYR_EXP=arc,... ; empty = the standard engine unchanged. Compared with tasks/technique-measure.py before adoption.
-EXP = {x.strip() for x in os.environ.get('KEYTYR_EXP', '').split(',') if x.strip()}
+EXP = set(motion_profile.EXP_TOKENS)
 PEDAL_MOVE_M = 0.030            # under the pedal a hand move this wide already gets a calm, early trip
 HOLD_REACH_M = 0.055            # a held finger lets go (pedal keeps the sound) when a new strike needs the hand this much further
 HANDS_CLEAR_M = 0.020           # planned gap between the two hands' home-pose outlines (sideways)
@@ -236,28 +239,13 @@ def pianist_travel_s(d):
     return float(np.clip(0.38 + 2.6 * d, 0.30, 0.90))
 
 
-def pedal_down_fn(pedals):
-    """Return whether sustain stays down on the given channel over the whole interval."""
-    events = {}
-    for t, controller, value, *channel in sorted(pedals, key=lambda p: p[0]):
-        if int(controller) == 64:
-            ch = channel[0] if channel else 0
-            events.setdefault(ch, []).append((float(t), value >= 64))
+def early_release(notes, kb, offs, pedal_down=None, *, baked_sustain=False):
+    """Single post-fingering release pass (audio soundEnd stays unchanged). Sets n['release']; -> count.
 
-    def down(t0, t1, channel=0):
-        ev = events.get(channel, ())
-        state = False
-        for t, d in ev:
-            if t > t0:
-                break
-            state = d
-        return state and not any(t0 < t <= t1 and not d for t, d in ev)
-    return down
-
-
-def early_release(notes, kb, offs, pedal_down=None):
-    """A held note lets go of its key (the sound keeps its length) when a later strike of the same hand needs the hand
-    HOLD_REACH_M further than the held finger allows, as a pianist does with the pedal. Sets n['release']; -> count.
+    Releases held keys when physically required (repeated same key, same finger's next note, crossed
+    sequential fingers, consecutive multi-note chords, or a move exceeding HOLD_REACH_M). Additional
+    V2 sustain-aware releases (chord-before-melody, slot lift, long inner hold, and chord-mate sync)
+    fire only when real CC64 pedal covers the trimmed tail or `baked_sustain` is confirmed.
     (Titanic 45.2 s: L5 held E2 while 2 and 1 played B2 and E3, an octave; the hand could not reach and L2 missed by 48 mm.)"""
     need_x = lambda n: spot(kb, n['pitch'] - 21, n['finger'])[0] - offs[n['hand']][n['finger'] - 1, 0]
     count = 0
@@ -293,15 +281,20 @@ def early_release(notes, kb, offs, pedal_down=None):
                         n['release'] = max(n['start'] + 0.045, nxt_on - want_ch); count += 1
             elif PLAY_V2:
                 # Lift a sustained block chord cleanly together before a following single note so one lingering
-                # outer/black/slot finger doesn't anchor the hand and whip (e.g. Conan 42.81->43.27s & 45.27->46.20s).
+                # outer/black/slot finger doesn't anchor the hand and whip (only when sustained; audio unchanged).
                 gp_start = min(n['start'] for n in gp)
                 gp_has_blk = any(is_black(n['pitch'] - 21) for n in gp)
                 gp_has_slot = any((n['finger'] in (2, 3, 4)) and ((n['pitch'] % 12) in (2, 7, 9)) for n in gp)
                 gn_white = not is_black(gn[0]['pitch'] - 21)
                 if nxt_on - gp_start >= 0.25 and (dp_mean >= 2.0 or (gp_has_blk and gn_white)):
                     want_ch = 0.115 if (gp_has_blk and gp_has_slot and dp_mean >= 2.0) else 0.095
-                    for n in gp:
-                        if min(n['release'], n['end']) > nxt_on - want_ch:
+                    to_trim = [n for n in gp if min(n['release'], n['end']) > nxt_on - want_ch]
+                    if to_trim and all(
+                        has_sustain(max(n['start'] + 0.080, nxt_on - want_ch), min(n['release'], n['end']),
+                                    n.get('channel', 0), pedal_down=pedal_down, baked_sustain=baked_sustain)
+                        for n in to_trim
+                    ):
+                        for n in to_trim:
                             n['release'] = max(n['start'] + 0.080, nxt_on - want_ch); count += 1
         for i, n in enumerate(hn):
             hold = min(n['release'], n['end'])
@@ -312,18 +305,19 @@ def early_release(notes, kb, offs, pedal_down=None):
                 dx = abs(need_x(m) - need_x(n))
                 pedalled = pedal_down is not None and pedal_down(max(n['start'] + 0.12, m['start'] - pianist_travel_s(dx)), hold, n.get('channel', 0))
                 if PLAY_V2 and m['start'] - n['start'] >= 0.14 and m['finger'] != n['finger']:
-                    # Lift a finger held inside a narrow black-key slot (D/G/A) or a long baked-sustain inner finger
-                    # cleanly BEFORE another note shifts the hand laterally (eliminates slot-stuck hand sway; audio unchanged).
-                    slot_pull = is_slot_n and dx > (0.022 if pedalled else 0.032)
-                    baked_inner = (
-                        (n['finger'] in (2, 3, 4))
-                        and (hold - n['start'] >= 0.48)
-                        and (m['start'] - n['start'] >= 0.18)
-                        and (dx > 0.028 or (abs(m['pitch'] - n['pitch']) <= 2 and m['start'] < hold - 0.10))
-                    )
-                    if slot_pull or baked_inner:
-                        latest = max(n['start'] + (0.14 if is_slot_n else 0.16), m['start'] - 0.095)
-                        if latest < hold:
+                    latest = max(n['start'] + (0.14 if is_slot_n else 0.16), m['start'] - 0.095)
+                    if latest < hold and has_sustain(latest, hold, n.get('channel', 0),
+                                                     pedal_down=pedal_down, baked_sustain=baked_sustain):
+                        # Lift a sustained finger inside a narrow black-key slot (D/G/A) or a long sustained inner finger
+                        # cleanly BEFORE another note shifts the hand laterally (eliminates slot-stuck hand sway; audio unchanged).
+                        slot_pull = is_slot_n and dx > 0.022
+                        baked_inner = (
+                            (n['finger'] in (2, 3, 4))
+                            and (hold - n['start'] >= 0.48)
+                            and (m['start'] - n['start'] >= 0.18)
+                            and (dx > 0.028 or (abs(m['pitch'] - n['pitch']) <= 2 and m['start'] < hold - 0.10))
+                        )
+                        if slot_pull or baked_inner:
                             n['release'] = hold = latest
                             count += 1
                             continue
@@ -383,8 +377,14 @@ def early_release(notes, kb, offs, pedal_down=None):
                 r_min = min(rels)
                 if r_min < nxt_on - 0.12 and max(rels) > r_min + 0.04:
                     for n in gp:
-                        if min(n['release'], n['end']) > r_min + 0.025:
-                            n['release'] = max(n['start'] + 0.060, r_min + 0.025); count += 1
+                        hold_cur = min(n['release'], n['end'])
+                        target_r = max(n['start'] + 0.060, r_min + 0.025)
+                        if hold_cur > target_r and (
+                            any(abs(need_x(m) - need_x(n)) > HOLD_REACH_M for m in gn)
+                            or has_sustain(target_r, hold_cur, n.get('channel', 0),
+                                           pedal_down=pedal_down, baked_sustain=baked_sustain)
+                        ):
+                            n['release'] = target_r; count += 1
     return count
 
 
@@ -835,7 +835,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         flex_amp = (3.6 + 5.2 * loud + 2.4 * min(2, q['n_strike'] - 1) + 3.8 * leap_fac + (2.8 if is_phrase else 0.0)) * gap_sc * DEG * (1.0 + 0.24 * w_var2) if TOUCH_V2 else (3.2 + 4.2 * loud + 2.0 * min(2, q['n_strike'] - 1) + 3.5 * leap_fac + (2.4 if is_phrase else 0.0)) * gap_sc * DEG * (1.0 + 0.18 * w_var2)
         if n_held:
             flex_amp *= (0.60 if (TOUCH_V2 and n_held == 1) else 0.25 if TOUCH_V2 else 0.20)
-        wflex_wave += flex_amp * (1.00 * lift_env - 0.78 * drop_env)
+        wflex_wave += flex_amp * (1.00 * lift_env - (0.78 if TOUCH_V2 else 0.70) * drop_env)
         if TOUCH_V2:
             # Sustained-note sink-and-bloom: while holding a note (>=0.32 s), the wrist cushions down then gently floats up.
             if q['dur'] >= 0.32 and n_held <= 1:
@@ -880,7 +880,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
             wflex_wave += (3.8 * DEG) * organic_wave(times, seed + 61.0, freqs=(0.14, 0.26), amps=(0.58, 0.42)) * live_w
         else:
             wy += 0.0018 * (0.5 + 0.5 * np.sin(2.0 * np.pi * 0.75 * times + (0.0 if side == 'L' else 0.9))) * free_breath
-    wy = np.clip(wy, (0.011 if (EXP & {'weight', 'weight3'}) else (0.012 if TOUCH_V2 else 0.017)) + 0.011 - LOW_HAND_M, 0.056 + 0.011) + arcs
+    wy = np.clip(wy, (0.011 if (EXP & {'weight', 'weight3'}) else (0.012 if TOUCH_V2 else 0.017)) + 0.011 - LOW_HAND_M, (0.056 if TOUCH_V2 else 0.052) + 0.011) + arcs
     wrist[:, 1] = wy
     step = np.abs(np.diff(wrist[:, 0])) * 1000
     reach = np.abs(pos - own) * 1000
@@ -1123,9 +1123,10 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
                 REST[f, :, 1] = np.maximum(rest_y[f] - 0.012, REST[f, :, 1] + np.clip(dip_y, -0.012, 0.0) * (1.0 - on[f]))
                 min_rest_y = white_top + pad_c[f] + 0.0005 + blk_hover * (black_top - white_top)
             else:
-                dip_y = sum(0.32 * np.minimum(0.0, reach[j, :, 1]) for j in (f - 1, f + 1) if 1 <= j < 5)
+                dip_k, dip_cap = (0.32, 0.0045) if PLAY_V2 else (0.24, 0.0035)
+                dip_y = sum(dip_k * np.minimum(0.0, reach[j, :, 1]) for j in (f - 1, f + 1) if 1 <= j < 5)
                 dip_gate = (1.0 - 0.45 * blk_hover) if PLAY_V2 else (1.0 - blk_hover)
-                REST[f, :, 1] = np.maximum(rest_y[f] - 0.0045, REST[f, :, 1] + np.clip(dip_y, -0.0045, 0.0) * dip_gate * (1.0 - on[f]))
+                REST[f, :, 1] = np.maximum(rest_y[f] - dip_cap, REST[f, :, 1] + np.clip(dip_y, -dip_cap, 0.0) * dip_gate * (1.0 - on[f]))
                 min_rest_y = white_top + pad_c[f] + 0.004 + blk_hover * (black_top - white_top + 0.0055)
             if VARY_V2:
                 hv_y = organic_wave(times, seed + 4.3 * f + 19.0, freqs=(0.14, 0.24, 0.39))
@@ -1253,8 +1254,9 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         home_frame[:, 6] = hs.home[6] + np.clip(wflex_wave, wf_lo, wf_hi)
     # Supple wrist lateral follow-through trails slightly behind fast lateral sweeps, calmed during held slots
     dev_gate = (1.0 - 0.65 * pin_env) if PLAY_V2 else 1.0
+    dev_rot_deg, dev_pos_k = (3.2, 0.28) if PLAY_V2 else (3.5, 0.32)
     home_frame[:, 7] = np.clip(
-        hs.home[7] + (sgn * (3.2 * DEG) * f_rot + 0.28 * (wrist[:, 0] - np.median(wrist[:, 0])) - np.clip(0.14 * vx_lag, -6.5 * DEG, 6.5 * DEG)) * dev_gate,
+        hs.home[7] + (sgn * (dev_rot_deg * DEG) * f_rot + dev_pos_k * (wrist[:, 0] - np.median(wrist[:, 0])) - np.clip(0.14 * vx_lag, -6.5 * DEG, 6.5 * DEG)) * dev_gate,
         -15.0 * DEG, 15.0 * DEG,
     )
     X0 = home_frame.copy(); X0[:, :3] = wrist
@@ -1310,7 +1312,8 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         thumb_splay_s1 = (
             0.35 * (1.0 - w_act_t[:, 0]) * torch.relu(-4.0 - Z[:, 13]).pow(2)
             + 0.18 * (1.0 - w_act_t[:, 0]) * (Z[:, 13] - zh[:, 13]).pow(2)
-            + (0.30 * torch.relu(-14.0 - Z[:, 13]).pow(2) + 0.25 * torch.relu(5.0 - Z[:, 14]).pow(2) if PLAY_V2 else 0.0)
+            + (0.30 * torch.relu(-14.0 - Z[:, 13]).pow(2) + 0.25 * torch.relu(5.0 - Z[:, 14]).pow(2)
+               if PLAY_V2 else 0.12 * torch.relu(Z[:, 8].abs() - 18.0).pow(2))
         ).sum() / n
         z5 = Z[:, 13:28].view(n, 5, 3)
         df = z5[:, 2:5, :2] - z5[:, 1:4, :2]
@@ -1412,7 +1415,9 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
         for a in src.get('advisories', ())
         if min_s <= float(a['t']) - t0_src < end - start - 0.05
     ]
-    notes, warn, moved = finger_notes(read_notes(src, start, end), advisories=plan_advisories)
+    ped_all = src.get('pedals', ())
+    baked_sustain = detect_baked_sustain(src['notes'], ped_all)
+    notes, warn, moved = finger_notes(read_notes(src, start, end), advisories=plan_advisories, baked_sustain=baked_sustain)
     nf = int(round((end - start) * FPS)) + 1
     times = np.arange(nf) / FPS
     t_end = times[-1]
@@ -1459,8 +1464,9 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
             xs = torch.cat([sph[0, :, 0], cloud[0, :, :, 0].reshape(-1)]).cpu().numpy() - hs.home[0]
             cache['vi_' + s] = np.array([int(cloud[0, f_k, :, 1].argmin().item()) for f_k in range(5)], dtype=np.int64)
         H[s] = {'hs': hs, 'th': th, 'off': pc - hs.home[:3], 'pad_c': pc[:, 1] - low, 'ext': xs.max() if s == 'L' else xs.min()}
-    ped = [[float(pe[0]) - src.get('t0', 0.0) - start, *pe[1:]] for pe in src.get('pedals', [])]
-    stats['earlyRelease'] = early_release(notes, kb, {s: H[s]['off'] for s in 'LR'}, pedal_down_fn(ped))
+    ped = [[float(pe[0]) - src.get('t0', 0.0) - start, *pe[1:]] for pe in ped_all]
+    stats['bakedSustain'] = bool(baked_sustain)
+    stats['earlyRelease'] = early_release(notes, kb, {s: H[s]['off'] for s in 'LR'}, pedal_down_fn(ped), baked_sustain=baked_sustain)
     sn, sch = schedule()
     vel = {n['id']: n['velocity'] for n in sn}
     W, WF = {}, {}

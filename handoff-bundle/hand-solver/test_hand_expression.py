@@ -54,6 +54,12 @@ def test_idle_neighbours_move_while_support_is_fixed():
         for e in events:
             a, b = times.searchsorted([e['touch'], e['off']])
             assert np.all(controls[a-1:b+1, list(range(8))+finger] == 0)
+        if hx.motion_profile.PLAY_V2:
+            assert np.any(controls[:, 5] != 0) or np.any(controls[:, 6] != 0)
+        classic_ctrl = np.zeros((n, 29))
+        with patch.object(hx.motion_profile, 'PLAY_V2', False), patch.object(hx, '_pad_geometry', return_value=(centres, low, jac)):
+            hx._gesture(classic_ctrl, solver, events, times, dt, kb, 'natural')
+        assert np.all(classic_ctrl[:, [5, 6]] == 0)
 
 
 def test_bake_preserves_unedited_chains():

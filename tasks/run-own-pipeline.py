@@ -46,7 +46,7 @@ def main() -> None:
     ap.add_argument('--allow-release', action='store_false', dest='no_release')
     ap.add_argument('--hold-calm', action='store_true')
     ap.add_argument('--touch', choices=[*hand_expression.TOUCH, 'off'],
-                    help='Finger phrasing preset (default off in classic, natural in lookahead, or KEYTYR_TOUCH)')
+                    help='Finger phrasing preset (default off in classic/v2, natural in lookahead, or KEYTYR_TOUCH)')
     args = ap.parse_args()
 
     if not args.name or Path(args.name).name != args.name:
@@ -101,7 +101,8 @@ def main() -> None:
         m['metadata']['armAngle'] = forearm_pass.apply_forearm(m, poses, hs)
         print('Arm angle:', json.dumps(m['metadata']['armAngle']), flush=True)
 
-    m['metadata']['handEngine'] = 'lookahead' if motion_profile.LOOKAHEAD else 'classic'
+    m['metadata']['handEngine'] = motion_profile.ENGINE
+    m['metadata']['handProfile'] = motion_profile.as_dict()
     m['metadata']['expression'] = hand_expression.apply_expression(m, poses, hs, sch, kb, args.touch)
     print('Finger phrasing:', m['metadata']['expression'], flush=True)
     bake_changed_frames(m, poses, hands)

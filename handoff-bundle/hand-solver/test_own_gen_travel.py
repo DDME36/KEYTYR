@@ -468,6 +468,192 @@ def test_no_cramped_adjacent_dyad_and_baked_sustain_release():
     assert slot_notes[0]['release'] < 0.72 and abs(slot_notes[0]['soundEnd'] - 2.29) < 1e-6, slot_notes[0]
 
 
+def test_unpedalled_playable_holds_are_never_cut_early():
+    from pathlib import Path
+    import numpy as np
+    import midi_io
+    from keyboard import Keyboard
+
+    kb = Keyboard()
+    offs = {'L': np.zeros((5, 3)), 'R': np.array([[-0.055, 0, 0.04], [-0.022, 0, 0], [0.0, 0, -0.006], [0.022, 0, 0], [0.046, 0, 0.015]])}
+
+    # (a) 3-note unpedalled sequence with free fingers (C4-E4-G4 triad): G4 must stay held 2.000 s (never 0.445 s).
+    three = [
+        dict(pitch=67, start=0.0, end=2.0, soundStart=0.0, soundEnd=2.0, velocity=80, lockedHand='R'),
+        dict(pitch=64, start=0.5, end=0.8, soundStart=0.5, soundEnd=0.8, velocity=80, lockedHand='R'),
+        dict(pitch=60, start=1.0, end=1.3, soundStart=1.0, soundEnd=1.3, velocity=80, lockedHand='R'),
+    ]
+    pl3, w3, _ = og.finger_notes([dict(n) for n in three])
+    assert not w3, w3
+    assert [n['finger'] for n in pl3] == [5, 3, 1], pl3
+    assert abs(pl3[0]['release'] - 2.0) < 1e-6, pl3[0]
+    og.early_release(pl3, kb, offs, og.pedal_down_fn([]))
+    assert abs(pl3[0]['release'] - 2.0) < 1e-6 and abs(pl3[0]['soundEnd'] - 2.0) < 1e-6, pl3[0]
+
+    # (b) Long inner/slot-finger hold: stays held without pedal and when pedal lifts partway; releases only when pedal covers tail.
+    def make_slot():
+        return [
+            dict(pitch=79, hand='R', finger=2, start=0.56, end=2.29, release=2.29, soundStart=0.56, soundEnd=2.29, channel=0),
+            dict(pitch=86, hand='R', finger=5, start=0.77, end=1.21, release=1.21, soundStart=0.77, soundEnd=1.21, channel=0),
+            dict(pitch=87, hand='R', finger=5, start=1.21, end=1.43, release=1.43, soundStart=1.21, soundEnd=1.43, channel=0),
+        ]
+    dry = make_slot()
+    og.early_release(dry, kb, offs, og.pedal_down_fn([]))
+    assert abs(dry[0]['release'] - 2.29) < 1e-6, dry[0]
+    partial = make_slot()
+    og.early_release(partial, kb, offs, og.pedal_down_fn([(0.0, 64, 127, 0), (1.10, 64, 0, 0)]))
+    assert abs(partial[0]['release'] - 2.29) < 1e-6, partial[0]
+    wet = make_slot()
+    og.early_release(wet, kb, offs, og.pedal_down_fn([(0.0, 64, 127, 0), (3.00, 64, 0, 0)]))
+    assert wet[0]['release'] < 0.72 and abs(wet[0]['soundEnd'] - 2.29) < 1e-6, wet[0]
+
+    # (c) Sustained block chord before a reachable single note: stays held dry, lifts together when pedalled.
+    def make_chord():
+        return [
+            dict(pitch=64, hand='R', finger=3, start=0.0, end=1.2, release=1.2, soundStart=0.0, soundEnd=1.2, channel=0),
+            dict(pitch=67, hand='R', finger=5, start=0.0, end=1.2, release=1.2, soundStart=0.0, soundEnd=1.2, channel=0),
+            dict(pitch=60, hand='R', finger=1, start=0.5, end=0.8, release=0.8, soundStart=0.5, soundEnd=0.8, channel=0),
+        ]
+    ch_dry = make_chord()
+    og.early_release(ch_dry, kb, offs, og.pedal_down_fn([]))
+    assert abs(ch_dry[0]['release'] - 1.2) < 1e-6 and abs(ch_dry[1]['release'] - 1.2) < 1e-6, ch_dry
+    ch_wet = make_chord()
+    og.early_release(ch_wet, kb, offs, og.pedal_down_fn([(0.0, 64, 127, 0), (1.5, 64, 0, 0)]))
+    assert ch_wet[0]['release'] < 0.42 and ch_wet[1]['release'] < 0.42, ch_wet
+    assert abs(ch_wet[0]['soundEnd'] - 1.2) < 1e-6 and abs(ch_wet[1]['soundEnd'] - 1.2) < 1e-6
+
+    # (d) Conservative baked-sustain detection & explicit opt-in trimming.
+    assert not og.detect_baked_sustain(three, [])
+    baked_syn = [dict(pitch=48 + i, start=i * 0.05, end=4.0) for i in range(24)]
+    assert og.detect_baked_sustain(baked_syn, [])
+    assert not og.detect_baked_sustain(baked_syn, [[0.0, 64, 127, 0]])
+    with patch.object(motion_profile, 'BAKED_SUSTAIN_MODE', 'off'):
+        assert not og.detect_baked_sustain(baked_syn, [])
+    with patch.object(motion_profile, 'BAKED_SUSTAIN_MODE', 'on'):
+        assert og.detect_baked_sustain(three, [])
+    pl3_baked, _, _ = og.finger_notes([dict(n) for n in three], baked_sustain=True)
+    assert pl3_baked[0]['release'] < 0.5 and abs(pl3_baked[0]['soundEnd'] - 2.0) < 1e-6, pl3_baked[0]
+
+    root = Path(__file__).resolve().parents[2]
+    for rel, expect in (
+        ('external/runs/studio-edits/_src/fujii.mid', True),
+        ('external/corpus/dev/dev02_bach_fugue846_score.mid', False),
+        ('external/corpus/dev/dev01_chopin_ballade1_perf.mid', False),
+    ):
+        mid = root / rel
+        if mid.exists():
+            raw, ps, _ = midi_io.read_midi(str(mid))
+            assert og.detect_baked_sustain(raw, ps) is expect, (rel, expect)
+
+
+def test_rest_weights_continuous_across_thresholds():
+    import numpy as np
+    import rest_pose as rp
+
+    assert rp.REST_V2, 'expected V2 default profile'
+    gaps = [round(1.40 + 0.01 * k, 2) for k in range(281)]
+    pullbacks = []
+    full_masks = []
+    for g in gaps:
+        gt = np.array([0.0, 1.0 + g / 2.0, 2.0 + g])
+        ww, wf, ps = rp.rest_weights(gt, [[0.0, 1.0], [1.0 + g, 2.0 + g]])
+        pb = float(ww[1] * ps[1] * rp.BACK_M * 1000.0)
+        fm = float(np.clip((ps[1] - 0.85) / 0.15, 0.0, 1.0)) if ww[1] > 1e-6 else 0.0
+        assert 0.0 <= wf[1] <= ww[1] + 1e-9
+        pullbacks.append(pb)
+        full_masks.append(fm)
+    by_g = dict(zip(gaps, pullbacks))
+    assert by_g[1.49] == 0.0 and by_g[1.50] == 0.0
+    assert abs(by_g[4.00] - rp.BACK_M * 1000.0) < 1e-6
+    for i in range(1, len(gaps)):
+        diff = pullbacks[i] - pullbacks[i - 1]
+        assert -1e-6 <= diff < 0.85, (gaps[i - 1], gaps[i], pullbacks[i - 1], pullbacks[i])
+        fm_diff = full_masks[i] - full_masks[i - 1]
+        assert -1e-6 <= fm_diff < 0.05, (gaps[i - 1], gaps[i], full_masks[i - 1], full_masks[i])
+    for a, b in ((1.49, 1.50), (1.50, 1.51), (3.99, 4.00), (4.00, 4.01)):
+        assert abs(by_g[b] - by_g[a]) < 0.05, (a, b, by_g[a], by_g[b])
+
+
+def test_ulnar_dev_bounds_caps_v2_and_widens_classic():
+    import numpy as np
+    import forearm_pass as fp
+
+    lo20, hi20 = np.radians(-20.0), np.radians(20.0)
+    r_lo, r_hi = fp.ulnar_dev_bounds(lo20, hi20, 'R', cap=True)
+    l_lo, l_hi = fp.ulnar_dev_bounds(lo20, hi20, 'L', cap=True)
+    assert abs(np.degrees(r_lo) + 20.0) < 1e-6 and abs(np.degrees(r_hi) - 19.0) < 1e-6, (r_lo, r_hi)
+    assert abs(np.degrees(l_lo) + 19.0) < 1e-6 and abs(np.degrees(l_hi) - 20.0) < 1e-6, (l_lo, l_hi)
+    # Tighter rig bound stays intact (V2 cap never widens).
+    r15_lo, r15_hi = fp.ulnar_dev_bounds(np.radians(-15.0), np.radians(15.0), 'R', cap=True)
+    assert abs(np.degrees(r15_hi) - 15.0) < 1e-6
+    # Classic widens to 32 deg (main behavior).
+    rc_lo, rc_hi = fp.ulnar_dev_bounds(lo20, hi20, 'R', cap=False)
+    lc_lo, lc_hi = fp.ulnar_dev_bounds(lo20, hi20, 'L', cap=False)
+    assert abs(np.degrees(rc_hi) - 32.0) < 1e-6 and abs(np.degrees(lc_lo) + 32.0) < 1e-6
+
+
+def test_engine_profile_isolates_classic_from_v2():
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    v2_keys = (
+        'IS_V2', 'PLAY_V2', 'ROTATE_V2', 'TOUCH_V2', 'VARY_V2', 'WRIST_LEAD_V2',
+        'SPLAY_CAP_V2', 'SLOT_SAFE', 'REST_V2', 'TORSO_SWAY', 'ULNAR_CAP_V2',
+    )
+    cl = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'classic'})
+    assert cl['ENGINE'] == 'classic' and not cl['LOOKAHEAD'] and cl['BAKED_SUSTAIN_MODE'] == 'off'
+    assert all(cl[k] is False for k in v2_keys), {k: cl[k] for k in v2_keys}
+    assert cl['BIOMECH'] and cl['RESTPOSE'] and cl['ARMANGLE'] and cl['LETGO']
+
+    v2 = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'v2'})
+    assert v2['ENGINE'] == 'v2' and not v2['LOOKAHEAD'] and v2['BAKED_SUSTAIN_MODE'] == 'auto'
+    assert all(v2[k] is True for k in v2_keys), {k: v2[k] for k in v2_keys}
+
+    la = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'lookahead'})
+    assert la['ENGINE'] == 'lookahead' and la['LOOKAHEAD'] and la['BAKED_SUSTAIN_MODE'] == 'off'
+    assert all(la[k] is False for k in v2_keys)
+
+    ov = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'classic', 'KEYTYR_EXP': 'restv2,torsosway'})
+    assert ov['REST_V2'] and ov['TORSO_SWAY'] and not ov['PLAY_V2']
+    off = motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'v2', 'KEYTYR_EXP': 'noplayv2,restv1,nobakedsustain'})
+    assert not off['PLAY_V2'] and not off['SLOT_SAFE'] and not off['REST_V2'] and off['BAKED_SUSTAIN_MODE'] == 'off'
+
+    try:
+        motion_profile.load_profile({'KEYTYR_HAND_ENGINE': 'invalid-engine'})
+        raise AssertionError('expected ValueError for unknown engine')
+    except ValueError:
+        pass
+
+    solver_dir = str(Path(__file__).resolve().parent)
+    code = (
+        'import json, sys; sys.path.insert(0, ' + repr(solver_dir) + '); '
+        'import motion_profile as mp, own_gen as og, gpu_refine as gr, rest_pose as rp, '
+        'forearm_pass as fp, travel_shape as ts, midi_note_plan as mnp; '
+        'three = [{"pitch": 67, "start": 0.0, "end": 2.0, "soundStart": 0.0, "soundEnd": 2.0, "velocity": 80, "lockedHand": "R"}, '
+        '{"pitch": 64, "start": 0.5, "end": 0.8, "soundStart": 0.5, "soundEnd": 0.8, "velocity": 80, "lockedHand": "R"}, '
+        '{"pitch": 60, "start": 1.0, "end": 1.3, "soundStart": 1.0, "soundEnd": 1.3, "velocity": 80, "lockedHand": "R"}]; '
+        'pl, _, _ = mnp.finger_notes(three, baked_sustain=True); '
+        'print(json.dumps({'
+        '"engine": mp.ENGINE, "og_v2": og.PLAY_V2, "gr_v2": gr.PLAY_V2, "gr_splay": gr.SPLAY_CAP_V2, '
+        '"rp_v2": rp.REST_V2, "rp_back": rp.BACK_M, "rp_f2": list(rp.REST_FLEX_DEG[2]), '
+        '"fp_sway": fp.TORSO_SWAY, "fp_ulnar": fp.ULNAR_DEV_DEG, "ts_slot": ts.SLOT_SAFE, '
+        '"rel0": pl[0]["release"]}))'
+    )
+    env = {k: v for k, v in os.environ.items() if k not in ('KEYTYR_HAND_ENGINE', 'KEYTYR_EXP', 'KEYTYR_TOUCH')}
+    env['KEYTYR_HAND_ENGINE'] = 'classic'
+    res = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, check=True)
+    snap = json.loads(res.stdout.strip().splitlines()[-1])
+    assert snap == {
+        'engine': 'classic', 'og_v2': False, 'gr_v2': False, 'gr_splay': False,
+        'rp_v2': False, 'rp_back': 0.055, 'rp_f2': [16.0, 26.0, 10.0],
+        'fp_sway': False, 'fp_ulnar': 32.0, 'ts_slot': False,
+        'rel0': 2.0,
+    }, snap
+
+
 if __name__ == '__main__':
     test_classic_does_not_advance_octaves()
     test_soft_restrike_keeps_its_dynamics()
@@ -487,4 +673,8 @@ if __name__ == '__main__':
     test_wide_dyad_releases_thumb_blocking_hold()
     test_no_impossible_octave_finger_pair_on_held_note()
     test_no_cramped_adjacent_dyad_and_baked_sustain_release()
+    test_unpedalled_playable_holds_are_never_cut_early()
+    test_rest_weights_continuous_across_thresholds()
+    test_ulnar_dev_bounds_caps_v2_and_widens_classic()
+    test_engine_profile_isolates_classic_from_v2()
     print('own_gen travel ok')

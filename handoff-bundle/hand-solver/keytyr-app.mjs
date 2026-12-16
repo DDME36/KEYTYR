@@ -2,7 +2,7 @@ import { palettes, textures, materials } from './studio-catalog.mjs';
 // KEYTYR main page: two modes (Live piano, MIDI file) on one 3D stage, a note editor view, shared settings and presets.
 // Pieces live in their own modules: text (keytyr-i18n), saved settings (keytyr-settings), MIDI input (keytyr-live),
 // export (keytyr-export). This file wires them to the stage engine and the page.
-import { createStageEngine, LIGHTING_MOODS, CAMERA_PRESETS, LIGHT_DEFAULTS } from './stage-engine.mjs?v=v1';
+import { createStageEngine, LIGHTING_MOODS, CAMERA_PRESETS, LIGHT_DEFAULTS } from './stage-engine.mjs?v=v2';
 import { PRESETS, EFFECT_KEYS, DEFAULTS, presetOptions } from './effect-presets.mjs';
 import { createCue } from './effect-timeline.mjs';
 import { createEffectPreview } from './effect-preview.mjs?v=labels-1';

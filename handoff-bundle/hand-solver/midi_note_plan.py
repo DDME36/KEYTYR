@@ -17,6 +17,154 @@ def _is_explicit_hand_lock(note):
     return note.get('lockedHand') in ('L', 'R') and note.get('handLockSource', 'explicit') != 'inferred'
 
 
+def pedal_down_fn(pedals):
+    """Return whether sustain (CC64 >= 64) stays down on the given channel over the whole interval [t0, t1]."""
+    events = {}
+    for p in pedals or ():
+        if isinstance(p, dict):
+            t, controller, value, ch = float(p['t']), int(p['controller']), float(p['value']), int(p.get('channel', 0))
+        else:
+            t, controller, value, *rest = p
+            t, controller, value, ch = float(t), int(controller), float(value), int(rest[0]) if rest else 0
+        if controller == 64:
+            events.setdefault(ch, []).append((t, value >= 64))
+    for ev in events.values():
+        ev.sort(key=lambda item: item[0])
+
+    def down(t0, t1, channel=0):
+        ev = events.get(channel, ())
+        state = False
+        for t, d in ev:
+            if t > t0:
+                break
+            state = d
+        return state and not any(t0 < t <= t1 and not d for t, d in ev)
+    return down
+
+
+def _baked_sustain_active(baked_sustain=False):
+    mode = motion_profile.BAKED_SUSTAIN_MODE
+    return mode == 'on' or (bool(baked_sustain) and mode != 'off')
+
+
+def detect_baked_sustain(notes, pedals=None):
+    """Detect zero-CC64 MIDIs whose sustain pedal was baked into overlapping note-off lengths.
+
+    Honors motion_profile.BAKED_SUSTAIN_MODE ('off' | 'on' | 'auto'). In 'auto', returns False
+    whenever any CC64 event is present, and otherwise requires unambiguous multi-finger
+    impossibility (repeated >10 simultaneous notes or extreme >=12 s holds) so unpedalled
+    counterpoint (e.g. Bach fugues) stays untouched.
+    """
+    mode = motion_profile.BAKED_SUSTAIN_MODE
+    if mode == 'off':
+        return False
+    if mode == 'on':
+        return True
+    for p in pedals or ():
+        ctrl = int(p['controller']) if isinstance(p, dict) else int(p[1])
+        if ctrl == 64:
+            return False
+    if not notes or len(notes) < 20:
+        return False
+    events = []
+    max_dur = 0.0
+    very_long = 0
+    for n in notes:
+        s = float(n.get('start', n.get('on', 0.0)))
+        e = float(n.get('end', n.get('off', s)))
+        d = e - s
+        if d > max_dur:
+            max_dur = d
+        if d >= 6.0:
+            very_long += 1
+        if d > 0.05:
+            events.append((s, 1))
+            events.append((e - 0.05, -1))
+    events.sort(key=lambda item: (item[0], item[1]))
+    active = 0
+    over_ten = 0
+    for _, delta in events:
+        active += delta
+        if delta > 0 and active > 10:
+            over_ten += 1
+            if over_ten >= 3:
+                return True
+    return max_dur >= 12.0 and very_long >= 2
+
+
+def has_sustain(t0, t1, channel=0, *, pedal_down=None, baked_sustain=False):
+    """Return True when [t0, t1] is sustained by real CC64 pedal or confirmed baked-sustain."""
+    if _baked_sustain_active(baked_sustain):
+        return True
+    return pedal_down is not None and bool(pedal_down(t0, t1, channel))
+
+
+def _trim_baked_sustain_holds(idx_h, start_map, phys_off, notes, side):
+    """Trim stale note-off tails before fingering ONLY for confirmed zero-CC64 baked-sustain MIDIs.
+
+    Prevents multi-second baked sustain tails (e.g. 30 s holds with no CC64) from pinning fingers
+    during fingering; audio soundEnd stays untouched. General early release lives in own_gen.early_release.
+    """
+    grp_len_by_i = {idx_n: len(g) for g in _group_by_chord(idx_h, start_map) for idx_n in g}
+    for k_i, i in enumerate(idx_h):
+        if phys_off[i] - start_map[i] < 0.35:
+            continue
+        p_i = notes[i]['pitch']
+        blk_i = fingering.is_black(p_i)
+        for j in idx_h[k_i + 1:]:
+            dt_ij = start_map[j] - start_map[i]
+            if start_map[j] >= phys_off[i] - 0.12:
+                break
+            p_j = notes[j]['pitch']
+            if dt_ij >= 0.16 and abs(p_j - p_i) == 1:
+                if grp_len_by_i.get(j, 1) == 1 and (not blk_i) and fingering.is_black(p_j):
+                    continue
+                new_off = max(start_map[i] + 0.12, start_map[j] - 0.060)
+                if new_off < phys_off[i]:
+                    phys_off[i] = new_off
+                break
+    for k_i, i in enumerate(idx_h):
+        if phys_off[i] - start_map[i] < 0.40:
+            continue
+        p_i = notes[i]['pitch']
+        thumb_side = []
+        for j in idx_h[k_i + 1:]:
+            if start_map[j] >= phys_off[i] - 0.08:
+                break
+            if start_map[j] - start_map[i] < 0.14 or grp_len_by_i.get(j, 1) != 1:
+                continue
+            p_j = notes[j]['pitch']
+            dp_th = (p_i - p_j) if side == 'R' else (p_j - p_i)
+            if dp_th >= 2 and (not thumb_side or p_j != thumb_side[-1][1]):
+                thumb_side.append((j, p_j, dp_th))
+                if len(thumb_side) >= 2 and (grp_len_by_i.get(i, 1) == 1 or max(x[2] for x in thumb_side) >= 6):
+                    new_off = max(start_map[i] + 0.14, start_map[thumb_side[0][0]] - 0.055)
+                    if new_off < phys_off[i]:
+                        phys_off[i] = new_off
+                    break
+    for gn in _group_by_chord(idx_h, start_map):
+        t_gn = min(start_map[j] for j in gn)
+        act = [i for i in idx_h if start_map[i] < t_gn - CHORD_S and phys_off[i] > t_gn + 0.06]
+        if len(act) + len(gn) < 4:
+            continue
+        ps_all = [notes[i]['pitch'] for i in act] + [notes[j]['pitch'] for j in gn]
+        has_bw = any(fingering.is_black(p) for p in ps_all) and any(not fingering.is_black(p) for p in ps_all)
+        if (max(ps_all) - min(ps_all) < 8) and not has_bw:
+            continue
+        stale = sorted(
+            [i for i in act if (phys_off[i] - start_map[i] >= 0.65) and (t_gn - start_map[i] >= 0.35)],
+            key=lambda i: start_map[i],
+        )
+        cur_cnt = len(act) + len(gn)
+        for i in stale:
+            if cur_cnt <= 3:
+                break
+            new_off = max(start_map[i] + 0.18, t_gn - 0.060)
+            if new_off < phys_off[i]:
+                phys_off[i] = new_off
+                cur_cnt -= 1
+
+
 def _group_by_chord(idxs, start_map):
     cgroups = []
     for i in idxs:
@@ -407,8 +555,14 @@ def _spread_linked_octaves(groups, notes, starts, ends, side, advisories):
             message=f'{side} linked octaves: spread outer key contacts by ±{shift*1000:.1f} ms, audio unchanged.'))
 
 
-def finger_notes(notes, *, rolled_groups=None, advisories=None):
-    """Our fingering -> export-style notes with hand and finger."""
+def finger_notes(notes, *, rolled_groups=None, advisories=None, baked_sustain=False):
+    """Our fingering -> export-style notes with hand and finger.
+
+    Pre-fingering trims only hard physical impossibilities (>5 notes, >12 st span,
+    same-key overlaps). Speculative sustain trimming only runs when `baked_sustain`
+    is confirmed on a zero-CC64 MIDI in V2; all pedal-aware early release lives in
+    `own_gen.early_release`.
+    """
     orig_start = [float(n.get('soundStart', n['start'])) for n in notes]
     orig_end = [float(n.get('soundEnd', n['end'])) for n in notes]
     phys_off = [max(n['end'], n['start'] + 0.03) for n in notes]
@@ -499,16 +653,18 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None):
         idx_h = sorted([i for i in range(len(notes)) if pre_hand[i] == s], key=lambda i: (notes[i]['start'], notes[i]['pitch']))
         start_map = [n['start'] for n in notes]
         cgroups = _group_by_chord(idx_h, start_map)
-        if motion_profile.LOOKAHEAD:
-            _spread_linked_octaves(cgroups, notes, start_map, phys_off, s, advisories)
-        # Always separate same-key stacked hits (e.g. 12-18 ms ghost octave doubles) so two fingers
-        # are never forced onto the same key simultaneously (audio soundStart/soundEnd stays untouched).
-        _separate_octave_restrikes(cgroups, notes, start_map, phys_off, s, advisories)
-        idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
-        cgroups = _group_by_chord(idx_h, start_map)
-        _separate_duplicate_pitches(cgroups, notes, start_map, phys_off, s, advisories)
-        idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
-        cgroups = _group_by_chord(idx_h, start_map)
+        if motion_profile.LOOKAHEAD or motion_profile.PLAY_V2:
+            if motion_profile.LOOKAHEAD:
+                _spread_linked_octaves(cgroups, notes, start_map, phys_off, s, advisories)
+            # Separate same-key stacked hits (e.g. 12-18 ms ghost octave doubles) so two fingers
+            # are never forced onto the same key simultaneously (audio soundStart/soundEnd stays untouched).
+            _separate_octave_restrikes(cgroups, notes, start_map, phys_off, s, advisories)
+            idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
+            cgroups = _group_by_chord(idx_h, start_map)
+        if motion_profile.PLAY_V2:
+            _separate_duplicate_pitches(cgroups, notes, start_map, phys_off, s, advisories)
+            idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
+            cgroups = _group_by_chord(idx_h, start_map)
         for pos_g, grp in enumerate(cgroups):
             ps = [notes[i]['pitch'] for i in grp]
             span = max(ps) - min(ps)
@@ -547,6 +703,8 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None):
         # or where a lingering hold on the thumb side forces a wide new chord onto non-thumb fingers (2-5).
         cgroups = _group_by_chord(idx_h, start_map)
         for gi, gp in enumerate(cgroups):
+            if len(gp) < 2 and not motion_profile.PLAY_V2:
+                continue
             p_gp = [notes[i]['pitch'] for i in gp]
             span_gp = max(p_gp) - min(p_gp)
             max_off = max(phys_off[i] for i in gp)
@@ -573,74 +731,8 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None):
                         if phys_off[i] > nxt_on - 0.025:
                             phys_off[i] = max(notes[i]['start'] + 0.045, min(phys_off[i], nxt_on - 0.025))
         _trim_local_holds(idx_h, start_map, phys_off, notes)
-        # 3b. Release stale baked-sustain inner holds that clash by 1 semitone with a new note in the same hand
-        # (e.g. Fujii 130.21s A5 held across 130.43s A#5+G5 and 130.64s A#5+D6, which forced cramped R4+R5 on 4 st).
-        # Skip single-note white->black melodic steps (e.g. D5->D#5) where thumb-to-index hold is natural.
-        # Audio soundEnd stays completely untouched.
-        grp_len_by_i = {idx_n: len(g) for g in _group_by_chord(idx_h, start_map) for idx_n in g}
-        for k_i, i in enumerate(idx_h):
-            if phys_off[i] - start_map[i] < 0.35:
-                continue
-            p_i = notes[i]['pitch']
-            blk_i = fingering.is_black(p_i)
-            for j in idx_h[k_i + 1:]:
-                dt_ij = start_map[j] - start_map[i]
-                if start_map[j] >= phys_off[i] - 0.12:
-                    break
-                p_j = notes[j]['pitch']
-                if dt_ij >= 0.16 and abs(p_j - p_i) == 1:
-                    if grp_len_by_i.get(j, 1) == 1 and (not blk_i) and fingering.is_black(p_j):
-                        continue
-                    new_off = max(start_map[i] + 0.12, start_map[j] - 0.060)
-                    if new_off < phys_off[i]:
-                        phys_off[i] = new_off
-                    break
-        # 3c. Release stale baked-sustain single-note holds that (i) sit above >=2 thumb-side melodic notes
-        # (forcing repeated thumb-hopping R1->R1->R1 while a finger stays pinned in a slot, e.g. Fujii 131.73s D5),
-        # or (ii) pile up >=4 simultaneous sequential notes across a wide black+white span (e.g. Fujii 138.25s).
-        # Audio soundEnd stays completely untouched.
-        for k_i, i in enumerate(idx_h):
-            if phys_off[i] - start_map[i] < 0.40:
-                continue
-            p_i = notes[i]['pitch']
-            thumb_side = []
-            for j in idx_h[k_i + 1:]:
-                if start_map[j] >= phys_off[i] - 0.08:
-                    break
-                if start_map[j] - start_map[i] < 0.14 or grp_len_by_i.get(j, 1) != 1:
-                    continue
-                p_j = notes[j]['pitch']
-                dp_th = (p_i - p_j) if s == 'R' else (p_j - p_i)
-                if dp_th >= 2:
-                    if not thumb_side or p_j != thumb_side[-1][1]:
-                        thumb_side.append((j, p_j, dp_th))
-                        if len(thumb_side) >= 2 and (grp_len_by_i.get(i, 1) == 1 or max(x[2] for x in thumb_side) >= 6):
-                            new_off = max(start_map[i] + 0.14, start_map[thumb_side[0][0]] - 0.055)
-                            if new_off < phys_off[i]:
-                                phys_off[i] = new_off
-                            break
-        cgroups_post = _group_by_chord(idx_h, start_map)
-        for gj, gn in enumerate(cgroups_post):
-            t_gn = min(start_map[j] for j in gn)
-            act = [i for i in idx_h if start_map[i] < t_gn - CHORD_S and phys_off[i] > t_gn + 0.06]
-            if len(act) + len(gn) < 4:
-                continue
-            ps_all = [notes[i]['pitch'] for i in act] + [notes[j]['pitch'] for j in gn]
-            has_bw = any(fingering.is_black(p) for p in ps_all) and any(not fingering.is_black(p) for p in ps_all)
-            if (max(ps_all) - min(ps_all) < 8) and not has_bw:
-                continue
-            stale = sorted(
-                [i for i in act if (phys_off[i] - start_map[i] >= 0.65) and (t_gn - start_map[i] >= 0.35)],
-                key=lambda i: start_map[i],
-            )
-            cur_cnt = len(act) + len(gn)
-            for i in stale:
-                if cur_cnt <= 3:
-                    break
-                new_off = max(start_map[i] + 0.18, t_gn - 0.060)
-                if new_off < phys_off[i]:
-                    phys_off[i] = new_off
-                    cur_cnt -= 1
+        if motion_profile.PLAY_V2 and _baked_sustain_active(baked_sustain):
+            _trim_baked_sustain_holds(idx_h, start_map, phys_off, notes, s)
     fn = []
     for i, n in enumerate(notes):
         item = {'id': f'n{i:05d}', 'pitch': n['pitch'], 'on': n['start'], 'off': phys_off[i],
