@@ -4,7 +4,7 @@ import {createCinematicBloom} from './cinematic-bloom.mjs';
 
 export function createEffectPreview(container, getOptions) {
   // One shared preview renders the actual effects only while its card is visible and unpaused.
-  let visible = false, paused = false, rafId = 0, renderer, falling, bloom, camera, wideOrbit = false, last = 0, elapsed = 0;
+  let visible = false, paused = false, rafId = 0, renderer, falling, bloom, camera, wideMode = '', last = 0, elapsed = 0;
 
   function ensureLoop() {
     if (!rafId && visible && !paused) rafId = requestAnimationFrame(frame);
@@ -87,19 +87,22 @@ export function createEffectPreview(container, getOptions) {
       initializeOnce();
       const opts = getOptions() || {};
       const local = {
-        ...opts, timelineEnabled: false, upright: false,
-        curveWidth: (opts.curveWidth ?? 1) * 2.5,
-        curveGain: Math.max(opts.curveGain ?? .65, 1),
+        ...opts, timelineEnabled: false, upright: false, laneLength: 0.572,
+        curveWidth: (opts.curveWidth ?? 1) * 1.55,
+        curveGain: Math.max(opts.curveGain ?? .65, .85),
       };
       if (opts._previewBloomBoost) {
-        local.bloomThreshold = Math.min(local.bloomThreshold ?? 1.1, .52);
-        local.bloomGain = Math.max(local.bloomGain ?? .45, .85);
+        local.bloomThreshold = Math.min(local.bloomThreshold ?? .85, .62);
+        local.bloomGain = Math.max(local.bloomGain ?? .38, .65);
       }
-      if (wideOrbit !== !!local.blackhole) { wideOrbit = !!local.blackhole; resize(); }
+      const nextMode = local.blackhole ? 'bh' : local.stageLights ? 'sl' : '';
+      if (wideMode !== nextMode) { wideMode = nextMode; resize(); }
       const t = 5.45 + elapsed % 4.4;
-      container.style.boxShadow = local.pedal && falling.sustainAt(t)
-        ? 'inset 0 0 18px rgba(114, 200, 255, .42), 0 0 16px rgba(114, 200, 255, .36)'
-        : 'none';
+      const shadows = [];
+      if (local.pedal && falling.sustainAt(t)) shadows.push('inset 0 0 18px rgba(114, 200, 255, .42), 0 0 16px rgba(114, 200, 255, .36)');
+      if (local.film) shadows.push('inset 0 0 28px rgba(0, 0, 0, .72), inset 16px 0 26px rgba(255, 165, 96, .16), inset -16px 0 26px rgba(255, 140, 82, .16)');
+      container.style.boxShadow = shadows.length ? shadows.join(', ') : 'none';
+      container.style.filter = local.film ? 'contrast(1.06) sepia(0.08)' : '';
       falling.update(t, true, local);
       bloom.render(local);
     }
@@ -109,7 +112,9 @@ export function createEffectPreview(container, getOptions) {
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
     if (!camera || !w || !h) return;
-    const height = wideOrbit ? Math.max(.53, .88 * h / w) : Math.max(.245, .28 * h / w);
+    const height = wideMode === 'bh' ? Math.max(.50, .82 * h / w)
+      : wideMode === 'sl' ? Math.max(.68, .98 * h / w)
+      : Math.max(.245, .28 * h / w);
     camera.bottom = -.035;
     camera.top = height + camera.bottom;
     camera.right = height * w / h / 2;

@@ -163,6 +163,12 @@
         <p class="help file-only" data-i18n="export.layers.help"></p>
       </div></details>
 
+      <button type="button" id="btn-rec-stop" class="btn recording rec-live-pill stage-tool" hidden data-i18n-title="export.stop" data-i18n-aria="export.stop">
+        <span class="rec-live-dot" aria-hidden="true"></span>
+        <span id="rec-live-timer" class="rec-live-timer">REC 00:00</span>
+        <span class="rec-live-stop" data-i18n="export.stop"></span>
+      </button>
+
       <button type="button" id="btn-queue" class="btn queue-pill needs-studio" hidden aria-expanded="false" aria-controls="queue-panel" data-i18n-aria="queue.pill.aria">
         <span class="queue-pill-dot" aria-hidden="true"></span>
         <span id="queue-pill-text"></span>
@@ -282,6 +288,9 @@
       <div class="insp-head">
         <h2 class="insp-title" data-i18n="visuals"></h2>
         <div class="insp-head-acts">
+          <button type="button" id="btn-fx-undo" class="mini-pill icon" disabled data-i18n-title="fx.undo" data-i18n-aria="fx.undo">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          </button>
           <button type="button" id="btn-fx-ab" class="mini-pill" data-i18n-title="fx.ab.tip" data-i18n-aria="fx.ab.tip">
             <span data-i18n="fx.ab"></span>
           </button>
@@ -301,7 +310,7 @@
           <div class="fx-preview-head">
             <div class="fx-preview-title"><span class="fx-preview-dot" aria-hidden="true"></span><span id="fx-preview-cap"></span></div>
             <div class="fx-preview-tools">
-              <button type="button" id="btn-preview-mode" class="mini-pill" data-i18n="fx.preview.iso"></button>
+              <button type="button" id="btn-preview-mode" class="mini-pill" data-i18n="fx.preview.iso" data-i18n-title="fx.preview.modeTip"></button>
               <button type="button" id="btn-preview-pause" class="mini-pill icon" data-i18n-title="fx.preview.pause" data-i18n-aria="fx.preview.pause">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
               </button>
@@ -315,7 +324,13 @@
 
         <div class="insp-panel active" id="insp-panel-effects" data-panel="effects" role="tabpanel" aria-labelledby="insp-tab-effects">
           <div class="group">
-            <h3 class="group-title" data-i18n="presets"></h3>
+            <div class="group-head">
+              <h3 class="group-title" data-i18n="presets"></h3>
+              <label class="keep-colors-check" data-i18n-title="presets.keepColorsTip">
+                <input id="chk-keep-colors" type="checkbox">
+                <span data-i18n="presets.keepColors"></span>
+              </label>
+            </div>
             <p class="group-help" data-i18n="effects.hint"></p>
             <div class="grid-2" id="preset-grid"></div>
             <details class="sub-fold" id="more-presets-fold">
@@ -335,6 +350,24 @@
                 </div>
               </div>
             </details>
+            <details class="sub-fold file-only" id="fx-timeline-fold">
+              <summary><span data-i18n="timeline.title"></span><span id="fx-timeline-count" class="count-pill zero">0</span></summary>
+              <div class="sub-fold-body">
+                <label class="toggle-item"><span data-i18n="timeline.enable"></span><input id="chk-timeline" type="checkbox"></label>
+                <p class="group-help" data-i18n="timeline.help"></p>
+                <div id="fx-timeline-list" class="timeline-list"></div>
+                <div class="timeline-add">
+                  <input id="tl-start" type="number" min="0" step="0.5" placeholder="0" data-i18n-aria="timeline.start">
+                  <span class="tl-sep" aria-hidden="true">–</span>
+                  <input id="tl-end" type="number" min="0.5" step="0.5" placeholder="10" data-i18n-aria="timeline.end">
+                  <select id="tl-preset" class="compact" data-i18n-aria="presets"></select>
+                </div>
+                <div class="timeline-actions">
+                  <button type="button" id="btn-tl-now" class="mini-pill" data-i18n="timeline.fromNow"></button>
+                  <button type="button" id="btn-tl-add" class="mini-pill active" data-i18n="timeline.add"></button>
+                </div>
+              </div>
+            </details>
           </div>
 
           <div class="group">
@@ -345,19 +378,17 @@
               </div>
               <button type="button" id="btn-fx-clear" class="mini-pill danger-text" data-i18n="fx.clear"></button>
             </div>
+            <label class="slider-row fx-master-slider"><span class="slider-head"><span data-i18n="fx.intensity"></span><output id="out-intensity"></output></span>
+              <input id="sl-intensity" type="range" min="0" max="1.6" step="0.05" value="0.8"></label>
+            <div class="fx-search-wrap">
+              <input id="fx-search" type="search" maxlength="40" data-i18n-placeholder="fx.search" data-i18n-aria="fx.search">
+              <button type="button" id="btn-fx-search-clear" class="bare song-search-clear" data-i18n-aria="export.toast.close" hidden>×</button>
+            </div>
             <div class="segmented fx-filter-bar" role="group" data-i18n-aria="effects.list">
               <button type="button" data-fx-filter="all" class="active" data-i18n="fx.filter.all"></button>
               <button type="button" data-fx-filter="on" data-i18n="fx.filter.on"></button>
             </div>
             <div id="fx-list"></div>
-            <details class="fx-tuning">
-              <summary data-i18n="effects.tune"></summary>
-              <label class="slider-row"><span class="slider-head"><span data-i18n="fx.intensity"></span><output id="out-intensity"></output></span>
-                <input id="sl-intensity" type="range" min="0" max="1.6" step="0.05" value="0.8"></label>
-              <label class="slider-row"><span class="slider-head"><span data-i18n="fx.barWidth"></span><output id="out-barwidth"></output></span><input id="sl-barwidth" type="range" min="0.4" max="1.1" step="0.05" value="0.8"></label>
-              <label class="slider-row"><span class="slider-head"><span data-i18n="fx.fall"></span><output id="out-fall"></output></span>
-                <input id="sl-fall" type="range" min="1" max="4.5" step="0.1" value="2.6"></label>
-            </details>
           </div>
         </div>
 
@@ -371,7 +402,8 @@
             </div>
 
             <div id="color-pane-hands" class="color-pane" role="tabpanel" aria-labelledby="color-tab-hands">
-              <div class="color-pair">
+              <button type="button" id="btn-apply-hands" class="btn full-width color-apply-btn" hidden data-i18n="color.useHands"></button>
+              <div class="color-pair" id="color-pair-wrap">
                 <div class="color-field">
                   <div class="color-field-top"><label for="col-left" class="color-label" data-i18n="look.left"></label><input id="col-left" type="color" value="#4caeff"></div>
                   <input id="hex-left" class="hex-input" type="text" maxlength="7" spellcheck="false" value="#4caeff" data-i18n-aria="color.hexLeftAria">
@@ -385,9 +417,11 @@
                 <button type="button" id="btn-swap-hands" class="btn" data-i18n="color.swap"></button>
                 <button type="button" id="btn-hands-to-grad" class="btn" data-i18n="color.toGrad"></button>
               </div>
+              <label class="toggle-item"><span data-i18n="color.fingers"></span><input id="chk-color-fingers" type="checkbox"></label>
             </div>
 
             <div id="color-pane-gradient" class="color-pane" role="tabpanel" aria-labelledby="color-tab-gradient" hidden>
+              <button type="button" id="btn-apply-grad" class="btn full-width color-apply-btn" hidden data-i18n="color.useGrad"></button>
               <div class="grad-editor">
                 <div id="grad-bar" class="grad-bar" role="group" data-i18n-aria="grad.barAria">
                   <div id="grad-stops" class="grad-stops"></div>
@@ -444,9 +478,24 @@
             <h3 class="group-title" data-i18n="look.title"></h3>
             <p class="group-help" data-i18n="look.help"></p>
             <div class="grid-3" id="note-styles"></div>
+            <details class="sub-fold" id="more-styles-fold">
+              <summary><span data-i18n="look.moreStyles"></span><span id="more-styles-count" class="count-pill zero">0</span></summary>
+              <div class="sub-fold-body">
+                <div class="grid-3" id="note-styles-more"></div>
+              </div>
+            </details>
             <label class="slider-row"><span class="slider-head"><span data-i18n="look.surface"></span></span>
               <select id="note-surface" class="compact" data-i18n-aria="look.surface"></select></label>
+            <label class="slider-row" id="row-texmix" hidden><span class="slider-head"><span data-i18n="look.texMix"></span><output id="out-texmix"></output></span>
+              <input id="sl-texmix" type="range" min="0.1" max="1" step="0.05" value="0.78"></label>
             <p class="group-help" data-i18n="look.surfaceHelp"></p>
+            <h4 class="group-subtitle" data-i18n="effects.tune"></h4>
+            <label class="slider-row"><span class="slider-head"><span data-i18n="fx.barWidth"></span><output id="out-barwidth"></output></span>
+              <input id="sl-barwidth" type="range" min="0.4" max="1.1" step="0.05" value="0.8"></label>
+            <label class="slider-row"><span class="slider-head"><span data-i18n="fx.fall"></span><output id="out-fall"></output></span>
+              <input id="sl-fall" type="range" min="1" max="4.5" step="0.1" value="2.6"></label>
+            <label class="slider-row"><span class="slider-head"><span data-i18n="fx.corner"></span><output id="out-corner"></output></span>
+              <input id="sl-corner" type="range" min="0" max="8" step="0.5" value="3"></label>
             <h4 class="group-subtitle" data-i18n="layout.title"></h4>
             <div class="grid-2" role="group" data-i18n-aria="layout.title">
               <button type="button" class="choice-btn" data-upright="0" data-i18n="layout.flat"></button>
@@ -459,7 +508,7 @@
             <p class="group-help" data-i18n="layout.help"></p>
           </div>
 
-          <div class="group">
+          <div class="group" id="look-bg-group">
             <h3 class="group-title" data-i18n="look.bg"></h3>
             <div class="grid-3" id="bg-grid">
               <button type="button" class="choice-btn" data-bg="theme" data-i18n="bg.theme"></button>
@@ -501,7 +550,7 @@
             <label class="slider-row"><span class="slider-head"><span data-i18n="look.exposure"></span><output id="out-exposure"></output></span>
               <input id="sl-exposure" type="range" min="0.6" max="1.8" step="0.02" value="1.08"></label>
             <label class="slider-row"><span class="slider-head"><span data-i18n="look.refl"></span><output id="out-refl"></output></span>
-              <input id="sl-refl" type="range" min="0" max="2.5" step="0.05" value="1"></label>
+              <input id="sl-refl" type="range" min="0" max="2" step="0.05" value="1"></label>
             <label class="toggle-item"><span data-i18n="look.handlight"></span><input id="chk-underglow" type="checkbox" checked></label>
             <label class="slider-row"><span class="slider-head"><span data-i18n="look.handlightGain"></span><output id="out-hand-light"></output></span>
               <input id="sl-hand-light" type="range" min="0" max="2.5" step=".05" value="1"></label>
@@ -820,6 +869,7 @@
         <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd data-i18n="guide.keySeek"></dd>
         <dt><kbd>1</kbd> <kbd>2</kbd></dt><dd data-i18n="guide.keyMode"></dd>
         <dt><kbd>T</kbd> <kbd>R</kbd> <kbd>V</kbd></dt><dd data-i18n="guide.keyCam"></dd>
+        <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd data-i18n="guide.keyUndo"></dd>
         <dt><kbd>F</kbd></dt><dd data-i18n="guide.keyFull"></dd>
         <dt><kbd>Esc</kbd></dt><dd data-i18n="guide.keyEsc"></dd>
       </dl>

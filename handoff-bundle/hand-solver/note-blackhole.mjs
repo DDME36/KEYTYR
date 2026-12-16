@@ -19,7 +19,7 @@ const HOLE_VS = `uniform vec2 halfSize; varying vec2 vP;
   void main(){ vP = position.xy * halfSize / ${R.toFixed(4)};
     vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); mv.xy += position.xy * halfSize;
     gl_Position = projectionMatrix * mv; }`;
-const HOLE_FS = `uniform float clock, energy; uniform vec3 leftImpact,rightImpact;  varying vec2 vP;
+const HOLE_FS = `uniform float clock, energy, tintMix, bhGain; uniform vec3 leftImpact, rightImpact, tintA, tintB; varying vec2 vP;
   // Units: the shadow radius is 1. A thin gas disc seen almost edge-on, after the look of physically traced black holes:
   // white-hot near the hole, amber then ember further out; the side turning toward the camera brighter and whiter
   // (Doppler beaming); the far side bent over the top (and a thin image under the bottom) by the hole's gravity; a
@@ -40,6 +40,10 @@ const HOLE_FS = `uniform float clock, energy; uniform vec3 leftImpact,rightImpac
     float beam = doppler * doppler * doppler;
     float temp = clamp(pow(RIN / rho, 0.85) * (0.75 + 0.25 * doppler), 0.0, 1.35);
     vec3 ember = vec3(0.55, 0.14, 0.04), amber = vec3(1.0, 0.52, 0.17), gold = vec3(1.0, 0.80, 0.50), white = vec3(1.0, 0.96, 0.90);
+    vec3 themeMid = mix(tintA, tintB, 0.5 - 0.5 * dop);
+    ember = mix(ember, themeMid * 0.36, tintMix);
+    amber = mix(amber, themeMid * 0.98, tintMix);
+    gold = mix(gold, mix(themeMid, vec3(1.0), 0.52), tintMix);
     vec3 col = temp < 0.45 ? mix(ember, amber, temp / 0.45) : temp < 0.8 ? mix(amber, gold, (temp - 0.45) / 0.35)
              : mix(gold, white, clamp((temp - 0.8) / 0.4, 0.0, 1.0));
     float bright = pow(RIN / rho, 2.1) * inner * outer * lanes * beam;
@@ -74,13 +78,15 @@ const HOLE_FS = `uniform float clock, energy; uniform vec3 leftImpact,rightImpac
     ringCol += min(impact, vec3(1.8)) * exp(-pow((r - 1.03) / 0.05, 2.0)) * exp(-pow((y + 0.32) / 0.5, 2.0));
 
     // faint warm glow of the whole disc in the surrounding space, never a uniform white halo
-    vec3 glow = vec3(1.0, 0.55, 0.22) * 0.07 * exp(-max(r - 1.0, 0.0) / 1.4) * (0.6 + 0.4 * up) * (1.0 + 0.4 * side);
+    vec3 glowTint = mix(vec3(1.0, 0.55, 0.22), mix(tintA, tintB, smoothstep(-3.0, 3.0, x)), tintMix);
+    vec3 glow = glowTint * 0.07 * exp(-max(r - 1.0, 0.0) / 1.4) * (0.6 + 0.4 * up) * (1.0 + 0.4 * side);
 
     vec3 behind = (lensed + ringCol + glow + direct * (1.0 - near)) * (1.0 - shadow);
     vec3 front = direct * near;
-    vec3 colour = (behind + front) * box * pulse;
+    vec3 colour = (behind + front) * box * pulse * bhGain;
     float dust = clamp(length(front) * 0.35, 0.0, 0.6);              // the near disc dims what falls behind it
     gl_FragColor = vec4(colour, max(shadow * (1.0 - clamp(length(front), 0.0, 1.0)), dust) * box);
+    #include <colorspace_fragment>
   }`;
 
 export function createBlackHole(group, line, height, left, right) {
@@ -91,7 +97,9 @@ export function createBlackHole(group, line, height, left, right) {
 
   const holeMat = new THREE.ShaderMaterial({
     uniforms: {
-      halfSize: { value: new THREE.Vector2(R * 8, R * 4.5) }, leftImpact:{value:new THREE.Color(0)}, rightImpact:{value:new THREE.Color(0)}, clock: { value: 0 }, energy: { value: 0 },
+      halfSize: { value: new THREE.Vector2(R * 8, R * 4.5) }, leftImpact:{value:new THREE.Color(0)}, rightImpact:{value:new THREE.Color(0)},
+      tintA: { value: new THREE.Color('#90b5ef') }, tintB: { value: new THREE.Color('#eaceaa') },
+      tintMix: { value: 0.45 }, bhGain: { value: 1.0 }, clock: { value: 0 }, energy: { value: 0 },
     },
     vertexShader: HOLE_VS, fragmentShader: HOLE_FS,
     transparent: true, depthWrite: false,
@@ -108,15 +116,20 @@ export function createBlackHole(group, line, height, left, right) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('size', new THREE.BufferAttribute(size, 1).setUsage(THREE.DynamicDrawUsage));
+  const sparkUniforms = { pixelScale: { value: 720 } };
   const sparks = new THREE.Points(geo, new THREE.ShaderMaterial({
-    vertexShader: `attribute float size; attribute vec3 color; varying vec3 vColor;
+    uniforms: sparkUniforms,
+    vertexShader: `attribute float size; attribute vec3 color; uniform float pixelScale; varying vec3 vColor;
       void main(){ vColor = color; vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(size * 1400.0 / -mv.z, 1.0, 40.0); gl_Position = projectionMatrix * mv; }`,
+        gl_PointSize = clamp(size * pixelScale * 1.95 / -mv.z, 1.0, 96.0); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vColor;
       void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
-        float a = pow(1.0 - r, 2.2); gl_FragColor = vec4(vColor * a, a); }`,
+        float a = pow(1.0 - r, 2.2); gl_FragColor = vec4(vColor * a, a);
+        #include <colorspace_fragment> }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
+  const bufSize = new THREE.Vector2();
+  sparks.onBeforeRender = renderer => { sparkUniforms.pixelScale.value = renderer.getDrawingBufferSize(bufSize).y; };
   sparks.frustumCulled = false;
 
   // pieces of played notes being pulled in: glowing strips, stretched along their path
@@ -156,7 +169,8 @@ export function createBlackHole(group, line, height, left, right) {
         float a = (1.0 - smoothstep(0.92, 1.0, d.x)) * (1.0 - smoothstep(0.94, 1.0, d.y));
         float filament=exp(-15.*d.x*d.x);
         vec3 silk=mix(vColor,vec3(1.,.9,.77)*length(vColor),.19*filament);
-        gl_FragColor = vec4(silk, a); }`,
+        gl_FragColor = vec4(silk, a);
+        #include <colorspace_fragment> }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   }), MAX_PULLS);
   pulls.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PULLS * 3), 3);
@@ -184,10 +198,24 @@ export function createBlackHole(group, line, height, left, right) {
   const white = new THREE.Color(1, 0.96, 0.9), tmp = new THREE.Color();
   const p = new THREE.Vector3();
 
+  const centerX = (left + right) / 2;
+  function placeFor(options) {
+    if (!options) return;
+    const lane = Number.isFinite(options.laneLength) ? Math.max(0.572, Math.min(2.2, options.laneLength)) : 0.572;
+    const zDist = lane > 0.62 ? Math.min(0.95, Math.max(0.27, lane * 0.44)) : 0.27;
+    const sizeK = (options.blackholeSize ?? 1) * (lane > 0.68 ? Math.min(1.38, Math.sqrt(lane / 0.64)) : 1);
+    plane.set(centerX, height + 0.003, line - zDist);
+    hole.set(centerX, plane.y + LIFT * Math.min(1.6, zDist / 0.27), plane.z);
+    holeMesh.position.copy(hole);
+    holeMat.uniforms.halfSize.value.set(R * 8 * sizeK, R * 4.5 * sizeK);
+    pulls.material.uniforms.sink.value.copy(hole);
+  }
+
   return {
-    reset() {
+    reset(options = null) {
       holeMat.uniforms.leftImpact.value.setRGB(0,0,0);
       holeMat.uniforms.rightImpact.value.setRGB(0,0,0);
+      if (options) placeFor(options);
       count = 0; nPull = 0; energy = 0; },
     // sparks thrown by a strike
     note(event, time, options) {
@@ -224,9 +252,10 @@ export function createBlackHole(group, line, height, left, right) {
       pulls.setColorAt(nPull++,tmp);
       energy+=head-tail;
     },
-    flush(time, options) {
+    flush(time, options, themeLeft = null, themeRight = null) {
       root.visible = !!options.blackhole;
       if (!root.visible) return;
+      placeFor(options);
       geo.setDrawRange(0, count);
       for (const a of ['position', 'color', 'size']) geo.getAttribute(a).needsUpdate = true;
       pulls.count = nPull;
@@ -235,6 +264,12 @@ export function createBlackHole(group, line, height, left, right) {
       const u = holeMat.uniforms;
       u.clock.value = time;
       u.energy.value = Math.min(1, energy / 40);
+      u.tintMix.value = options.blackholeTint ?? 0.45;
+      u.bhGain.value = options.blackholeGain ?? 1;
+      if (themeLeft) u.tintA.value.copy(themeLeft);
+      else if (options.left) u.tintA.value.set(options.left);
+      if (themeRight) u.tintB.value.copy(themeRight);
+      else if (options.right) u.tintB.value.set(options.right);
     },
     hole,
   };

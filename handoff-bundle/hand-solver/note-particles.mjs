@@ -1,14 +1,14 @@
 import {fieldShader} from './studio-field.mjs';
 import * as THREE from 'three';
 
-const CAPACITY = 4096;
+const CAPACITY = 8192;
 const FOUNTAIN_INTERVAL = .045;
 const LAYER = {
-  sparks:    {count:25, life:.57, x:.52, y:.44, z:.52, drag:2.6, gravity:.91, size:.010, alpha:.98, type:0},
-  fireworks: {count:40, life:.85, x:.42, y:.26, z:.32, drag:1.7, gravity:.42, size:.013, alpha:.84, type:0},
-  fireflies: {count:13, life:1.55, x:.14, y:.10, z:.14, drag:.45, gravity:0, size:.020, alpha:.75, type:1},
-  mist:      {count:7, life:1.9, x:.15, y:.06, z:.13, drag:.28, gravity:0, size:.092, alpha:.12, type:2},
-  fountain:  {count:5, life:.8, x:.15, y:.39, z:.28, drag:.72, gravity:.33, size:.008, alpha:.83, type:0},
+  sparks:    {count:28, life:.62, x:.52, y:.44, z:.52, drag:2.5, gravity:.88, size:.014, alpha:.98, type:0},
+  fireworks: {count:44, life:.90, x:.42, y:.26, z:.32, drag:1.65, gravity:.40, size:.018, alpha:.96, type:0},
+  fireflies: {count:14, life:1.6, x:.14, y:.10, z:.14, drag:.45, gravity:0, size:.025, alpha:.84, type:1},
+  mist:      {count:9, life:2.0, x:.17, y:.07, z:.15, drag:.28, gravity:0, size:.115, alpha:.34, type:2},
+  fountain:  {count:6, life:.84, x:.15, y:.40, z:.28, drag:.72, gravity:.33, size:.012, alpha:.90, type:0},
 };
 // dust: 0.008 / 4 / 0.8 nearly vanished without Glow at the normal camera (user 2026-11-27: "I can't see anything")
 const DEBRIS = {dust:{count:6,life:1.4,x:.16,y:.1,z:.24,drag:.8,gravity:0,size:.013,alpha:.95,type:1},
@@ -73,7 +73,7 @@ void main() {
     vec2 p=gl_PointCoord-.5;
     float lobes=sin(p.x*13.+p.y*5.)*cos(p.y*11.-p.x*4.);
     alpha = exp(-radius*radius*(4.8+1.6*lobes))*(1.-smoothstep(.62,1.,radius));
-    tint = mix(color, vec3(0.58, 0.65, 0.72), 0.52);
+    tint = mix(color, vec3(0.70, 0.77, 0.85), 0.30);
   } else if (profile.y > 0.5) {
     alpha = halo * 0.82 + core * 0.44;
     tint = mix(color, vec3(1.0), core * 0.42);

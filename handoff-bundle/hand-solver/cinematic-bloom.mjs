@@ -39,7 +39,7 @@ export function createCinematicBloom(renderer, scene, camera) {
         quad.material=filter;let input=emission;
         for(const [a,b] of levels){
           filter.uniforms.inputMap.value=input.texture;filter.uniforms.extract.value=input===emission;
-          filter.uniforms.threshold.value=options.bloomThreshold??1.1;
+          filter.uniforms.threshold.value=options.bloomThreshold??.85;
           filter.uniforms.stepSize.value.set((options.bloomRadius??1.5)/a.width,0);
           renderer.setRenderTarget(a);renderer.render(quadScene,quadCamera);
           filter.uniforms.inputMap.value=a.texture;filter.uniforms.extract.value=false;

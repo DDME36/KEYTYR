@@ -27,7 +27,7 @@ export function runVfxChecks(){
     assert(renderer.toneMapping===THREE.ACESFilmicToneMapping,'bloom must restore tone mapping');
     assert(renderer.getRenderTarget()===null,'bloom must restore render target');
     scene.traverse(o=>{
-      if(o.isPoints){const count=o.geometry.drawRange.count;peakParticles=Math.max(peakParticles,count);assert(count<=4096,'particle pool overflow');}
+      if(o.isPoints){const count=o.geometry.drawRange.count;peakParticles=Math.max(peakParticles,count);assert(count<=8192,'particle pool overflow');}
       if(o.geometry?.drawRange.count>0&&Number.isFinite(o.geometry.drawRange.count)){
         const attribute=o.geometry.attributes.position,count=o.geometry.drawRange.count;
         assert(attribute.array.subarray(0,count*3).every(Number.isFinite),'non-finite effect position');

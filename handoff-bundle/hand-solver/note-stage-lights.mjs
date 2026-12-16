@@ -42,20 +42,23 @@ const BEAM_FS = `uniform vec3 tint; uniform float power, clock, haze, seed; vary
     float speck = step(0.985, h31(cell + seed)) * smoothstep(0.26, 0.0, length(f));
     float twinkle = 0.55 + 0.45 * sin(clock * 3.0 + h31(cell) * 40.0);
     vec3 col = tint * power * (body * 1.05 + speck * twinkle * along * 1.6 * facing);
-    gl_FragColor = vec4(col, 1.0); }`;
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment> }`;
 const POOL_FS = `uniform vec3 tint; uniform float power; varying vec2 vUv;
   void main(){ vec2 d = (vUv - 0.5) * 2.0; float r = length(d);
     float pool = exp(-r * r * 2.6) * (1.0 - smoothstep(0.85, 1.0, r));
-    gl_FragColor = vec4(tint * power * pool * 0.45, 1.0); }`;
+    gl_FragColor = vec4(tint * power * pool * 0.34, 1.0);
+    #include <colorspace_fragment> }`;
 const LENS_VS = `uniform vec2 halfSize; varying vec2 vP;
   void main(){ vP = position.xy; vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); mv.xy += position.xy * halfSize;
     gl_Position = projectionMatrix * mv; }`;
 const LENS_FS = `uniform vec3 tint; uniform float power; varying vec2 vP;
   void main(){ vec2 p = vP * vec2(4.0, 1.0);               // card is 4x wider than tall
     float r = length(p);
-    float glow = exp(-r * r * 9.0) * 1.6 + exp(-r * 2.2) * 0.25;
-    float streak = exp(-abs(vP.y) * 26.0) * exp(-abs(vP.x) * 2.4) * 0.8;  // anamorphic: a thin horizontal line
-    gl_FragColor = vec4(mix(tint, vec3(1.0), 0.45) * power * (glow + streak), 1.0); }`;
+    float glow = exp(-r * r * 9.0) * 1.45 + exp(-r * 2.2) * 0.22;
+    float streak = exp(-abs(vP.y) * 26.0) * exp(-abs(vP.x) * 2.4) * 0.72;  // anamorphic: a thin horizontal line
+    gl_FragColor = vec4(mix(tint, vec3(1.0), 0.42) * power * (glow + streak), 1.0);
+    #include <colorspace_fragment> }`;
 
 export function createStageLights(group, line, height, left, right) {
   const root = new THREE.Group();
@@ -107,20 +110,31 @@ export function createStageLights(group, line, height, left, right) {
       root.visible = !!options.stageLights;
       if (!root.visible) return;
       const gain = options.beamGain ?? 1, follow = options.beamFollow ?? 0.6, haze = options.beamHaze ?? 1;
+      const lane = Math.max(0.572, Math.min(2.2, options.laneLength ?? BACK / 0.94));
+      const up = !!options.upright;
+      // Keep fixtures anchored near the top edge in tall 9:16 frames and high overhead behind upright walls (never blinding the lens).
+      const back = up ? Math.max(0.38, Math.min(0.92, lane * 0.48)) : Math.max(BACK, lane * 0.94);
+      const rise = up ? Math.max(0.52, Math.min(1.45, lane * 0.96)) : RISE * (0.85 + 0.32 * Math.min(2.4, back / BACK));
+      const scaleK = Math.sqrt(Math.max(1, back / BACK));
+      const xSpread = up ? 1.0 : Math.min(1.22, 1 + 0.14 * Math.max(0, scaleK - 1));
+      const midX = (left + right) * 0.5;
       for (const [i, f] of fixtures.entries()) {
-        const lit = Math.min(1.4, f.energy);
+        f.source.set(midX + (f.home - midX) * xSpread, height + rise, line - back);
+        f.lens.position.copy(f.source);
+        f.lens.material.uniforms.halfSize.value.set(0.06 * scaleK, 0.015 * scaleK);
+        const lit = Math.min(1.1, f.energy);
         const sway = Math.sin(time * 0.23 + i * 1.7) * zone * 0.18;          // idle: a slow drift, never still
         const toward = f.weight > 0 ? f.sumX / f.weight - f.home : 0;
         const aim = f.home + sway + THREE.MathUtils.clamp(toward, -zone * 0.8, zone * 0.8) * follow * Math.min(1, lit * 1.5);
-        target.set(aim, height, line + KEYS_MID);
+        target.set(aim, height, line + (up ? 0.015 : KEYS_MID));
         dir.subVectors(target, f.source);
         const length = dir.length();
         f.beam.position.copy(f.source);
         f.beam.quaternion.setFromUnitVectors(down, dir.normalize());
-        const width = SPREAD * (0.85 + 0.25 * Math.min(1, lit));
+        const width = SPREAD * scaleK * (up ? 0.82 : 1.0) * (0.85 + 0.22 * Math.min(1, lit));
         f.beam.scale.set(width, length, width);
         f.pool.position.set(aim, height + 0.0015, line + KEYS_MID);
-        f.pool.scale.set(width * 2.6, 1, width * 1.7);
+        f.pool.scale.set(width * 2.3, 1, width * 1.55);
         // colour: warm haze when quiet, the notes' own colour (kept bright) when they play
         mix.copy(WARM);
         if (f.energy > 0.01 && f.tint.r + f.tint.g + f.tint.b > 0) {
@@ -128,11 +142,12 @@ export function createStageLights(group, line, height, left, right) {
           c.multiplyScalar(1 / peak);
           mix.lerp(c, Math.min(0.8, lit * 0.9));
         }
-        const power = gain * (0.22 + 1.05 * lit);
+        const upAtten = up ? 0.72 : 1.0;
+        const power = gain * upAtten * (0.20 + 0.82 * lit);
         const u = f.beam.material.uniforms;
         u.tint.value.copy(mix); u.power.value = power; u.clock.value = time; u.haze.value = haze;
         f.pool.material.uniforms.tint.value.copy(mix); f.pool.material.uniforms.power.value = power;
-        f.lens.material.uniforms.tint.value.copy(mix); f.lens.material.uniforms.power.value = gain * (0.35 + 0.9 * lit);
+        f.lens.material.uniforms.tint.value.copy(mix); f.lens.material.uniforms.power.value = gain * upAtten * (0.30 + 0.78 * lit);
       }
     },
     fixtures,

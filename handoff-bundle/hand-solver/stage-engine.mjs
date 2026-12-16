@@ -7,7 +7,7 @@ import { GLTFLoader } from '../character-viewer/vendor/loaders/GLTFLoader.js';
 import { setupCorrectives } from '../hand-workshop/correctives.mjs';
 import { createHandAppearance, naturalRigForStyle } from './hand-appearance.mjs';
 import { sampleMotion } from './motion-player.mjs?v=3';
-import { createFallingNotes, NOTE_COLORS } from './falling-notes.mjs?v=labels-1';
+import { createFallingNotes, NOTE_COLORS, resolveThemeEnds } from './falling-notes.mjs?v=labels-1';
 import { formatNoteName } from './studio-media.mjs?v=labels-1';
 import { presetOptions } from './effect-presets.mjs';
 import { sampleEffectTimeline } from './effect-timeline.mjs';
@@ -35,30 +35,30 @@ export const LIGHTING_MOODS = {
   },
   'warm-recital': {
     label: 'Warm Recital',
-    bg: '#0c0806',
-    keyColor: 0xffcca0, keyIntensity: 3.3,
-    rimColor: 0xffa46b, rimIntensity: 1.15,
-    fillColor: 0xffe8d2, fillIntensity: 0.50,
-    hemiSky: 0xffdbb8, hemiGround: 0x3b2416, hemiIntensity: 0.62,
-    envIntensity: 0.68,
+    bg: '#160e09',
+    keyColor: 0xffc694, keyIntensity: 3.45,
+    rimColor: 0xff9b5c, rimIntensity: 1.45,
+    fillColor: 0xffe4c8, fillIntensity: 0.56,
+    hemiSky: 0xffd5ad, hemiGround: 0x4a2c1a, hemiIntensity: 0.72,
+    envIntensity: 0.72,
   },
   'midnight-neon': {
     label: 'Midnight Neon',
-    bg: '#04060d',
-    keyColor: 0xd9e8ff, keyIntensity: 2.35,
-    rimColor: 0x558bff, rimIntensity: 2.05,
-    fillColor: 0x89a9e6, fillIntensity: 0.36,
-    hemiSky: 0x6c90e8, hemiGround: 0x161224, hemiIntensity: 0.48,
-    envIntensity: 0.46,
+    bg: '#070d1e',
+    keyColor: 0xcfe2ff, keyIntensity: 2.35,
+    rimColor: 0x4f8eff, rimIntensity: 2.35,
+    fillColor: 0x7fa4eb, fillIntensity: 0.44,
+    hemiSky: 0x5c88f2, hemiGround: 0x1b1530, hemiIntensity: 0.58,
+    envIntensity: 0.48,
   },
   'studio-clean': {
     label: 'Clean Studio',
-    bg: '#10161c',
-    keyColor: 0xfff5e8, keyIntensity: 2.6,
-    rimColor: 0xb7d4ff, rimIntensity: 1.05,
-    fillColor: 0xf4f7fc, fillIntensity: 0.82,
-    hemiSky: 0xe6effc, hemiGround: 0x3a322d, hemiIntensity: 0.85,
-    envIntensity: 0.78,
+    bg: '#19222c',
+    keyColor: 0xfff7ed, keyIntensity: 2.85,
+    rimColor: 0xc2dcff, rimIntensity: 1.25,
+    fillColor: 0xf4f7fc, fillIntensity: 0.96,
+    hemiSky: 0xebf2ff, hemiGround: 0x463d37, hemiIntensity: 0.96,
+    envIntensity: 0.85,
   },
 };
 
@@ -210,28 +210,31 @@ function createStageBloom(renderer, scene) {
         vec3 f = gl_FragColor.rgb;
         vec2 c = uvOut - 0.5;
         float aspect = filmRes.x / max(filmRes.y, 1.0);
-        // grade: soft toe and shoulder, lifted blacks, cool shadows and warm highlights
-        f = mix(f, f * f * (3.0 - 2.0 * f), 0.28);
+        // grade: soft toe and shoulder anchored cleanly to true black so 16:9 never reads as a grey box inside black letterboxes
         float l = dot(f, vec3(0.2126, 0.7152, 0.0722));
-        f += (vec3(-0.010, 0.004, 0.016) * (1.0 - l) + vec3(0.020, 0.006, -0.018) * l);
-        f = mix(vec3(0.030, 0.028, 0.036), vec3(0.985, 0.975, 0.95), f);
-        // light leaks from the left and right edges, slowly drifting, brighter with the music
+        float hasLight = smoothstep(0.0, 0.08, l);
+        f = mix(f, f * f * (3.0 - 2.0 * f), 0.28 * hasLight);
+        f += (vec3(-0.008, 0.003, 0.012) * (1.0 - l) + vec3(0.020, 0.006, -0.018) * l) * hasLight;
+        f = f * vec3(0.985, 0.975, 0.95) + vec3(0.020, 0.018, 0.024) * hasLight * (1.0 - f);
+        // light leaks from the left and right edges, slowly drifting, brighter with the music, softly feathered at outer frame edges
         float t = filmTime;
-        vec2 p1 = vec2(-0.08 + 0.05 * sin(t * 0.11), 0.30 + 0.22 * sin(t * 0.07 + 1.3));
-        vec2 p2 = vec2(1.08 + 0.05 * sin(t * 0.09 + 2.0), 0.72 + 0.20 * sin(t * 0.06 + 4.1));
+        vec2 p1 = vec2(-0.04 + 0.05 * sin(t * 0.11), 0.30 + 0.22 * sin(t * 0.07 + 1.3));
+        vec2 p2 = vec2(1.04 + 0.05 * sin(t * 0.09 + 2.0), 0.72 + 0.20 * sin(t * 0.06 + 4.1));
         vec2 k = vec2(aspect, 1.0) / max(aspect, 1.0);
-        float b1 = exp(-pow(length((uvOut - p1) * k) / 0.42, 2.0)), b2 = exp(-pow(length((uvOut - p2) * k) / 0.38, 2.0));
-        float breath = 0.30 + 0.70 * clamp(filmEnergy * 1.6, 0.0, 1.0);
-        vec3 leak = (leakA * b1 + leakB * b2) * 0.42 * filmLeak * breath;
+        float b1 = exp(-pow(length((uvOut - p1) * k) / 0.38, 2.0)), b2 = exp(-pow(length((uvOut - p2) * k) / 0.34, 2.0));
+        float edgeKeep = smoothstep(0.0, 0.05, uvOut.x) * smoothstep(0.0, 0.05, 1.0 - uvOut.x)
+                       * smoothstep(0.0, 0.05, uvOut.y) * smoothstep(0.0, 0.05, 1.0 - uvOut.y);
+        float breath = 0.14 + 0.86 * clamp(filmEnergy * 1.8, 0.0, 1.0);
+        vec3 leak = (leakA * b1 + leakB * b2) * 0.28 * filmLeak * breath * edgeKeep;
         f = 1.0 - (1.0 - f) * (1.0 - clamp(leak, 0.0, 1.0));            // screen blend
         // vignette
         float d = length(c * vec2(1.0, 0.82));
-        f *= mix(1.0, smoothstep(0.92, 0.22, d), 0.55 * filmVignette);
-        // grain: about 1.6 px, new every 1/24 s of song time, strongest in the mid tones
+        f *= mix(1.0, smoothstep(0.92, 0.22, d), 0.52 * filmVignette);
+        // grain: about 1.6 px, new every 1/24 s of song time, strongest in the mid tones, quiet in pure black
         vec2 cell = floor(uvOut * filmRes / 1.6) + floor(filmTime * 24.0) * vec2(17.31, 9.73);
         float n = (fh(cell) + fh(cell + 0.5) - 1.0);
-        float mids = 0.35 + 2.6 * l * (1.0 - l);
-        f += n * 0.055 * filmGrain * mids;
+        float mids = 0.08 * hasLight + 2.6 * l * (1.0 - l);
+        f += n * 0.052 * filmGrain * mids;
         // letterbox to 2.39:1 (filmBars 0..1 eases the bars in)
         float bar = filmBars * max(0.0, 1.0 - aspect / 2.39) * 0.5;
         float px = 1.0 / max(filmRes.y, 1.0);
@@ -307,7 +310,7 @@ function createStageBloom(renderer, scene) {
           for (const [a, b] of levels) {
             filter.uniforms.inputMap.value = input.texture;
             filter.uniforms.extract.value = input === emission;
-            filter.uniforms.threshold.value = options.bloomThreshold ?? 1.05;
+            filter.uniforms.threshold.value = options.bloomThreshold ?? 0.85;
             filter.uniforms.stepSize.value.set((options.bloomRadius ?? 1.5) / a.width, 0);
             renderer.setRenderTarget(a);
             renderer.render(quadScene, quadCamera);
@@ -324,7 +327,7 @@ function createStageBloom(renderer, scene) {
         renderer.setClearColor(0x000000, alphaMode ? 0 : 1);
         renderer.clear(true, true, false);
         quad.material = composite;
-        composite.uniforms.gain.value = wantBloom ? (options.bloomGain ?? 0.45) : 0.0;
+        composite.uniforms.gain.value = wantBloom ? (options.bloomGain ?? 0.38) : 0.0;
         composite.uniforms.alphaMode.value = !!alphaMode;
         const cu = composite.uniforms;
         cu.film.value = wantFilm;
@@ -333,8 +336,9 @@ function createStageBloom(renderer, scene) {
           cu.filmGrain.value = options.filmGrain ?? 1; cu.filmVignette.value = options.filmVignette ?? 1;
           cu.filmLeak.value = options.filmLeak ?? 1; cu.filmHalation.value = wantBloom ? (options.filmHalation ?? 1) : 0;
           cu.filmBars.value = options.filmBars ?? 0; cu.filmRes.value.set(w, h);
-          cu.leakA.value.set(options.left || '#ff7a3d').lerp(warmLeak, 0.55);
-          cu.leakB.value.set(options.right || '#ffb340').lerp(warmLeak, 0.55);
+          resolveThemeEnds(options, cu.leakA.value, cu.leakB.value, options.filmTime ?? 0);
+          cu.leakA.value.lerp(warmLeak, 0.35);
+          cu.leakB.value.lerp(warmLeak, 0.35);
         }
         renderer.render(quadScene, quadCamera);
       } finally {
@@ -961,6 +965,7 @@ export async function createStageEngine(container, opts = {}) {
   let needsDraw = true;
   // backdrop: null = the lighting mood's colour; a THREE.Color (green/blue screen, custom) or a THREE.Texture (image)
   let backdrop = null;
+  let bgImageLum = 0;
   let rawBgImg = null;
   let rawBgUrl = null;
   let bgAdjust = { brightness: 0.55, blur: 4, saturation: 0.85, tintStrength: 0.25, tintColor: '#0a101a' };
@@ -994,10 +999,22 @@ export async function createStageEngine(container, opts = {}) {
       ctx.restore();
     }
     if (backdrop?.isTexture) backdrop.dispose();
+    // Estimate average backdrop luminance (sRGB 0..1) so bright photos switch note bars to NormalBlending instead of washing out white.
+    try {
+      const probe = document.createElement('canvas');
+      probe.width = probe.height = 16;
+      const pctx = probe.getContext('2d', { willReadFrequently: true });
+      pctx.drawImage(canvas, 0, 0, 16, 16);
+      const data = pctx.getImageData(0, 0, 16, 16).data;
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+      bgImageLum = sum / (16 * 16);
+    } catch { bgImageLum = 0; }
     backdrop = new THREE.CanvasTexture(canvas);
     backdrop.colorSpace = THREE.SRGBColorSpace;
     backdrop.needsUpdate = true;
     updateVisibility();
+    applyBakedAt(songTime);
     needsDraw = true;
     draw();
   }
@@ -1024,9 +1041,16 @@ export async function createStageEngine(container, opts = {}) {
     fov: CAMERA_PRESETS.concert45.fov,
   };
 
-  // Alpha Blend Guard for Additive VFX Materials
+  // Alpha & Light-Backdrop Blend Guard for Additive VFX Materials
+  function isLightBackdrop() {
+    if (layers.alphaBg) return false;
+    if (backdrop?.isColor) return (0.2126 * backdrop.r + 0.7152 * backdrop.g + 0.0722 * backdrop.b) > 0.16;
+    if (backdrop?.isTexture) return bgImageLum > 0.52;
+    return false;
+  }
   const originalBlendProps = new WeakMap();
   function syncBlendModeForAlpha(isAlpha) {
+    const lightBg = !isAlpha && isLightBackdrop();
     const visit = obj => {
       if (!obj.isMesh && !obj.isPoints) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -1052,6 +1076,15 @@ export async function createStageEngine(container, opts = {}) {
             mat.blendEquation = THREE.AddEquation;
             mat.blendSrcAlpha = THREE.ZeroFactor;
             mat.blendDstAlpha = THREE.OneFactor;
+          }
+        } else if (lightBg && mat.userData?.isNoteBar) {
+          if (mat.blending !== THREE.NormalBlending) {
+            mat.blending = THREE.NormalBlending;
+            mat.blendSrc = THREE.SrcAlphaFactor;
+            mat.blendDst = THREE.OneMinusSrcAlphaFactor;
+            mat.blendEquation = THREE.AddEquation;
+            mat.blendSrcAlpha = THREE.OneFactor;
+            mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
           }
         } else if (mat.blending !== orig.blending) {
           mat.blending = orig.blending;
@@ -1338,7 +1371,7 @@ export async function createStageEngine(container, opts = {}) {
 
     let lit = {};
     laneNow = laneReach(sampledFx.laneTop ?? 1, !!sampledFx.upright);
-    const laneFx = { ...sampledFx, laneLength: laneNow };
+    const laneFx = { ...sampledFx, laneLength: laneNow, lightBackdrop: isLightBackdrop() };
     if (useSong) {
       lit = fallingNotes.update(t, layers.fallingNotes, laneFx);
     } else {
@@ -1517,7 +1550,7 @@ export async function createStageEngine(container, opts = {}) {
     bloom.render(
       { ...sampledFx, bloom: Boolean(layers.fallingNotes && sampledFx.bloom) && !liveLow,
         filmTime: (motion && layers.songNotes !== false) ? songTime : liveClock, filmEnergy: fallingNotes.cameraEnergy(), cinemaLook: layers.cinemaLook },
-      moodBgColor,
+      backdrop?.isColor ? backdrop : moodBgColor,
       layers.alphaBg,
       overheadView ? overhead : camera
     );
@@ -1552,7 +1585,7 @@ export async function createStageEngine(container, opts = {}) {
 
   function setBackdrop(spec) {
     if (backdrop?.isTexture && !(spec?.image && rawBgUrl === spec.image && rawBgImg)) backdrop.dispose();
-    if (!spec?.image) backdrop = null;
+    if (!spec?.image) { backdrop = null; bgImageLum = 0; }
     if (spec?.color) {
       rawBgUrl = null;
       rawBgImg = null;
@@ -1581,6 +1614,7 @@ export async function createStageEngine(container, opts = {}) {
       rawBgImg = null;
     }
     updateVisibility();
+    applyBakedAt(songTime);
     needsDraw = true;
     draw();
   }

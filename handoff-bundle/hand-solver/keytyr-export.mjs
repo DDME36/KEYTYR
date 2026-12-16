@@ -1,10 +1,11 @@
 // KEYTYR export: a still picture, a free recording, the whole song recorded hands-free, and the whole song recorded once per
-// layer on a green screen so a video editor can stack them later.
+// layer (hands on green screen for chroma key, notes on pure black for Screen/Add blending without green glow halos).
 export const GREEN = '#00b140';
+export const BLACK = '#000000';
 export const LAYER_PASSES = [
   { id: 'piano', layers: { hands: false, keys: true, pianoCase: false, fallingNotes: false }, backdrop: null },
   { id: 'hands', layers: { hands: true, keys: false, pianoCase: false, fallingNotes: false }, backdrop: GREEN },
-  { id: 'notes', layers: { hands: false, keys: false, pianoCase: false, fallingNotes: true }, backdrop: GREEN },
+  { id: 'notes', layers: { hands: false, keys: false, pianoCase: false, fallingNotes: true }, backdrop: BLACK },
 ];
 
 export function download(url, filename) {

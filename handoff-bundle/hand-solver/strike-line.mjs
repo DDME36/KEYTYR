@@ -20,6 +20,8 @@ uniform float strength;
 uniform float lineSpread;
 uniform float flameHeight;
 uniform float flameSpeed;
+uniform float flameGain;
+uniform float electricGain;
 uniform bool flare;
 uniform bool electric;
 uniform bool flameOn;
@@ -104,8 +106,23 @@ void main() {
     + wash * wideFocus * (flare ? 0.24 : 0.0);
   color = mix(color, wideColor, clamp((broad * 0.65 + wash * 0.9) * wideFocus, 0.0, 1.0));
   color = mix(color, vec3(0.92, 0.98, 1.0), core * 0.72);
-  vec3 flameColor = mix(vec3(1.0, 0.13, 0.025), vec3(1.0, 0.91, 0.48), min(1.0, heat * 1.5));
-  tongues*=fireOpacity;
+  if (electric) {
+    float tick = floor(clock * 18.0);
+    float j1 = SaberNoise(vec2(x * 64.0 + tick * 7.3, tick * 3.1)) - 0.5;
+    float j2 = SaberNoise(vec2(x * 165.0 - tick * 11.7, tick * 5.7)) - 0.5;
+    float envE = clamp(focus * 1.15, 0.0, 1.6);
+    float boltA = (j1 * 0.028 + j2 * 0.012) * (0.4 + 0.9 * envE);
+    float boltB = -(j1 * 0.018 - j2 * 0.015) * (0.35 + 0.9 * envE);
+    float arcA = exp(-abs(z - boltA) * 320.0) * smoothstep(0.06, 0.40, envE);
+    float arcB = exp(-abs(z - boltB) * 420.0) * smoothstep(0.16, 0.70, envE) * 0.78;
+    float crackle = (arcA + arcB) * electricGain;
+    float arcHalo = (exp(-abs(z - boltA) * 85.0) + exp(-abs(z - boltB) * 105.0) * 0.6) * smoothstep(0.08, 0.50, envE) * 0.34 * electricGain;
+    vec3 arcCol = mix(color, vec3(0.86, 0.97, 1.0), 0.72);
+    color = mix(color, arcCol, clamp(crackle * 0.85, 0.0, 1.0));
+    alpha += crackle * 1.05 + arcHalo;
+  }
+  vec3 flameColor = mix(vec3(1.0, 0.16, 0.03), vec3(1.0, 0.92, 0.52), min(1.0, heat * 1.55));
+  tongues *= fireOpacity * flameGain * 1.32;
   color = (color * alpha + flameColor * tongues) / max(alpha + tongues, 0.001);
   alpha += tongues;
   if(saberStyle==2 || saberStyle==4){
@@ -118,7 +135,7 @@ void main() {
   if(waterLight && z>0.){float caustic=GenCausticsCShader(vec2(x,z)*65.,clock)*focus*exp(-z*9.);
     alpha+=caustic*.7;color=mix(color,vec3(.25,.79,1.),min(.65,caustic));}
   if(z>0.)alpha+=rays*beams+.6*smoothstep(.8,1.4,fluid);
-  vec3 hdrColor = color * (1.0 + (flare ? (core * 0.95 + halo * 0.55) * focus : 0.0));
+  vec3 hdrColor = color * (1.0 + (flare ? (core * 0.62 + halo * 0.28) * min(focus, 1.35) : 0.0));
   float vFade = smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.92, 1.0, vUv.y));
   float skirt = (upright ? smoothstep(-0.014, 0.0, z) : 1.0) * vFade;
   gl_FragColor = vec4(hdrColor, min(1.0, alpha * edge * strength * skirt));
@@ -130,7 +147,7 @@ export function createStrikeLine(group, plane, left, right, line, height, palett
   const impactColors=Array.from({length:MAX_NOTES},()=>new THREE.Color());
   const uniforms = {
     impactColors:{value:impactColors},saberStyle:{value:0},rays:{value:0},fireOpacity:{value:1},goo:{value:false},waterLight:{value:false},videoMode:{value:false},saberMap:{value:null},
-    span:{value:right - left}, clock:{value:0}, strength:{value:1}, lineSpread:{value:1.35}, flameHeight:{value:1}, flameSpeed:{value:1},
+    span:{value:right - left}, clock:{value:0}, strength:{value:1}, lineSpread:{value:1.35}, flameHeight:{value:1}, flameSpeed:{value:1}, flameGain:{value:1}, electricGain:{value:1},
     flare:{value:true}, electric:{value:true}, flameOn:{value:false}, upright:{value:false},
     count:{value:0}, notes:{value:noteData}, palette:{value:palette},
   };
@@ -163,6 +180,8 @@ export function createStrikeLine(group, plane, left, right, line, height, palett
       uniforms.lineSpread.value = options.lineSpread ?? 1.35;
       uniforms.flameHeight.value = options.flameHeight ?? 1;
       uniforms.flameSpeed.value = options.flameSpeed ?? 1;
+      uniforms.flameGain.value = options.flameGain ?? 1;
+      uniforms.electricGain.value = options.electricGain ?? 1;
       uniforms.flare.value = options.flare;
       uniforms.electric.value = options.electric;
       uniforms.flameOn.value = options.flame;

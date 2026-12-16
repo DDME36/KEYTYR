@@ -63,11 +63,13 @@ function createStrokeBuffer(group, height) {
   const ys = new Float32Array(POINT_LIMIT);
   const alphas = new Float32Array(POINT_LIMIT), widths = new Float32Array(POINT_LIMIT);
   const nx = new Float32Array(POINT_LIMIT), nz = new Float32Array(POINT_LIMIT);
+  const cr = new Float32Array(POINT_LIMIT), cg = new Float32Array(POINT_LIMIT), cb = new Float32Array(POINT_LIMIT);
+  const tmpCol = new THREE.Color();
   let cursor = 0;
 
-  function vertex(i, side, color) {
+  function vertex(i, side) {
     position.setXYZ(cursor, xs[i] + side * nx[i], height + ys[i], zs[i] + side * nz[i]);
-    tint.setXYZ(cursor, color.r, color.g, color.b);
+    tint.setXYZ(cursor, cr[i], cg[i], cb[i]);
     shape.setXY(cursor, side, alphas[i]);
     cursor++;
   }
@@ -82,7 +84,13 @@ function createStrokeBuffer(group, height) {
     draw(steps, color, sample) {
       if (cursor + steps * 6 > VERTEX_LIMIT) return;
       ys.fill(0, 0, steps + 1);
-      for (let i = 0; i <= steps; i++) sample(i / steps, i, xs, zs, alphas, widths, ys);
+      const isFn = typeof color === 'function';
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        sample(u, i, xs, zs, alphas, widths, ys);
+        const c = isFn ? color(u, tmpCol) : color;
+        cr[i] = c.r; cg[i] = c.g; cb[i] = c.b;
+      }
       for (let i = 0; i <= steps; i++) {
         const before = Math.max(0, i - 1), after = Math.min(steps, i + 1);
         const dx = xs[after] - xs[before], dz = zs[after] - zs[before];
@@ -91,8 +99,8 @@ function createStrokeBuffer(group, height) {
         nz[i] = dx * scale;
       }
       for (let i = 0; i < steps; i++) {
-        vertex(i, -1, color); vertex(i, 1, color); vertex(i + 1, 1, color);
-        vertex(i, -1, color); vertex(i + 1, 1, color); vertex(i + 1, -1, color);
+        vertex(i, -1); vertex(i, 1); vertex(i + 1, 1);
+        vertex(i, -1); vertex(i + 1, 1); vertex(i + 1, -1);
       }
     },
     flush() {
@@ -113,6 +121,7 @@ export function createCurveLayers(group, line, height, left, right) {
   const strokes = createStrokeBuffer(group, height + .004);
   const blend = new THREE.Color();
   const spectrum = new Float32Array(SPECTRUM_SAMPLES);
+  const specR = new Float32Array(SPECTRUM_SAMPLES), specG = new Float32Array(SPECTRUM_SAMPLES), specB = new Float32Array(SPECTRUM_SAMPLES);
 
   // the note lane can run longer than 0.572 m (laneLength from the camera, 2026-11-24): trails and comets travel along it
   const laneK = options => Math.max(1, (options.laneLength ?? .572) / .572);
@@ -131,7 +140,7 @@ export function createCurveLayers(group, line, height, left, right) {
         const phase = emitted * (options.sway ?? 1) * .7;
         const sway = (options.swayAmount ?? 1) * (.010 + .11 * p);
         const noise = perlin(note.x * 13, phase + p * 1.2);
-        const braid = mode === 'braid' && !curtain ? Math.sin(p * 14 - phase * 2 + strand * Math.PI) * .010 * Math.sin(Math.PI * p) : 0;
+        const braid = mode === 'braid' && !curtain ? Math.sin(p * 7.5 - phase * 1.4 + strand * Math.PI) * .013 * Math.sin(Math.PI * p) : 0;
         x[i] = note.x + noise * sway + braid + (strand - (strands - 1) / 2) * (curtain ? .009 : .003) * Math.sin(Math.PI * p);
         z[i] = line - distance;
         const head = THREE.MathUtils.smoothstep(distance, 0, .009);
@@ -147,45 +156,53 @@ export function createCurveLayers(group, line, height, left, right) {
     }
   }
 
-  function halfRing(x, radius, color, opacity, width, zScale, drift = 0) {
-    strokes.draw(30, color, (u, i, xs, zs, a, w) => {
+  function halfRing(x, radius, color, opacity, width, zScale, drift = 0, useGlow = false) {
+    (useGlow ? strokes.glow : strokes.draw)(32, color, (u, i, xs, zs, a, w) => {
       xs[i] = x - Math.cos(Math.PI * u) * radius;
       zs[i] = line - Math.sin(Math.PI * u) * radius * zScale - drift;
       a[i] = opacity * Math.sin(Math.PI * u) ** .45;
       w[i] = width;
-    });
+    }, 2.4, .32);
   }
 
-  function drawSpectrum(trails, gain, time, options) {
+  function drawSpectrum(trails, gain, time, options, themeLeft, themeRight) {
     const end = spectrum.length - 1;
     const amplitude = options.waveHeight ?? 1;
-    blend.copy(trails[0].color).lerp(trails[trails.length - 1].color, .5);
     const mode = options.waveStyle ?? 'silk';
     const layers = mode === 'echo' ? 3 : 1;
     for (let layer = 0; layer < layers; layer++) {
-      spectrum.fill(0);
+      spectrum.fill(0); specR.fill(0); specG.fill(0); specB.fill(0);
       for (const note of trails) {
         const strength=note.velocity*noteEnvelope(time-.09*layer,note.on,note.holdEnd);
         if(strength<.001)continue;
-        const sigma=.037+.008*layer;
+        const sigma=.040+.009*layer;
         const center=(note.x-left)*end/(right-left||1);
         const range=4*sigma*end/(right-left||1);
         for(let i=Math.max(0,Math.ceil(center-range));i<=Math.min(end,Math.floor(center+range));i++){
           const dx=(THREE.MathUtils.lerp(left,right,i/end)-note.x)/sigma;
-          spectrum[i]+=strength*Math.exp(-.5*dx*dx);
+          const w = strength*Math.exp(-.5*dx*dx);
+          spectrum[i]+=w;
+          specR[i]+=note.color.r*w; specG[i]+=note.color.g*w; specB[i]+=note.color.b*w;
         }
       }
-      strokes.glow(160, blend, (u, i, x, z, a, w) => {
+      const colorAt = (u, out) => {
+        const idx = Math.min(end, Math.max(0, Math.round(u * end)));
+        const wt = spectrum[idx];
+        if (wt > 0.004) return out.setRGB(specR[idx] / wt, specG[idx] / wt, specB[idx] / wt);
+        if (themeLeft && themeRight) return out.copy(themeLeft).lerp(themeRight, u);
+        return out.copy(trails[0].color);
+      };
+      strokes.glow(160, colorAt, (u, i, x, z, a, w) => {
         const p = u * end, index = Math.floor(p), f = p - index;
         const p0 = spectrum[Math.max(0, index - 1)], p1 = spectrum[index];
         const p2 = spectrum[Math.min(end, index + 1)], p3 = spectrum[Math.min(end, index + 2)];
         const value = Math.max(0, p1 + .5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0))));
-        const envelope = Math.tanh(value);
+        const envelope = Math.tanh(value * 1.15);
         const oscillation = mode === 'pulse' ? .65 + .35 * Math.sin(u * 80 - time * 5) : 1;
         x[i] = THREE.MathUtils.lerp(left, right, u);
-        z[i] = line - .008 - envelope * .045 * amplitude * oscillation * (1 + layer * .4);
-        a[i] = gain * envelope * .75 * (1 - layer * .26);
-        w[i] = (.0024 + .0026 * envelope) * widthOf(options, 'spectrum');   // thicker where the wave is high
+        z[i] = line - .008 - envelope * .062 * amplitude * oscillation * (1 + layer * .4);
+        a[i] = gain * envelope * .98 * (1 - layer * .24);
+        w[i] = (.0028 + .0034 * envelope) * widthOf(options, 'spectrum');   // thicker where the wave is high
       });
     }
   }
@@ -197,7 +214,7 @@ export function createCurveLayers(group, line, height, left, right) {
     const length = (.085 + .115 * progress) * scale * reach;
     const exit = .68 * progress * (1.65-.65*progress) * reach;
     const side = (note.index % 2 ? -1 : 1) * (.75 + .5 * ((note.pitch ?? note.index ?? 0) % 3) / 2);
-    const opacity = (1 - THREE.MathUtils.smoothstep(progress,.55,1)) * gain;
+    const opacity = (1 - THREE.MathUtils.smoothstep(progress,.55,1)) * gain * 1.18;
     const head = .015 * (.8 + .4 * note.velocity) * (options.cometsWidth ?? 1);
     strokes.glow(30, note.color, (u, i, x, z, a, w, y) => {
       const s = Math.max(0, exit - length * u);
@@ -227,40 +244,41 @@ export function createCurveLayers(group, line, height, left, right) {
         blend.copy(chord[0].color).lerp(chord[chord.length - 1].color, .5);
         const fade = Math.min(1, age * 30) * (1 - progress) ** 2;
         const width = widthOf(options, 'shockwave');
-        halfRing((lo + hi) * .5, radius, blend, gain * .9 * fade * (.5 + .5 * vel), .0032 * width * (1 + progress), .42);
-        if (progress > .12) halfRing((lo + hi) * .5, radius * .78, blend, gain * .35 * fade, .0018 * width, .42);
+        halfRing((lo + hi) * .5, radius, blend, gain * 1.05 * fade * (.5 + .5 * vel), .0038 * width * (1 + progress), .42, 0, true);
+        if (progress > .12) halfRing((lo + hi) * .5, radius * .78, blend, gain * .48 * fade, .0024 * width, .42, 0, true);
       }
       i = end;
     }
   }
   // constellation: each struck note becomes a small star, joined in playing order by fine lines while they last
-  function constellation(recent, gain, options) {
-    const reach = options.constellationReach ?? .9;
-    const stars = recent.filter(n => n.age < reach).sort((a, b) => a.on - b.on);
-    const lift = n => line - .03 - .05 * n.velocity - .025 * Math.sin((n.pitch ?? n.index ?? 0) * 1.7);
-    const fadeOf = n => Math.min(1, n.age * 20) * (1 - n.age / reach) ** 1.4;
+  function constellation(trails, gain, options) {
+    const reach = options.constellationReach ?? 1.4;
+    const maxGap = Math.max(0.55, Math.min(1.6, reach * 0.78));
+    const stars = trails.filter(n => n.age >= 0 && n.age < reach).sort((a, b) => a.on - b.on).slice(-48);
+    const lift = n => line - .034 - .06 * n.velocity - .028 * Math.sin((n.pitch ?? n.index ?? 0) * 1.7);
+    const fadeOf = n => Math.min(1, n.age * 20) * (1 - n.age / reach) ** 1.35;
     for (let k = 0; k < stars.length; k++) {
       const n = stars[k], fade = fadeOf(n);
-      const r = .0075 * (options.constellationSize ?? 1) * (.7 + .6 * n.velocity);   // was 4.5 mm: too small to see
+      const r = .0095 * (options.constellationSize ?? 1) * (.7 + .6 * n.velocity);
       strokes.glow(20, n.color, (u, i, x, z, a, w) => {   // a four-point star
         const ang = u * Math.PI * 2, spike = r * (.35 + .65 * Math.abs(Math.cos(ang * 2)) ** 4);
-        x[i] = n.x + Math.cos(ang) * spike; z[i] = lift(n) + Math.sin(ang) * spike; a[i] = gain * fade * 1.15; w[i] = .0024;
+        x[i] = n.x + Math.cos(ang) * spike; z[i] = lift(n) + Math.sin(ang) * spike; a[i] = gain * fade * 1.25; w[i] = .0028;
       });
       // join to the latest earlier star close by (each hand draws its own figure, no lines across the keyboard)
       let m = null;
-      for (let j = k - 1; j >= 0 && n.on - stars[j].on <= .45; j--) if (Math.abs(stars[j].x - n.x) < .2 && stars[j].on < n.on) { m = stars[j]; break; }
+      for (let j = k - 1; j >= 0 && n.on - stars[j].on <= maxGap; j--) if (Math.abs(stars[j].x - n.x) < .28 && stars[j].on < n.on) { m = stars[j]; break; }
       if (!m) continue;
       const fadeLine = Math.min(fade, fadeOf(m));
       blend.copy(n.color).lerp(m.color, .5);
-      strokes.draw(12, blend, (u, i, x, z, a, w) => {
+      strokes.glow(12, blend, (u, i, x, z, a, w) => {
         x[i] = THREE.MathUtils.lerp(n.x, m.x, u); z[i] = THREE.MathUtils.lerp(lift(n), lift(m), u);
-        a[i] = gain * .7 * fadeLine * Math.sin(Math.PI * u) ** .3; w[i] = .0019 * widthOf(options, 'constellation');
-      });
+        a[i] = gain * .92 * fadeLine * Math.sin(Math.PI * u) ** .3; w[i] = .0025 * widthOf(options, 'constellation');
+      }, 2.4, .28);
     }
   }
 
   return {
-    update(time, active, trails, recent, options) {
+    update(time, active, trails, recent, options, themeLeft = null, themeRight = null) {
       strokes.reset();
       const base = options.intensity * (options.curveGain ?? .65);
       const g = key => base * (options[key + 'Gain'] ?? 1);   // each effect has its own strength on top of the shared one
@@ -282,7 +300,7 @@ export function createCurveLayers(group, line, height, left, right) {
               const opacity = noteEnvelope(time, Math.max(a.on,b.on), Math.min(a.holdEnd,b.holdEnd), .5);
               blend.copy(a.color).lerp(b.color, .5);
               const archHeight=Math.min(.085*lift,radius*.57*lift);
-              halfRing((a.x + b.x) * .5, radius, blend, .48 * gain * opacity, .0025 * widthOf(options, 'arcs'), archHeight/radius, releaseAge * .20);
+              halfRing((a.x + b.x) * .5, radius, blend, .78 * gain * opacity, .0034 * widthOf(options, 'arcs'), archHeight/radius, releaseAge * .20, true);
             }
             i = end;
           }
@@ -292,28 +310,28 @@ export function createCurveLayers(group, line, height, left, right) {
           const progress = note.age / .58;
           if (progress >= 1) continue;
           const reach=(.086+.12*note.velocity)*(options.ripplesReach??1);
-          const width=.0025*widthOf(options, 'ripples');
-          const radius=.013+progress*(2-progress)*reach;
-          halfRing(note.x,radius,note.color,(1-progress)**2*.65*gain,width*(1+.4*progress),.73);
-          if(progress>.14 && note.velocity>.55){
+          const width=.0032*widthOf(options, 'ripples');
+          const radius=.014+progress*(2-progress)*reach;
+          halfRing(note.x,radius,note.color,(1-progress)**2*.88*gain,width*(1+.4*progress),.73,0,true);
+          if(progress>.14 && note.velocity>.45){
             const echo=(progress-.14)/.86;
             halfRing(note.x,.009+echo*(2-echo)*reach*.74,note.color,
-              gain*.24*Math.min(echo*12,1)*(1-echo)**2,width*.73,.73);
+              gain*.36*Math.min(echo*12,1)*(1-echo)**2,width*.78,.73,0,true);
           }
         }
         if (options.lotus) for (const note of recent) {
           const age = note.age;
           const open = 1 - (1 - age) ** 3;
           const gain = g('lotus');
-          const radius = (.022 + .045 * open) * (.65 + .55 * note.velocity) * (options.lotusSize ?? 1);
-          strokes.draw(60, note.color, (u, i, x, z, a, w) => {
+          const radius = (.026 + .055 * open) * (.65 + .55 * note.velocity) * (options.lotusSize ?? 1);
+          strokes.glow(60, note.color, (u, i, x, z, a, w) => {
             const angle = u * Math.PI;
             const petal = radius * (.20 + .80 * Math.sin(5 * angle) ** 2);
             x[i] = note.x + Math.cos(angle) * petal;
-            z[i] = line - .004 - age * .046 - Math.sin(angle) * petal;
-            a[i] = gain * Math.min(age * 24, 1) * (1 - age) ** 1.5;
-            w[i] = .0028 * widthOf(options, 'lotus');
-          });
+            z[i] = line - .004 - age * .048 - Math.sin(angle) * petal;
+            a[i] = gain * 1.15 * Math.min(age * 24, 1) * (1 - age) ** 1.45;
+            w[i] = .0034 * widthOf(options, 'lotus');
+          }, 2.4, .28);
         }
         if (options.strings) for (const note of recent) {
           const age = note.age;
@@ -324,28 +342,28 @@ export function createCurveLayers(group, line, height, left, right) {
             const standing = Math.sin(Math.PI * u);
             x[i] = note.x + amplitude * standing * Math.sin(3 * Math.PI * u) * Math.cos(age * 31);
             z[i] = line - length * u;
-            a[i] = gain * (1 - age) ** 2 * (.45 + .65 * standing);
-            w[i] = .0042 * widthOf(options, 'strings');
+            a[i] = gain * 1.2 * (1 - age) ** 2 * (.45 + .65 * standing);
+            w[i] = .0048 * widthOf(options, 'strings');
           });
         }
         if (options.comets) for (const note of recent) comet(note, g('comets'), !!options.upright, options.cometsLength ?? 1, laneK(options), options);
-        if (options.spectrum && trails.length) drawSpectrum(trails, g('spectrum'), time, options);
+        if (options.spectrum && trails.length) drawSpectrum(trails, g('spectrum'), time, options, themeLeft, themeRight);
         if (options.pillars) for (const note of recent) {
           const gain = g('pillars');
-          // from fairly firm touches (80, was 100: they almost never showed); a soft column fading up, not a hard bar
-          if (Math.round(note.velocity * 127) <= (options.pillarsThreshold ?? 80) || note.age > .45) continue;
-          const envelope = (1 - note.age / .45) ** 2;
-          const length = (.11 + Math.min(.28, note.age * 1.75)) * (options.pillarsHeight ?? 1);
+          // 52 catches normal expressive piano velocities (was 80, where typical notes of 55-78 never showed)
+          if (Math.round(note.velocity * 127) <= (options.pillarsThreshold ?? 62) || note.age > .50) continue;
+          const envelope = (1 - note.age / .50) ** 2;
+          const length = (.13 + Math.min(.32, note.age * 1.75)) * (options.pillarsHeight ?? 1);
           strokes.glow(26, note.color, (u, i, x, z, a, w, y) => {
             x[i] = note.x;
             z[i] = line - length * u;
             y[i] = options.upright ? 0 : length * .48 * u;
-            a[i] = gain * envelope * (1 - u) ** 2.4 * .8;
-            w[i] = (.007 + .014*u) * (options.pillarsWidth ?? 1);
-          }, 2.4, .3);
+            a[i] = gain * envelope * (1 - u) ** 2.2 * 1.05;
+            w[i] = (.009 + .018*u) * (options.pillarsWidth ?? 1);
+          }, 2.4, .32);
         }
         if (options.shockwave) shockwaves(recent, g('shockwave'), options);
-        if (options.constellation) constellation(recent, g('constellation'), options);
+        if (options.constellation) constellation(trails, g('constellation'), options);
       }
       strokes.flush();
     },

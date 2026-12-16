@@ -1,9 +1,10 @@
-import { palettes, textures } from './studio-catalog.mjs';
+import { palettes, textures, materials } from './studio-catalog.mjs';
 // KEYTYR main page: two modes (Live piano, MIDI file) on one 3D stage, a note editor view, shared settings and presets.
 // Pieces live in their own modules: text (keytyr-i18n), saved settings (keytyr-settings), MIDI input (keytyr-live),
 // export (keytyr-export). This file wires them to the stage engine and the page.
 import { createStageEngine, LIGHTING_MOODS, CAMERA_PRESETS, LIGHT_DEFAULTS } from './stage-engine.mjs?v=v1';
 import { PRESETS, EFFECT_KEYS, DEFAULTS, presetOptions } from './effect-presets.mjs';
+import { createCue } from './effect-timeline.mjs';
 import { createEffectPreview } from './effect-preview.mjs?v=labels-1';
 import { formatNoteName } from './studio-media.mjs?v=labels-1';
 import { SampleBank, PianoTransport, PianoInstrument, normalizeNoteVelocities, compilePerformance } from '../piano-audio/engine.mjs?v=v1';
@@ -204,6 +205,43 @@ const FX_NAMES = {
   stageLights: ['ไฟเวทีตามโน้ต', 'Stage light beams'], film: ['ลุคภาพยนตร์', 'Film look'],
   shockwave: ['คลื่นกระแทกคอร์ด', 'Chord shockwave'], constellation: ['กลุ่มดาวตามทำนอง', 'Melody constellation'],
 };
+const FX_DESC = {
+  neon: ['เรืองแสงตามขอบแท่งโน้ต', 'Glowing rim on bars'],
+  tail: ['ปลายแท่งโน้ตค่อย ๆ จาง', 'Soft fade on bar ends'],
+  velocity: ['กดแรงสว่าง กดเบานุ่ม', 'Louder notes shine brighter'],
+  ribbons: ['เส้นแสงพริ้วลอยจากคีย์', 'Flowing ribbons from keys'],
+  arcs: ['เส้นโค้งเชื่อมโน้ตในคอร์ด', 'Arches linking chord notes'],
+  ripples: ['วงคลื่นแผ่เมื่อกดคีย์', 'Rings expanding on strike'],
+  lotus: ['ดอกบัวแสงบานที่คีย์', 'Blooming petals on strike'],
+  strings: ['สายแสงสั่นสะท้อนเมื่อกด', 'Vibrating strings per note'],
+  spectrum: ['เส้นคลื่นเสียงตามโน้ต', 'Wave across the keyboard'],
+  comets: ['ดาวหางพุ่งเฉียงขึ้นฟ้า', 'Streaking comets on hit'],
+  aurora: ['ม่านแสงเหนือลอยพลิ้ว', 'Drifting aurora curtains'],
+  sparks: ['ประกายไฟดีดกระจาย', 'Bursting sparks on strike'],
+  fireworks: ['พลุแตกกระจายเหนือคีย์', 'Mini fireworks on strike'],
+  mist: ['หมอกนุ่มฟุ้งรอบคีย์', 'Soft mist along the keys'],
+  fountain: ['ละอองแสงพุ่งตอนกดค้าง', 'Spray while holding a key'],
+  flare: ['แสงวาบสว่างที่ขอบคีย์', 'Flash along the strike line'],
+  electric: ['สายฟ้าแลบตามขอบคีย์', 'Crackling bolts on strike'],
+  flame: ['เปลวไฟลุกจากคีย์ที่กด', 'Flames rising from keys'],
+  pillars: ['เสาแสงพุ่งเมื่อกดเน้น', 'Light columns on strong hits'],
+  hold: ['เรืองแสงค้างระหว่างกด', 'Steady glow while held'],
+  pedal: ['ขอบจอเรืองเมื่อเหยียบแป้น', 'Edge glow with sustain pedal'],
+  bloom: ['ฟุ้งนุ่มรอบจุดที่สว่าง', 'Cinematic glow on highlights'],
+  curlSmoke: ['ควันสีม้วนตัวลอยขึ้น', 'Swirling coloured smoke'],
+  cascade: ['ละอองแสงหางยาวร่วง', 'Trailing droplets arc out'],
+  motes: ['หิ่งห้อยหรือเศษแสงลอย', 'Fireflies or note debris'],
+  nebula: ['เมฆเนบิวลาเต็มฉากหลัง', 'Drifting nebula backdrop'],
+  stars: ['ดวงดาวระยิบระยับบนฉาก', 'Twinkling star dust field'],
+  ambientRings: ['วงแสงแผ่ออกตามจังหวะ', 'Rippling rings in backdrop'],
+  reflections: ['แสงสีส่องกระทบคีย์ใกล้ ๆ', 'Coloured key bounce light'],
+  blackhole: ['หลุมดำดูดโน้ตและสะเก็ด', 'Gravity well pulls notes in'],
+  stageLights: ['ไฟสปอตไลต์ 6 ดวงส่องลง', '6 follow-spot stage beams'],
+  film: ['เกรน ขอบมืด และแสงรั่ว', 'Film grain, vignette & leaks'],
+  shockwave: ['คลื่นคู่วิ่งออกเมื่อกดคอร์ด', 'Double wave on chords'],
+  constellation: ['เชื่อมดาวตามลำดับโน้ต', 'Stars linked in melody order'],
+};
+const FX_HEAVY = new Set(['curlSmoke', 'nebula', 'blackhole', 'stageLights', 'cascade']);
 // names that come from the engine's tables, in both languages (they were Thai-only in English mode, user 2026-11-21)
 const VIDEO_CAMS = ['auto', 'hands', 'focusBoth', 'focusLeft', 'focusRight'];
 const FOCUS_CAM_SIDES = { focusBoth: 'both', focusLeft: 'left', focusRight: 'right' };
@@ -548,6 +586,60 @@ document.addEventListener('fullscreenchange', layoutStage);
 
 // ---------- settings -> engine ----------
 const persist = () => { if (!handStudy) saveSettings(settings); };
+const fxUndoStack = [];
+const UNDO_LIMIT = 25;
+let lastUndoKey = '', lastUndoAt = 0;
+function captureVisualSnap() {
+  return {
+    preset: settings.preset,
+    fx: settings.fx ? structuredClone(settings.fx) : null,
+    mood: settings.mood,
+    exposure: settings.exposure,
+    lighting: structuredClone(settings.lighting),
+    noteLayout: structuredClone(settings.noteLayout),
+    background: structuredClone(settings.background),
+  };
+}
+function syncUndoBtn() {
+  const b = $('btn-fx-undo');
+  if (b) b.disabled = fxUndoStack.length === 0;
+}
+function pushUndo(coalesceKey = '') {
+  const now = performance.now();
+  if (coalesceKey && coalesceKey === lastUndoKey && now - lastUndoAt < 550) {
+    lastUndoAt = now;
+    return;
+  }
+  fxUndoStack.push(captureVisualSnap());
+  if (fxUndoStack.length > UNDO_LIMIT) fxUndoStack.shift();
+  lastUndoKey = coalesceKey;
+  lastUndoAt = now;
+  syncUndoBtn();
+}
+function undoVisual() {
+  const snap = fxUndoStack.pop();
+  if (!snap) return;
+  lastUndoKey = '';
+  endAbCompare();
+  manualColorTab = null;
+  settings.preset = snap.preset;
+  settings.fx = snap.fx;
+  settings.mood = snap.mood;
+  settings.exposure = snap.exposure;
+  settings.lighting = snap.lighting;
+  settings.noteLayout = snap.noteLayout;
+  settings.background = snap.background;
+  persist();
+  setMood(settings.mood, false);
+  engine.setExposure(settings.exposure);
+  applyLighting();
+  applyEffects();
+  applyBackground();
+  if (VIDEO_CAMS.includes(settings.camera)) { applyVideoCamera(); engine.draw(); syncCameraSliders(); }
+  syncUndoBtn();
+  status(t('fx.undone'), 'ok');
+}
+$('btn-fx-undo')?.addEventListener('click', undoVisual);
 function applyLayers() {
   const live = state.view === 'live';
   const showGrandCase = settings.camera === 'grand' && settings.layers.keys && !['water', 'nocturne', 'pencil'].includes(settings.layers.keyFinish);
@@ -630,7 +722,7 @@ function applyEffects() {
     ? loadPresets().find(p => 'my:' + p.id === settings.preset)?.fx
     : presetOptions(settings.preset);
   // per-effect fine tuning is not in the preset tables: clear it so one look's tuning never leaks into the next
-  const tuned = Object.values(FX_PARAMS).flat().map(([k]) => k).filter(k => !(k in DEFAULTS));
+  const tuned = [...Object.values(FX_PARAMS).flat().map(([k]) => k), ...Object.values(MOTE_LINK)].filter(k => !(k in DEFAULTS));
   engine.setEffects({
     ...Object.fromEntries(tuned.map(k => [k, undefined])),
     ...presetOptions('recital'),
@@ -653,6 +745,7 @@ function syncLayoutControls() {
 }
 document.querySelectorAll('[data-upright]').forEach(b => {
   b.onclick = () => {
+    pushUndo();
     settings.noteLayout.upright = b.dataset.upright === '1';
     persist();
     engine.setEffects({ upright: settings.noteLayout.upright });
@@ -664,6 +757,7 @@ document.querySelectorAll('[data-upright]').forEach(b => {
 });
 document.querySelectorAll('[data-rise]').forEach(b => {
   b.onclick = () => {
+    pushUndo();
     settings.noteLayout.rise = b.dataset.rise === '1';
     persist();
     engine.setEffects({ rise: settings.noteLayout.rise });
@@ -703,7 +797,8 @@ $('chk-live-keycaps-3d').onchange = () => {
   persist();
   applyNoteLabels();
 };
-function changeEffects(patch) {
+function changeEffects(patch, undoKey = '') {
+  if (undoKey !== false) pushUndo(undoKey);
   const prevTheme = engine.getEffects().theme;
   if ('theme' in patch) {
     manualColorTab = null;
@@ -739,7 +834,7 @@ $('opt-lowpower').onchange = () => { settings.performance.lowPower = $('opt-lowp
 
 // ---------- effects tab ----------
 let previewCtrl = null, previewMode = 'iso', previewHovered = null, previewTimer = 0;
-let fxFilter = 'all';
+let fxFilter = 'all', fxSearchQuery = '';
 const fxOpenCats = new Set([0]);
 const DEFAULT_CUSTOM_STOPS = [
   { color: '#4caeff', pos: 0 },
@@ -862,10 +957,28 @@ for (const id of allPresetIds) {
   (FEATURED_PRESETS.includes(id) || !presetMoreHost ? presetHost : presetMoreHost).appendChild(b);
 }
 if ($('more-presets-count') && presetMoreHost) $('more-presets-count').textContent = String(presetMoreHost.children.length);
-function choosePreset(id) {
+const COLOR_KEYS = ['theme', 'colorMode', 'left', 'right', 'customStops', 'gradientMode', 'colorHue', 'colorSat'];
+function pickColorKeep(fx) {
+  const out = {};
+  for (const k of COLOR_KEYS) if (fx && k in fx) out[k] = structuredClone(fx[k]);
+  return out;
+}
+function choosePreset(id, { silent = false } = {}) {
+  pushUndo();
+  const keepColors = Boolean($('chk-keep-colors')?.checked);
+  const kept = keepColors ? pickColorKeep(engine.getEffects()) : null;
   manualColorTab = null;
-  settings.preset = id; settings.fx = null; persist();
+  settings.preset = id;
+  settings.fx = null;
   applyEffects();
+  if (kept) {
+    engine.setEffects(kept);
+    settings.fx = engine.getEffects();
+    syncEffectControls();
+    syncVkbColors();
+  }
+  persist();
+  if (!silent && state.ready) status(t('presets.applied', { name: presetName(id) }), 'info');
 }
 function renderMyPresets() {
   const host = $('my-presets');
@@ -879,7 +992,15 @@ function renderMyPresets() {
     const use = Object.assign(document.createElement('button'), { type: 'button', className: 'choice-btn my-preset-use', textContent: p.name });
     use.dataset.preset = 'my:' + p.id;
     use.style.setProperty('--swatch', themeSwatchCss(p.fx));
-    use.onclick = () => { manualColorTab = null; settings.preset = 'my:' + p.id; settings.fx = null; persist(); applyEffects(); };
+    use.onclick = () => {
+      pushUndo();
+      const kept = $('chk-keep-colors')?.checked ? pickColorKeep(engine.getEffects()) : null;
+      manualColorTab = null; settings.preset = 'my:' + p.id; settings.fx = null;
+      applyEffects();
+      if (kept) { engine.setEffects(kept); settings.fx = engine.getEffects(); syncEffectControls(); syncVkbColors(); }
+      persist();
+      status(t('presets.applied', { name: p.name }), 'info');
+    };
     hoverPreview(use, () => ({ ...presetOptions('recital'), ...p.fx }), () => p.name);
     const icon = (title, path, fn) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn icon', title });
@@ -918,6 +1039,62 @@ $('preset-import').onchange = async e => {
   try { const p = await importPresetFile(f); renderMyPresets(); status(t('saved', { name: p.name }), 'ok'); }
   catch (err) { fail(err); }
 };
+
+// Effect timeline (auto-switch presets by song time, backed by effect-timeline.mjs)
+const tlPresetSel = $('tl-preset');
+function rebuildTimelinePresetSelect() {
+  if (!tlPresetSel) return;
+  const cur = tlPresetSel.value || 'cinema';
+  tlPresetSel.innerHTML = '';
+  for (const id of allPresetIds) tlPresetSel.append(new Option(presetName(id), id));
+  tlPresetSel.value = allPresetIds.includes(cur) ? cur : allPresetIds[0];
+}
+rebuildTimelinePresetSelect();
+function renderEffectTimeline(fx = engine.getEffects()) {
+  const listEl = $('fx-timeline-list'), cnt = $('fx-timeline-count'), chk = $('chk-timeline');
+  if (!listEl || !cnt || !chk) return;
+  const cues = Array.isArray(fx.timeline) ? fx.timeline : [];
+  chk.checked = !!fx.timelineEnabled;
+  cnt.textContent = String(cues.length);
+  cnt.classList.toggle('zero', cues.length === 0 || !fx.timelineEnabled);
+  listEl.innerHTML = '';
+  if (!cues.length) {
+    const p = Object.assign(document.createElement('p'), { className: 'empty-note', textContent: t('timeline.empty') });
+    listEl.append(p);
+    return;
+  }
+  cues.slice().sort((a, b) => a.start - b.start).forEach(cue => {
+    const row = Object.assign(document.createElement('div'), { className: 'timeline-row' });
+    const tm = Object.assign(document.createElement('span'), { className: 'timeline-row-time', textContent: `${cue.start.toFixed(1)}–${cue.end.toFixed(1)}s` });
+    const nm = Object.assign(document.createElement('span'), { className: 'timeline-row-name', textContent: presetName(cue.preset) });
+    const del = Object.assign(document.createElement('button'), { type: 'button', className: 'mini-pill icon danger-text', textContent: '×' });
+    del.setAttribute('aria-label', t('presets.delete'));
+    del.onclick = () => {
+      const next = (engine.getEffects().timeline || []).filter(c => c !== cue);
+      changeEffects({ timeline: next, timelineEnabled: next.length ? !!engine.getEffects().timelineEnabled : false });
+    };
+    row.append(tm, nm, del);
+    listEl.append(row);
+  });
+}
+$('chk-timeline')?.addEventListener('change', () => changeEffects({ timelineEnabled: $('chk-timeline').checked }));
+$('btn-tl-now')?.addEventListener('click', () => {
+  const s = Math.max(0, Math.round(state.time * 2) / 2);
+  $('tl-start').value = String(s);
+  $('tl-end').value = String(Math.round(Math.min(Math.max(s + 10, state.tMax), s + 15) * 2) / 2);
+});
+$('btn-tl-add')?.addEventListener('click', () => {
+  try {
+    const cur = Array.isArray(engine.getEffects().timeline) ? engine.getEffects().timeline : [];
+    const cue = createCue($('tl-start').value, $('tl-end').value, tlPresetSel.value, cur);
+    const next = [...cur, cue].sort((a, b) => a.start - b.start);
+    changeEffects({ timeline: next, timelineEnabled: true });
+    $('tl-start').value = String(cue.end);
+    $('tl-end').value = String(cue.end + 10);
+  } catch (err) {
+    status(err.message, 'error');
+  }
+});
 
 const paletteHost = $('note-palettes');
 for (const theme of [...Object.keys(SPECIAL_THEMES), ...CURATED_PALETTES.filter(k => k in palettes)]) {
@@ -970,25 +1147,20 @@ function commitStops(list, activeRef = null) {
   }
   const clean = prepared.map(({ color, pos }) => ({ color, pos }));
   selectedStopIdx = Math.max(0, Math.min(selectedStopIdx, clean.length - 1));
-  changeEffects({ theme: 'custom-gradient', customStops: clean });
+  changeEffects({ theme: 'custom-gradient', customStops: clean }, 'grad:stops');
 }
 
 for (const tabBtn of document.querySelectorAll('[data-color-tab]')) {
   tabBtn.onclick = () => {
-    const tab = tabBtn.dataset.colorTab;
-    const fx = engine.getEffects();
-    if (tab === 'hands') {
-      manualColorTab = null;
-      changeEffects({ theme: 'custom', colorMode: 'hands' });
-    } else if (tab === 'gradient') {
-      manualColorTab = null;
-      changeEffects({ theme: 'custom-gradient' });
-    } else {
-      manualColorTab = (fx.theme === 'custom' || fx.theme === 'custom-gradient') ? 'palettes' : null;
-      syncEffectControls();
-    }
+    manualColorTab = tabBtn.dataset.colorTab;
+    syncEffectControls();
   };
 }
+$('btn-apply-hands')?.addEventListener('click', () => changeEffects({ theme: 'custom', colorMode: $('chk-color-fingers')?.checked ? 'fingers' : 'hands' }));
+$('btn-apply-grad')?.addEventListener('click', () => changeEffects({ theme: 'custom-gradient' }));
+$('chk-color-fingers')?.addEventListener('change', () => {
+  changeEffects({ theme: 'custom', colorMode: $('chk-color-fingers').checked ? 'fingers' : 'hands' });
+});
 
 $('btn-swap-hands').onclick = () => {
   const fx = engine.getEffects();
@@ -1096,19 +1268,30 @@ $('btn-grad-random').onclick = () => {
   selectedStopIdx = 0;
   changeEffects({ theme: 'custom-gradient', customStops: randomHarmonyStops() });
 };
-// note look: the bar finishes the note shader already knows (falling-notes BAR_STYLES + studio-catalog materials)
+// note look: 9 primary styles (including gems/bronze/flux used by built-in presets) + 6 curated studio materials
 const NOTE_STYLES = {
   glass: ['แก้วใส', 'Glass'], glow: ['เรืองแสง', 'Glow'], flat: ['เรียบด้าน', 'Flat'],
   outline: ['เส้นขอบ', 'Outline'], gradient: ['ไล่เฉดสี', 'Gradient'], satin: ['ซาตินหรู', 'Satin'],
+  gems: ['อัญมณี', 'Gems'], bronze: ['บรอนซ์', 'Bronze'], flux: ['คลื่นพลัง', 'Flux'],
+};
+const NOTE_STYLES_MORE = {
+  crystal: ['คริสตัล', 'Crystal'], copper: ['ทองแดง', 'Copper'], obsidian: ['ออบซิเดียน', 'Obsidian'],
+  'ornate embossed': ['ลายนูนหรู', 'Ornate'], mystical: ['ประกายเวท', 'Mystical'], lumen: ['ลูเมนใส', 'Lumen'],
 };
 const styleHost = $('note-styles');
-for (const style of Object.keys(NOTE_STYLES)) {
-  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'choice-btn' });
-  b.dataset.noteStyle = style;
-  b.onclick = () => changeEffects({ noteStyle: style });
-  hoverPreview(b, () => ({ ...previewBase(), noteStyle: style }), () => b.textContent);
-  styleHost.append(b);
+const styleMoreHost = $('note-styles-more');
+for (const [map, host] of [[NOTE_STYLES, styleHost], [NOTE_STYLES_MORE, styleMoreHost]]) {
+  if (!host) continue;
+  for (const style of Object.keys(map)) {
+    if (host === styleMoreHost && !materials.includes(style)) continue;
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'choice-btn' });
+    b.dataset.noteStyle = style;
+    b.onclick = () => changeEffects({ noteStyle: style });
+    hoverPreview(b, () => ({ ...previewBase(), noteStyle: style }), () => b.textContent);
+    host.append(b);
+  }
 }
+if ($('more-styles-count') && styleMoreHost) $('more-styles-count').textContent = String(styleMoreHost.children.length);
 const SURFACE_CHOICES = {
   None: ['ไม่มี (เรียบ)', 'None (smooth)'],
   'Glass Bumpy': ['กระจกลอน', 'Frosted Glass'],
@@ -1121,7 +1304,10 @@ const surfaceSel = $('note-surface');
 for (const name of Object.keys(SURFACE_CHOICES)) {
   if (textures.includes(name)) surfaceSel.append(new Option(pick(SURFACE_CHOICES, name, name), name));
 }
-surfaceSel.onchange = () => changeEffects({ surface: surfaceSel.value, textureMix: surfaceSel.value === 'None' ? 0 : 0.55 });
+surfaceSel.onchange = () => {
+  const cur = engine.getEffects().textureMix;
+  changeEffects({ surface: surfaceSel.value, textureMix: surfaceSel.value === 'None' ? 0 : (cur > 0.05 ? cur : 0.78) });
+};
 const fxHost = $('fx-list');
 const FX_SECTIONS = [
   ['ตัวโน้ตและแสงหลัก', 'Notes & core light', 'neon tail velocity bloom reflections hold pedal'],
@@ -1147,25 +1333,29 @@ const fxOn = (fx, key) => key === 'motes' ? !!(fx.fireflies || fx.dissolve) : !!
 const fxTurnOn = key => key === 'motes' ? MOTE_STYLES[moteStyle][1] : { [key]: true };
 const FX_PARAMS = {
   neon: [
-    ['coreGain', ['ความสว่างแกนใน', 'Core glow'], 0, 1.2, 0.05, 0.35],
+    ['coreGain', ['ความสว่างแกนใน', 'Core fill'], 0, 1.2, 0.05, 0.55],
   ],
   tail: [
     ['tailFade', ['หางจางยาว', 'Tail length'], 0.1, 1.4, 0.05, 0.55],
   ],
   bloom: [
-    ['bloomGain', ['ความเข้มแสงฟุ้ง', 'Glow gain'], 0, 2.2, 0.05, 0.45],
+    ['bloomGain', ['ความเข้มแสงฟุ้ง', 'Glow gain'], 0, 2.0, 0.05, 0.38],
     ['bloomRadius', ['รัศมีแสงฟุ้ง', 'Glow radius'], 0.5, 4.5, 0.1, 1.5],
-    ['bloomThreshold', ['ขีดเริ่มฟุ้ง', 'Threshold'], 0.4, 1.4, 0.05, 1.1],
+    ['bloomThreshold', ['ขีดเริ่มฟุ้ง (ต่ำ = ฟุ้งง่าย)', 'Threshold (lower = more)'], 0.3, 1.4, 0.05, 0.85],
   ],
   reflections: [
-    ['reflectionGain', ['ความเข้มเงาสะท้อน', 'Reflection strength'], 0, 2, 0.05, 1],
+    ['reflectionLightGain', ['ความเข้มแสงสะท้อนโน้ต', 'Note-light strength'], 0, 2.2, 0.05, 1],
     ['reflectionRange', ['ระยะกระจายแสง', 'Light spread'], 0.1, 0.6, 0.02, 0.25],
   ],
   flare: [
     ['lineGain', ['ความสว่างขอบคีย์', 'Impact brightness'], 0, 2.2, 0.05, 0.65],
     ['lineSpread', ['ความกว้างรัศมีขอบ', 'Glow spread'], 0.5, 3.0, 0.05, 1.35],
   ],
+  electric: [
+    ['electricGain', ['ความแรงประกายไฟฟ้า', 'Electric intensity'], 0.2, 2.5, 0.05, 1],
+  ],
   flame: [
+    ['flameGain', ['ความสว่างเปลว', 'Flame brightness'], 0.2, 2.2, 0.05, 1],
     ['flameHeight', ['ความสูงเปลว', 'Flame height'], 0.3, 2.5, 0.05, 1],
     ['flameSpeed', ['ความเร็วเปลว', 'Flame speed'], 0.3, 2.5, 0.05, 1],
   ],
@@ -1184,7 +1374,7 @@ const FX_PARAMS = {
   ribbons: [
     ['ribbonsGain', ['ความเข้ม', 'Strength'], 0, 2.5, 0.05, 1],
     ['trailLength', ['ความยาวริบบิ้น', 'Ribbon length'], 0.2, 1.4, 0.02, 0.58],
-    ['trailLife', ['ค้างอยู่นาน (วินาที)', 'Linger (seconds)'], 0.8, 4.5, 0.1, 2.4],
+    ['trailLife', ['ค้างอยู่นาน', 'Linger'], 0.8, 4.5, 0.1, 2.4],
     ['swayAmount', ['ความพลิ้วไหว', 'Wave sway'], 0, 2.5, 0.05, 1],
     ['ribbonsWidth', ['ความกว้างริบบิ้น', 'Ribbon width'], 0.5, 3, 0.05, 1.35, 'curveWidth'],
   ],
@@ -1217,7 +1407,7 @@ const FX_PARAMS = {
   pillars: [
     ['pillarsGain', ['ความเข้ม', 'Strength'], 0, 2.5, 0.05, 1],
     ['pillarsHeight', ['ความสูงเสา', 'Pillar height'], 0.5, 2.2, 0.05, 1],
-    ['pillarsThreshold', ['เกิดเมื่อกดแรงกว่า (0–127)', 'Only above touch (0–127)'], 20, 120, 1, 80],
+    ['pillarsThreshold', ['แรงกดขั้นต่ำ', 'Min touch'], 15, 115, 1, 62],
     ['pillarsWidth', ['ความกว้างเสา', 'Pillar width'], 0.5, 3, 0.05, 1],
   ],
   shockwave: [
@@ -1228,7 +1418,7 @@ const FX_PARAMS = {
   ],
   constellation: [
     ['constellationGain', ['ความเข้ม', 'Strength'], 0, 2.5, 0.05, 1],
-    ['constellationReach', ['ดาวค้างอยู่นาน (วินาที)', 'Stars linger (seconds)'], 0.3, 1, 0.05, 0.9],
+    ['constellationReach', ['ดาวค้างอยู่นาน', 'Stars linger'], 0.4, 3.0, 0.1, 1.4],
     ['constellationSize', ['ขนาดดาว', 'Star size'], 0.5, 2.5, 0.05, 1],
     ['constellationWidth', ['ความหนาเส้นเชื่อม', 'Line thickness'], 0.5, 3, 0.05, 1.35, 'curveWidth'],
   ],
@@ -1250,11 +1440,6 @@ const FX_PARAMS = {
     ['cascadeSize', ['ขนาดละออง', 'Droplet size'], 0.4, 2.2, 0.05, 1],
     ['cascadeGain', ['ความสว่าง', 'Brightness'], 0, 2.5, 0.05, 1],
   ],
-  dissolve: [
-    ['dissolveCount', ['ปริมาณเศษแสง', 'Amount'], 0.3, 2.5, 0.1, 1],
-    ['dissolveSize', ['ขนาดเศษแสง', 'Fragment size'], 0.4, 2.2, 0.05, 1],
-    ['dissolveSpread', ['การกระจายตัว', 'Spread'], 0.3, 2.5, 0.05, 1],
-  ],
   curlSmoke: [
     ['smokeDensity', ['ความทึบควัน', 'Smoke density'], 0.2, 2, 0.05, 1],
     ['smokeTurbulence', ['แรงปั่นม้วน', 'Turbulence'], 0.2, 2.5, 0.05, 1],
@@ -1266,20 +1451,26 @@ const FX_PARAMS = {
     ['moteSpread', ['การกระจายตัว', 'Spread'], 0.3, 2.5, 0.05, 1],
     ['firefliesGain', ['ความสว่าง', 'Brightness'], 0, 2.5, 0.05, 1],
   ],
-  fireflies: [
-    ['moteSpread', ['ระยะฟุ้งกระจาย', 'Scatter radius'], 0.3, 2.5, 0.05, 1],
-    ['moteCount', ['จำนวนหิ่งห้อย', 'Density'], 0.3, 2.5, 0.1, 1],
-    ['moteSize', ['ขนาดดวงไฟ', 'Mote size'], 0.4, 2.2, 0.05, 1],
-  ],
   mist: [
+    ['mistGain', ['ความหนาหมอก', 'Mist thickness'], 0.1, 2.5, 0.05, 1],
     ['mistSpread', ['ขอบเขตการฟุ้ง', 'Mist spread'], 0.3, 2.5, 0.05, 1],
-    ['smokeOpacity', ['ความหนาหมอก', 'Opacity'], 0.1, 2, 0.05, 1],
   ],
   aurora: [
-    ['backgroundGain', ['ความสว่างฉากบรรยากาศ', 'Backdrop glow'], 0.05, 1.0, 0.05, 0.35],
+    ['auroraGain', ['ความสว่างม่านแสง', 'Aurora brightness'], 0.2, 2.2, 0.05, 1],
   ],
   nebula: [
-    ['backgroundGain', ['ความสว่างฉากเนบิวลา', 'Backdrop glow'], 0.05, 1.0, 0.05, 0.35],
+    ['backgroundGain', ['ความสว่างฉากเนบิวลา', 'Nebula brightness'], 0.05, 1.2, 0.05, 0.35],
+  ],
+  stars: [
+    ['starsGain', ['ความสว่างฝุ่นดาว', 'Star brightness'], 0.2, 2.5, 0.05, 1],
+  ],
+  ambientRings: [
+    ['ringsGain', ['ความสว่างวงแสง', 'Ring brightness'], 0.2, 2.5, 0.05, 1],
+  ],
+  blackhole: [
+    ['blackholeSize', ['ขนาดหลุมดำ', 'Size'], 0.6, 1.8, 0.05, 1],
+    ['blackholeTint', ['ผสมสีตามโน้ต', 'Match note colour'], 0, 1, 0.05, 0.45],
+    ['blackholeGain', ['ความสว่าง', 'Brightness'], 0.4, 2.0, 0.05, 1],
   ],
   stageLights: [
     ['beamGain', ['ความสว่างไฟ', 'Beam brightness'], 0.2, 2.5, 0.05, 1],
@@ -1288,18 +1479,33 @@ const FX_PARAMS = {
   ],
   film: [
     ['filmGrain', ['เกรนฟิล์ม', 'Film grain'], 0, 2.5, 0.05, 1],
-    ['filmLeak', ['แสงรั่วตามเพลง', 'Light leaks (follow the music)'], 0, 2, 0.05, 1],
+    ['filmLeak', ['แสงรั่วตามเพลง', 'Light leaks'], 0, 2, 0.05, 1],
     ['filmHalation', ['แสงแดงรอบจุดสว่าง', 'Halation'], 0, 2, 0.05, 1],
     ['filmVignette', ['ขอบภาพมืด', 'Vignette'], 0, 2, 0.05, 1],
     ['filmBars', ['แถบดำบนล่าง 2.39:1', 'Cinema bars 2.39:1'], 0, 1, 0.05, 0],
   ],
 };
+const FX_STYLE_SELECTS = {
+  ribbons: { key: 'ribbonStyle', def: 'silk', opts: { silk: ['เส้นไหมพริ้ว', 'Silk'], braid: ['เกลียวคู่', 'Braid'], stream: ['สายน้ำ 3 เส้น', 'Stream'] } },
+  spectrum: { key: 'waveStyle', def: 'silk', opts: { silk: ['คลื่นนุ่ม', 'Silk'], echo: ['คลื่นซ้อน 3 ชั้น', 'Echo'], pulse: ['ชีพจร', 'Pulse'] } },
+};
 const fxExpandedKeys = new Set();
-// whole-step sliders (counts, touch 0–127) show the number; the rest show percent of the default, so "normal" reads 100%
+const FX_SEC_KEYS = new Set(['trailLife', 'constellationReach']);
+const FX_RAW_PCT_KEYS = new Set(['filmBars', 'bloomThreshold', 'blackholeTint', 'beamFollow']);
 const fxParamText = (inp, val) => {
+  const k = inp.dataset.param;
+  const en = getLang() === 'en';
+  if (FX_SEC_KEYS.has(k)) return `${val.toFixed(1)}${en ? 's' : ' วิ'}`;
+  if (k === 'pillarsThreshold') {
+    const pct = Math.round(val / 127 * 100);
+    const word = val <= 45 ? (en ? 'Soft' : 'เบา') : val <= 80 ? (en ? 'Med' : 'กลาง') : (en ? 'Hard' : 'แรง');
+    return `${word} (${pct}%)`;
+  }
+  if (k === 'filmBars' && val <= 0.01) return en ? 'Off' : 'ปิด';
+  if (FX_RAW_PCT_KEYS.has(k)) return `${Math.round(val * 100)}%`;
   const def = Number(inp.dataset.def);
   if (Number(inp.step) >= 1) return String(Math.round(val));
-  if (!def) return val.toFixed(2);
+  if (!def) return `${Math.round(val * 100)}%`;
   return `${Math.round(val / def * 100)}%`;
 };
 function buildEffectList() {
@@ -1324,9 +1530,11 @@ function buildEffectList() {
       const row = document.createElement('div');
       row.className = 'fx-option';
       row.dataset.fxKey = key;
+      const desc = FX_DESC[key]?.[english ? 1 : 0] || '';
+      const heavyTag = FX_HEAVY.has(key) ? `<span class="fx-gpu-tag">GPU</span>` : '';
       const rowMain = document.createElement('div');
       rowMain.className = 'fx-row-main';
-      rowMain.innerHTML = `<label class="toggle-item"><span>${fxName(key)}</span><input type="checkbox" data-fx="${key}"></label>`;
+      rowMain.innerHTML = `<label class="toggle-item"><span class="fx-label-wrap"><span class="fx-label-top"><span>${fxName(key)}</span>${heavyTag}</span>${desc ? `<small class="fx-desc">${desc}</small>` : ''}</span><input type="checkbox" data-fx="${key}"></label>`;
       const cb = rowMain.querySelector('input');
       cb.onchange = e => {
         const checked = e.target.checked;
@@ -1368,16 +1576,27 @@ function buildEffectList() {
           sel.onchange = () => { moteStyle = sel.value; changeEffects(MOTE_STYLES[moteStyle][1]); };
           panel.append(lbl);
         }
+        if (FX_STYLE_SELECTS[key]) {
+          const spec = FX_STYLE_SELECTS[key];
+          const lbl = document.createElement('label');
+          lbl.className = 'slider-row';
+          lbl.innerHTML = `<span class="slider-head"><span>${english ? 'Style' : 'รูปแบบ'}</span></span><select class="compact" data-fx-select="${spec.key}"></select>`;
+          const sel = lbl.querySelector('select');
+          for (const [id, [sth, sen]] of Object.entries(spec.opts)) sel.append(new Option(english ? sen : sth, id));
+          sel.value = spec.def;
+          sel.onchange = () => changeEffects({ [spec.key]: sel.value });
+          panel.append(lbl);
+        }
         for (const [paramKey, [pth, pen], min, max, step, defVal, fallbackKey] of params) {
           const lbl = document.createElement('label');
           lbl.className = 'slider-row';
-          lbl.innerHTML = `<span class="slider-head"><span>${english ? pen : pth}</span><output></output></span><input type="range" min="${min}" max="${max}" step="${step}" value="${defVal}" data-param="${paramKey}" data-def="${defVal}"${fallbackKey ? ` data-fallback="${fallbackKey}"` : ''}>`;
+          lbl.innerHTML = `<span class="slider-head"><span>${english ? pen : pth}</span><output></output></span><input type="range" min="${min}" max="${max}" step="${step}" value="${defVal}" data-param="${paramKey}" data-def="${defVal}"${fallbackKey ? ` data-fallback="${fallbackKey}"` : ''}>${paramKey === 'filmHalation' ? `<small class="fx-sub-note" data-halation-note hidden>${t('fx.needsBloom')}</small>` : ''}`;
           const inp = lbl.querySelector('input');
           const out = lbl.querySelector('output');
           inp.oninput = () => {
             const val = Number(inp.value);
             out.textContent = fxParamText(inp, val);
-            changeEffects({ [paramKey]: val, ...(key === 'motes' ? { [MOTE_LINK[paramKey]]: val } : {}) });
+            changeEffects({ [paramKey]: val, ...(key === 'motes' ? { [MOTE_LINK[paramKey]]: val } : {}) }, `fx:${paramKey}`);
           };
           inp.ondblclick = () => { inp.value = String(defVal); inp.oninput(); };   // double-click puts one slider back
           panel.append(lbl);
@@ -1390,8 +1609,9 @@ function buildEffectList() {
         resetBtn.textContent = t('fx.subReset');
         resetBtn.onclick = e => {
           e.stopPropagation();
-          changeEffects(Object.fromEntries(params.flatMap(([paramKey, , , , , defVal, fallbackKey]) => [[paramKey, fallbackKey ? undefined : defVal],
-            ...(key === 'motes' ? [[MOTE_LINK[paramKey], defVal]] : [])])));   // undefined: follow the look's shared value again
+          const selReset = FX_STYLE_SELECTS[key] ? [[FX_STYLE_SELECTS[key].key, FX_STYLE_SELECTS[key].def]] : [];
+          changeEffects(Object.fromEntries([...selReset, ...params.flatMap(([paramKey, , , , , defVal, fallbackKey]) => [[paramKey, fallbackKey ? undefined : defVal],
+            ...(key === 'motes' ? [[MOTE_LINK[paramKey], defVal]] : [])])]));   // undefined: follow the look's shared value again
         };
         foot.append(resetBtn);
         panel.append(foot);
@@ -1446,11 +1666,21 @@ const sliders = [
   ['sl-barwidth', 'out-barwidth', 'barWidth', 0.8],
   ['sl-intensity', 'out-intensity', 'intensity', 0.8],
   ['sl-fall', 'out-fall', 'fallSeconds', 2.6],
+  ['sl-corner', 'out-corner', 'corner', 3],
+  ['sl-texmix', 'out-texmix', 'textureMix', 0.78],
   ['sl-lane', 'out-lane', 'laneTop', 1],   // where the notes start, as a share of the picture height (1 = top edge)
 ];
-const fmtEffectSlider = (key, v) => key === 'laneTop' ? `${Math.round(v * 100)}%` : v.toFixed(2);
+const fmtEffectSlider = (key, v) => {
+  const en = getLang() === 'en';
+  if (key === 'fallSeconds') return `${v.toFixed(1)}${en ? 's' : ' วิ'}`;
+  if (key === 'corner') return `${v.toFixed(1)} mm`;
+  if (key === 'barWidth' || key === 'intensity') return `${Math.round(v / 0.8 * 100)}%`;
+  if (key === 'laneTop' || key === 'textureMix') return `${Math.round(v * 100)}%`;
+  return v.toFixed(2);
+};
 for (const [el, out, key, def] of sliders) {
-  $(el).oninput = () => { $(out).textContent = fmtEffectSlider(key, +$(el).value); changeEffects({ [key]: +$(el).value }); };
+  if (!$(el)) continue;
+  $(el).oninput = () => { $(out).textContent = fmtEffectSlider(key, +$(el).value); changeEffects({ [key]: +$(el).value }, `sl:${key}`); };
   $(el).ondblclick = () => { $(el).value = String(def); $(el).oninput(); };
 }
 function bindHexInput(el, applyHex, fallbackFn) {
@@ -1465,8 +1695,8 @@ function bindHexInput(el, applyHex, fallbackFn) {
     el.value = (hex || fallbackFn() || '#4caeff').toUpperCase();
   });
 }
-$('col-left').oninput = () => changeEffects({ theme: 'custom', colorMode: 'hands', left: $('col-left').value });
-$('col-right').oninput = () => changeEffects({ theme: 'custom', colorMode: 'hands', right: $('col-right').value });
+$('col-left').oninput = () => changeEffects({ theme: 'custom', colorMode: 'hands', left: $('col-left').value }, 'col:left');
+$('col-right').oninput = () => changeEffects({ theme: 'custom', colorMode: 'hands', right: $('col-right').value }, 'col:right');
 bindHexInput($('hex-left'), hex => changeEffects({ theme: 'custom', colorMode: 'hands', left: hex }), () => engine.getEffects().left);
 bindHexInput($('hex-right'), hex => changeEffects({ theme: 'custom', colorMode: 'hands', right: hex }), () => engine.getEffects().right);
 bindHexInput($('grad-stop-hex'), hex => {
@@ -1479,11 +1709,24 @@ bindHexInput($('grad-stop-hex'), hex => {
   const stops = normalizeStops(engine.getEffects().customStops);
   return stops[Math.max(0, Math.min(selectedStopIdx, stops.length - 1))]?.color;
 });
-$('sl-color-hue').oninput = () => changeEffects({ colorHue: +$('sl-color-hue').value });
-$('sl-color-sat').oninput = () => changeEffects({ colorSat: +$('sl-color-sat').value });
+$('sl-color-hue').oninput = () => changeEffects({ colorHue: +$('sl-color-hue').value }, 'sl:hue');
+$('sl-color-sat').oninput = () => changeEffects({ colorSat: +$('sl-color-sat').value }, 'sl:sat');
 $('btn-color-tune-reset').onclick = () => changeEffects({ colorHue: 0, colorSat: 1 });
-$('sl-refl').oninput = () => { $('out-refl').textContent = (+$('sl-refl').value).toFixed(2); changeEffects({ reflectionGain: +$('sl-refl').value }); };
+$('sl-refl').oninput = () => { $('out-refl').textContent = `${Math.round(+$('sl-refl').value * 100)}%`; changeEffects({ reflectionGain: +$('sl-refl').value }, 'sl:refl'); };
+$('sl-refl').ondblclick = () => { $('sl-refl').value = '1'; $('sl-refl').oninput(); };
 $('chk-lit-keys').onchange = () => changeEffects({ highlightKeys: $('chk-lit-keys').checked });
+$('fx-search')?.addEventListener('input', () => {
+  fxSearchQuery = $('fx-search').value.trim().toLowerCase();
+  if ($('btn-fx-search-clear')) $('btn-fx-search-clear').hidden = !fxSearchQuery;
+  syncEffectFilterAndCounts(engine.getEffects());
+});
+$('btn-fx-search-clear')?.addEventListener('click', () => {
+  $('fx-search').value = '';
+  fxSearchQuery = '';
+  $('btn-fx-search-clear').hidden = true;
+  syncEffectFilterAndCounts(engine.getEffects());
+  $('fx-search').focus();
+});
 for (const b of document.querySelectorAll('[data-fx-filter]')) {
   b.onclick = () => {
     fxFilter = b.dataset.fxFilter;
@@ -1496,10 +1739,9 @@ $('btn-fx-clear').onclick = () => {
   changeEffects({
     ...Object.fromEntries(EFFECT_KEYS.map(k => [k, false])),
     particleProfile: 'none', saberStyle: 'default', waterLight: false, streaklets: 0,
-    smoothCamera: false, surface: 'None', textureMix: 0, rays: 0, highlightKeys: true,
+    smoothCamera: false, rays: 0, highlightKeys: true,
   });
   status(t('fx.clear.done'), 'ok');
-  setTimeout(() => status(''), 2500);
 };
 $('btn-preview-mode').onclick = () => {
   previewMode = previewMode === 'iso' ? 'mix' : 'iso';
@@ -1542,34 +1784,45 @@ if ($('btn-preview-collapse')) {
   };
 }
 
+function fxMatchesSearch(key, q) {
+  if (!q) return true;
+  const hay = [key, ...(FX_NAMES[key] || []), ...(FX_DESC[key] || [])].join(' ').toLowerCase();
+  return hay.includes(q);
+}
 function syncEffectFilterAndCounts(fx) {
   let totalActive = 0;
   for (const k of EFFECT_KEYS) if (fx[k]) totalActive++;
   const hasExtra = (fx.particleProfile && fx.particleProfile !== 'none')
     || (fx.saberStyle && fx.saberStyle !== 'default')
-    || !!fx.waterLight || (fx.streaklets || 0) > 0 || (fx.rays || 0) > 0
-    || (fx.surface && fx.surface !== 'None');
+    || !!fx.waterLight || (fx.streaklets || 0) > 0 || (fx.rays || 0) > 0;
   if ($('fx-count')) $('fx-count').textContent = t('fx.activeCount', { n: totalActive });
   if ($('btn-fx-clear')) $('btn-fx-clear').disabled = totalActive === 0 && !hasExtra;
+  const q = fxSearchQuery;
   let visibleCats = 0;
   for (const det of fxHost.querySelectorAll('.fx-cat')) {
     const idx = Number(det.dataset.catIdx);
-    let catOn = 0;
+    let catOn = 0, catVis = 0;
     for (const row of det.querySelectorAll('.fx-option')) {
-      const on = fxOn(fx, row.dataset.fxKey);
+      const k = row.dataset.fxKey;
+      const on = fxOn(fx, k);
       if (on) catOn++;
-      row.hidden = fxFilter === 'on' && !on;
+      const show = (!q || fxMatchesSearch(k, q)) && (fxFilter !== 'on' || on);
+      row.hidden = !show;
+      if (show) catVis++;
     }
     const badge = det.querySelector(`[data-cat-count="${idx}"]`);
     if (badge) { badge.textContent = String(catOn); badge.classList.toggle('zero', catOn === 0); }
-    det.hidden = fxFilter === 'on' && catOn === 0;
+    det.hidden = (fxFilter === 'on' || Boolean(q)) && catVis === 0;
     if (!det.hidden) {
       visibleCats++;
-      det.open = fxFilter === 'on' ? true : fxOpenCats.has(idx);
+      det.open = (fxFilter === 'on' || Boolean(q)) ? true : fxOpenCats.has(idx);
     }
   }
   const empty = $('fx-empty-active');
-  if (empty) empty.hidden = !(fxFilter === 'on' && visibleCats === 0);
+  if (empty) {
+    empty.hidden = visibleCats > 0 || (fxFilter !== 'on' && !q);
+    empty.textContent = t(q ? 'fx.emptySearch' : 'fx.emptyActive');
+  }
 }
 
 function syncGradientControls(fx) {
@@ -1618,11 +1871,16 @@ function syncEffectControls() {
   document.querySelectorAll('[data-color-tab]').forEach(b => {
     const on = b.dataset.colorTab === activeColorTab;
     b.classList.toggle('active', on);
+    b.classList.toggle('is-live', b.dataset.colorTab === naturalTab);
     b.setAttribute('aria-selected', String(on));
   });
   $('color-pane-hands').hidden = activeColorTab !== 'hands';
   $('color-pane-gradient').hidden = activeColorTab !== 'gradient';
   $('color-pane-palettes').hidden = activeColorTab !== 'palettes';
+  if ($('btn-apply-hands')) $('btn-apply-hands').hidden = naturalTab === 'hands';
+  if ($('btn-apply-grad')) $('btn-apply-grad').hidden = naturalTab === 'gradient';
+  if ($('chk-color-fingers')) $('chk-color-fingers').checked = fx.colorMode === 'fingers';
+  if ($('color-pair-wrap')) $('color-pair-wrap').classList.toggle('is-dimmed', fx.colorMode === 'fingers');
 
   for (const button of paletteHost.children) button.setAttribute('aria-pressed', String(button.dataset.theme === (fx.theme || 'custom')));
   paletteHost.style.setProperty('--left-note', fx.left);
@@ -1643,17 +1901,30 @@ function syncEffectControls() {
     if (tuneBtn) tuneBtn.setAttribute('aria-expanded', String(open));
     if (panel) {
       panel.hidden = !open;
+      panel.querySelectorAll('select[data-fx-select]').forEach(sel => {
+        const sk = sel.dataset.fxSelect;
+        sel.value = fx[sk] ?? FX_STYLE_SELECTS[k]?.def ?? sel.options[0]?.value ?? '';
+      });
       panel.querySelectorAll('input[data-param]').forEach(inp => {
         const val = fx[inp.dataset.param] ?? fx[inp.dataset.fallback] ?? Number(inp.dataset.def);
         inp.value = String(val);
+        if (inp.dataset.param === 'filmHalation') {
+          const noBloom = !fx.bloom;
+          inp.disabled = noBloom;
+          const note = inp.closest('.slider-row')?.querySelector('[data-halation-note]');
+          if (note) note.hidden = !noBloom;
+        }
         const out = inp.closest('.slider-row')?.querySelector('output');
         if (out) out.textContent = fxParamText(inp, Number(val));
       });
     }
   });
-  styleHost.querySelectorAll('[data-note-style]').forEach(b => b.classList.toggle('active', b.dataset.noteStyle === (fx.noteStyle || 'glow')));
+  const curStyle = fx.noteStyle || 'glow';
+  document.querySelectorAll('[data-note-style]').forEach(b => b.classList.toggle('active', b.dataset.noteStyle === curStyle));
+  if ($('more-styles-count')) $('more-styles-count').classList.toggle('zero', !(curStyle in NOTE_STYLES_MORE));
   surfaceSel.value = (fx.surface in SURFACE_CHOICES) ? fx.surface : 'None';
-  for (const [el, out, key, d] of sliders) { $(el).value = fx[key] ?? d; $(out).textContent = fmtEffectSlider(key, +$(el).value); }
+  if ($('row-texmix')) $('row-texmix').hidden = surfaceSel.value === 'None';
+  for (const [el, out, key, d] of sliders) { if (!$(el)) continue; $(el).value = fx[key] ?? d; $(out).textContent = fmtEffectSlider(key, +$(el).value); }
   const leftHex = normalizeHex(fx.left) || '#4caeff';
   const rightHex = normalizeHex(fx.right) || '#ffc681';
   $('col-left').value = leftHex;
@@ -1680,9 +1951,10 @@ function syncEffectControls() {
   $('color-tune-badge').classList.toggle('zero', tuneNeutral);
   $('btn-color-tune-reset').disabled = tuneNeutral;
 
-  $('sl-refl').value = fx.reflectionGain ?? 1;
-  $('out-refl').textContent = (+$('sl-refl').value).toFixed(2);
+  $('sl-refl').value = Math.min(2, fx.reflectionGain ?? 1);
+  $('out-refl').textContent = `${Math.round(+$('sl-refl').value * 100)}%`;
   $('chk-lit-keys').checked = fx.highlightKeys !== false;
+  renderEffectTimeline(fx);
   syncEffectFilterAndCounts(fx);
   syncPreviewHeader();
 }
@@ -1718,6 +1990,7 @@ for (const [id, spec] of Object.entries(LIGHTING_MOODS)) {
 }
 function setMood(id, save = true) {
   if (!LIGHTING_MOODS[id]) id = 'recital';
+  if (save && id !== settings.mood) pushUndo();
   settings.mood = id;
   document.querySelectorAll('[data-mood]').forEach(b => b.classList.toggle('active', b.dataset.mood === id));
   engine.setMood(id);
@@ -1738,12 +2011,13 @@ function applyLighting() {
   });
 }
 document.querySelectorAll('[data-light]').forEach(inp => {
-  inp.oninput = () => { settings.lighting = { ...settings.lighting, [inp.dataset.light]: +inp.value }; persist(); applyLighting(); };
+  inp.oninput = () => { pushUndo(`light:${inp.dataset.light}`); settings.lighting = { ...settings.lighting, [inp.dataset.light]: +inp.value }; persist(); applyLighting(); };
   inp.ondblclick = () => { settings.lighting = { ...settings.lighting, [inp.dataset.light]: LIGHT_DEFAULTS[inp.dataset.light] }; persist(); applyLighting(); };
 });
-$('chk-shadow').onchange = () => { settings.lighting = { ...settings.lighting, shadowOn: $('chk-shadow').checked }; persist(); applyLighting(); };
-$('btn-light-reset').onclick = () => { settings.lighting = { ...LIGHT_DEFAULTS, shadowOn: true }; persist(); applyLighting(); };
+$('chk-shadow').onchange = () => { pushUndo(); settings.lighting = { ...settings.lighting, shadowOn: $('chk-shadow').checked }; persist(); applyLighting(); };
+$('btn-light-reset').onclick = () => { pushUndo(); settings.lighting = { ...LIGHT_DEFAULTS, shadowOn: true }; persist(); applyLighting(); };
 $('sl-exposure').oninput = () => {
+  pushUndo('sl:exposure');
   settings.exposure = +$('sl-exposure').value;
   $('out-exposure').textContent = settings.exposure.toFixed(2);
   engine.setExposure(settings.exposure); persist();
@@ -1751,10 +2025,11 @@ $('sl-exposure').oninput = () => {
 document.querySelectorAll('[data-bg]').forEach(b => {
   b.onclick = () => {
     if (b.dataset.bg === 'image' && (!state.bgImage || settings.background.mode === 'image')) return $('bg-image').click();
+    pushUndo();
     settings.background.mode = b.dataset.bg; persist(); applyBackground();
   };
 });
-$('bg-color').oninput = () => { settings.background.color = $('bg-color').value; persist(); applyBackground(); };
+$('bg-color').oninput = () => { pushUndo('bg:color'); settings.background.color = $('bg-color').value; persist(); applyBackground(); };
 $('bg-image').onchange = e => {
   const f = e.target.files?.[0];
   if (!f) return;
@@ -1991,9 +2266,19 @@ let abSnapshot = null;
 function startAbCompare() {
   if (abSnapshot) return;
   abSnapshot = { fx: engine.getEffects(), mood: settings.mood, exposure: settings.exposure };
-  engine.setMood('recital');
-  engine.setExposure(1.08);
-  engine.setEffects({ ...presetOptions('recital'), ...settings.noteLayout });
+  const comparePreset = Boolean(settings.fx && settings.preset);
+  if (comparePreset) {
+    const base = settings.preset.startsWith('my:')
+      ? loadPresets().find(p => 'my:' + p.id === settings.preset)?.fx
+      : presetOptions(settings.preset);
+    engine.setEffects({ ...presetOptions('recital'), ...(base || {}), ...settings.noteLayout });
+    $('ab-badge').textContent = t('fx.ab.badgePreset');
+  } else {
+    engine.setMood('recital');
+    engine.setExposure(1.08);
+    engine.setEffects({ ...presetOptions('recital'), ...settings.noteLayout });
+    $('ab-badge').textContent = t('fx.ab.badge');
+  }
   $('btn-fx-ab').classList.add('active');
   $('btn-fx-ab').setAttribute('aria-pressed', 'true');
   $('ab-badge').hidden = false;
@@ -2029,12 +2314,31 @@ function endAbCompare() {
 function activeInspectorTab() {
   return document.querySelector('#inspector [data-tab].active')?.dataset.tab || 'effects';
 }
+function syncPreviewAutoHide() {
+  const card = $('fx-preview-card');
+  const body = document.querySelector('#inspector .insp-body');
+  if (!card || !body) return;
+  const tab = activeInspectorTab();
+  if (tab !== 'look' || $('inspector').hidden) {
+    card.classList.remove('auto-hidden');
+    return;
+  }
+  const bgGroup = $('look-bg-group');
+  if (!bgGroup) { card.classList.remove('auto-hidden'); return; }
+  // Hide the mini note preview once scrolled into scene background / mood / lighting (which it does not render)
+  const relTop = bgGroup.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  const isHidden = card.classList.contains('auto-hidden');
+  const pastNotes = isHidden ? (body.scrollTop > 80 && relTop <= 145) : (body.scrollTop > 120 && relTop <= 200);
+  card.classList.toggle('auto-hidden', pastNotes);
+}
+document.querySelector('#inspector .insp-body')?.addEventListener('scroll', syncPreviewAutoHide, { passive: true });
 function setInspector(open) {
   $('inspector').hidden = !open;
   $('btn-visuals').setAttribute('aria-expanded', String(open));
   if (!open) endAbCompare();
   const tab = activeInspectorTab();
   if ($('fx-preview-card')) $('fx-preview-card').hidden = tab !== 'effects' && tab !== 'look';
+  syncPreviewAutoHide();
   if (open && (tab === 'effects' || tab === 'look')) ensurePreview();
   if (open) closeOverlays('inspector');
   requestAnimationFrame(layoutStage);
@@ -2073,6 +2377,7 @@ document.querySelectorAll('[data-tab]').forEach(b => {
       p.hidden = !on;
     });
     if ($('fx-preview-card')) $('fx-preview-card').hidden = tab !== 'effects' && tab !== 'look';
+    syncPreviewAutoHide();
     if ((tab === 'effects' || tab === 'look') && !$('inspector').hidden) ensurePreview();
   };
 });
@@ -2092,6 +2397,7 @@ for (const tl of document.querySelectorAll('[role="tablist"]')) {
 }
 $('btn-reset-all').onclick = async () => {
   if (!(await appConfirm({ title: t('confirm.resetTitle'), message: t('reset.ask'), confirmText: t('confirm.resetOk'), danger: true }))) return;
+  pushUndo();
   manualColorTab = null;
   selectedStopIdx = 0;
   settings = handStudy ? mergeSettings({}) : resetSettings();
@@ -4034,12 +4340,34 @@ async function renderSongOffline(withAudio, isCancelled, label = '') {
     seekTo(keepTime);
   }
 }
+let recElapsedTimer = 0, recStartedAt = 0;
+function fmtRecClock(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
 function setRecordingUi(on) {
   $('btn-record').classList.toggle('recording', on);
   $('txt-record').textContent = t(on ? 'export.stop' : 'export.record');
   $('btn-record-song').disabled = on; $('btn-record-layers').disabled = on;
+  $('export-menu')?.classList.toggle('recording', on);
+  stageFrame.classList.toggle('is-recording', on);
+  const pill = $('btn-rec-stop');
+  if (pill) {
+    pill.hidden = !on;
+    clearInterval(recElapsedTimer);
+    if (on) {
+      if (!recStartedAt) recStartedAt = performance.now();
+      if ($('rec-live-timer')) $('rec-live-timer').textContent = `REC ${fmtRecClock((performance.now() - recStartedAt) / 1000)}`;
+      recElapsedTimer = setInterval(() => {
+        if ($('rec-live-timer')) $('rec-live-timer').textContent = `REC ${fmtRecClock((performance.now() - recStartedAt) / 1000)}`;
+      }, 500);
+    } else {
+      recStartedAt = 0;
+    }
+  }
   updateLiveHint();
 }
+$('btn-rec-stop')?.addEventListener('click', () => $('btn-record').click());
 async function runExport(job) {
   $('export-menu').open = false;
   setRecordingUi(true);
@@ -4085,10 +4413,15 @@ function refreshLanguage() {
   syncCameraSlotUi();
   document.querySelectorAll('[data-mood]').forEach(b => { b.textContent = pick(MOOD_NAMES, b.dataset.mood, LIGHTING_MOODS[b.dataset.mood]?.label); });
   document.querySelectorAll('[data-preset]').forEach(b => { if (!b.dataset.preset.startsWith('my:')) b.textContent = presetName(b.dataset.preset); });
-  styleHost.querySelectorAll('[data-note-style]').forEach(b => { b.textContent = pick(NOTE_STYLES, b.dataset.noteStyle, b.dataset.noteStyle); });
+  document.querySelectorAll('[data-note-style]').forEach(b => {
+    const id = b.dataset.noteStyle;
+    b.textContent = pick(NOTE_STYLES, id, pick(NOTE_STYLES_MORE, id, id));
+  });
   for (const opt of surfaceSel.options) opt.textContent = pick(SURFACE_CHOICES, opt.value, opt.value);
   paletteHost.querySelectorAll('[data-theme]').forEach(b => { if (THEME_NAMES[b.dataset.theme]) b.textContent = pick(THEME_NAMES, b.dataset.theme, b.dataset.theme); });
   rebuildPaletteFromSelect();
+  rebuildTimelinePresetSelect();
+  renderEffectTimeline();
   if (state.fixtureName && SONG_NAMES[state.fixtureName]) state.fileLabel = songName(state.fixtureName);
   renderSongList();
   syncEditSongPill();
@@ -4127,6 +4460,15 @@ addEventListener('keydown', e => {
     else if (!$('queue-panel').hidden) { setQueueOpen(false); $('btn-queue').focus(); }
     else if (!$('inspector').hidden) { setInspector(false); $('btn-visuals').focus(); }
     return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ') {
+    const tag = e.target?.tagName || '';
+    const isTextInput = tag === 'TEXTAREA' || (tag === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'color'].includes(e.target.type));
+    if (!isTextInput && state.view !== 'edit' && !document.querySelector('dialog[open]') && $('welcome').hidden && fxUndoStack.length) {
+      e.preventDefault();
+      undoVisual();
+      return;
+    }
   }
   if (/INPUT|SELECT|TEXTAREA|BUTTON|SUMMARY/.test(e.target?.tagName || '') || document.querySelector('dialog[open]') || !$('welcome').hidden) return;
   if (state.view === 'file') {
@@ -4272,4 +4614,7 @@ window.pianoStudio = {
   liveRecorder: () => midiRec.getStats(),
   safeGuideVisible: () => !$('safe-guide').hidden,
   abComparing: () => Boolean(abSnapshot),
+  undoVisual,
+  undoDepth: () => fxUndoStack.length,
+  setRecordingUi,
 };
