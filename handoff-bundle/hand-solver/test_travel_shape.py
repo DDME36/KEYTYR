@@ -467,12 +467,188 @@ def test_v31_restrike_lift_preserved_and_guard_catches_release_plunge():
             os.environ['TRAVEL_CPU_GUARD'] = prev_env
 
 
+def test_v32_shared_restrike_mask_and_wrist_preservation():
+    dt, n = 1.0 / 60.0, 50
+    times = np.arange(n) * dt
+    cs = [
+        {'hand': 'R', 'finger': 1, 'keyId': 'Key56', 'phases': {
+            'approach': [times[5], times[10]], 'press': [times[10], times[12]],
+            'hold': [times[12], times[18]], 'release': [times[18], times[20] + 0.006]}},
+        {'hand': 'R', 'finger': 1, 'keyId': 'Key56', 'phases': {
+            'approach': [times[19], times[24]], 'press': [times[24], times[26]],
+            'hold': [times[26], times[32]], 'release': [times[32], times[34]]}},
+    ]
+    rm_all = ts.restrike_protection_mask(cs, times, f=None)
+    rm_f1 = ts.restrike_protection_mask(cs, times, f=1)
+    rm_f2 = ts.restrike_protection_mask(cs, times, f=2)
+    assert rm_f1[18:25].all() and np.array_equal(rm_all, rm_f1) and not rm_f2.any()
+    assert np.array_equal(ts.restrike_protection_mask(cs[::-1], times, f=1), rm_f1)
+    # Different-key gap or missing keyId is NOT masked.
+    assert not ts.restrike_protection_mask([cs[0], dict(cs[1], keyId='Key60')], times, f=1).any()
+    assert not ts.restrike_protection_mask([dict(cs[0], keyId=None), dict(cs[1], keyId=None)], times, f=1).any()
+    # Gap > 0.30 s is NOT masked.
+    cs_far = [cs[0], {'hand': 'R', 'finger': 1, 'keyId': 'Key56', 'phases': {
+        'press': [times[40], times[42]], 'hold': [times[42], times[46]], 'release': [times[46], times[48]]}}]
+    assert not ts.restrike_protection_mask(cs_far, times, f=1).any()
+
+    # Build a path with both a thumb lift arch AND a 3 mm wrist-bob lift across frames 19..23,
+    # plus free-finger chatter on finger 2 (which must still be calmed).
+    rng = np.random.default_rng(19)
+    x = np.zeros((n, 29))
+    x[:, 1] = 0.080
+    x[19:24, 1] += [0.0008, 0.0022, 0.0030, 0.0020, 0.0006]
+    x[19:24, 8] = [0.04, 0.14, 0.20, 0.15, 0.05]
+    x[:, 16] = rng.normal(0.0, 0.08, n)
+    ox = np.full(n, -0.5)
+    with patch.object(ts.motion_profile, 'PLAY_V3', True), \
+            patch.object(ts.motion_profile, 'PREP_V3', True), \
+            patch.object(ts.motion_profile, 'CONTINUITY_V3', True):
+        cw = ts.calm_idle_wrist(x, cs, times, dt, other_x=ox)
+        assert np.array_equal(cw[18:25, :8], x[18:25, :8]), 'calm_idle_wrist altered restrike wrist arc'
+        cf = ts.calm_free_fingers(x, cs, times, dt)
+        assert np.array_equal(cf[18:25][:, ts.FINGER_COLS[0]], x[18:25][:, ts.FINGER_COLS[0]]), 'calm_free_fingers flattened restrike'
+        assert not np.array_equal(cf[18:25, 16], x[18:25, 16]), 'unrelated free finger 2 should still be smoothed'
+        xp = x.copy()
+        ts.plan_next_contacts(xp, cs, times, dt, ox, adaptive=True)
+        assert np.array_equal(xp[18:25, :8], x[18:25, :8]), 'plan_next_contacts altered restrike wrist arc'
+        assert np.array_equal(xp[18:25][:, ts.FINGER_COLS[0]], x[18:25][:, ts.FINGER_COLS[0]])
+        sc = ts.smooth_free_continuity(x, cs, times, dt, other_x=ox)
+        assert np.array_equal(sc[18:25, :8], x[18:25, :8]), 'smooth_free_continuity altered restrike wrist arc'
+        assert np.array_equal(sc[18:25][:, ts.FINGER_COLS[0]], x[18:25][:, ts.FINGER_COLS[0]])
+        assert ts.busy_mask(cs, times)[18:25].all()
+
+
+def test_v32_rig_v8_restrike_repro_cpu_and_gpu_and_abs_penetration():
+    """Permanent regression port of check_v31_restrike.py (1 mm & 9 mm thumb restrike on Rig V8 Key56)."""
+    from scipy.optimize import brentq
+    from prepare_baked import BakedSchedule, Keyboard, HandSolver, load_hands, load_overlay
+
+    kb = Keyboard()
+    hands = load_hands(kb.layout, 'v8')[0]
+    overlay = load_overlay(hands)
+    dt, n = 1.0 / 60.0, 50
+    times = np.arange(n) * dt
+    ki = kb.index(56)
+    contacts = []
+    for i in (10, 24):
+        phases = dict(
+            approach=[times[i - 5], times[i]],
+            press=[times[i], times[i + 2]],
+            hold=[times[i + 2], times[i + 8]],
+            release=[times[i + 8], times[i + 10] + (0.006 if i == 10 else 0.0)],
+        )
+        contacts.append(dict(hand='R', finger=1, keyId='Key56', noteId=str(i), phases=phases))
+    angles = kb.max_angle[ki] * np.interp(
+        np.arange(n), [0, 10, 12, 18, 20.36, 24, 26, 32, 34, 49], [0, 0, 1, 1, 0, 0, 1, 1, 0, 0]
+    )
+    motion = dict(t0=0.0, step=dt, frameCount=n, contacts=contacts, keys=dict(ids=['Key56'], anglesRad=angles[:, None]))
+    sch = BakedSchedule(motion)
+    solvers = {s: HandSolver(hands[s], kb, sch, overlay) for s in 'LR'}
+    right = solvers['R']
+
+    def tips(q):
+        return right.geometry(q)[1][0]
+
+    def distance(q, i):
+        pts = tips(q)
+        return 1000.0 * kb.signed_distance(pts, np.zeros(len(pts)), np.array([ki]), angles[i:i + 1]).min()
+
+    base = right.home.copy()
+    rotation, origin = kb.frame(ki, kb.max_angle[ki])
+    center = (kb.region_hi[ki] + kb.region_lo[ki]) / 2.0
+    pts0 = tips(base)
+    base[:3] += origin + rotation @ center - pts0[pts0[:, 1].argmin()]
+    left = np.tile(solvers['L'].home, (n, 1))
+    left[:, 0], left[:, 1] = -0.43, 0.095
+
+    def measure(path):
+        return np.array([distance(path[i], i) for i in range(19, 24)])
+
+    devices = ['CPU']
+    try:
+        import torch
+        if torch.cuda.is_available():
+            devices.append('CUDA')
+    except ImportError:
+        pass
+
+    prev_env = os.environ.get('TRAVEL_CPU_GUARD')
+    try:
+        with patch.object(ts.motion_profile, 'PLAY_V3', True), \
+                patch.object(ts.motion_profile, 'PREP_V3', True), \
+                patch.object(ts.motion_profile, 'CONTINUITY_V3', True), \
+                patch.object(ts, 'SLOT_SAFE', True):
+            for peak in (1.0, 9.0):
+                x = np.tile(base, (n, 1))
+                targets = np.interp(
+                    np.arange(n),
+                    [0, 8, 10, 18, 19, 20, 21, 22, 23, 24, 32, 35, 49],
+                    [3, 1, 0, 0, peak * 0.2, peak * 0.7, peak, peak * 0.78, peak * 0.28, 0, 0, 2, 3],
+                )
+                for i, q in enumerate(x):
+                    def _err(a):
+                        q[8] = a
+                        return distance(q, i) - targets[i]
+                    q[8] = brentq(_err, -0.23, 0.13)
+                assert np.all(x >= right.lo - 1e-8) and np.all(x <= right.hi + 1e-8)
+                before = dict(R=x.copy(), L=left.copy())
+                poses = {s: v.copy() for s, v in before.items()}
+                ts.shape_travel(motion, poses, solvers, sch, kb)
+                np.testing.assert_allclose(measure(poses['R']), targets[19:24], atol=1e-6)
+                abs_by_dev = {}
+                for dev in devices:
+                    os.environ['TRAVEL_CPU_GUARD'] = '1' if dev == 'CPU' else '0'
+                    guarded = {s: v.copy() for s, v in poses.items()}
+                    det = {}
+                    ts.guard_collisions(motion, before, guarded, solvers, sch, kb, details=det)
+                    d = measure(guarded['R'])
+                    np.testing.assert_allclose(d, targets[19:24], atol=1e-6)
+                    assert det['residualCollisionFrames'] == 0
+                    assert 'absoluteBaseline' in det and 'absoluteBefore' in det and 'absoluteAfter' in det
+                    abs_by_dev[dev] = det['absoluteAfter']
+                if 'CUDA' in abs_by_dev:
+                    for kind in ('all', 'key', 'hand', 'finger'):
+                        assert abs(abs_by_dev['CPU'][kind]['maxMm'] - abs_by_dev['CUDA'][kind]['maxMm']) < 0.05
+
+            # Sub-threshold penetration (0.4 mm < allow=1.5 mm) must still surface in absoluteAfter even when
+            # incremental residualCollisionFrames == 0.
+            x_clean = np.tile(base, (n, 1))
+            t_clean = np.interp(np.arange(n), [0, 8, 10, 18, 21, 24, 32, 35, 49], [3, 1, 0, 0, 1.0, 0, 0, 2, 3])
+            for i, q in enumerate(x_clean):
+                def _ec(a):
+                    q[8] = a
+                    return distance(q, i) - t_clean[i]
+                q[8] = brentq(_ec, -0.23, 0.13)
+            x_sub = x_clean.copy()
+            x_sub[21, 8] = brentq(lambda a: (x_sub.__setitem__((21, 8), a) or distance(x_sub[21], 21) + 0.45), -0.23, 0.13)
+            for dev in devices:
+                os.environ['TRAVEL_CPU_GUARD'] = '1' if dev == 'CPU' else '0'
+                det = {}
+                g_sub = dict(R=x_sub.copy(), L=left.copy())
+                ts.guard_collisions(motion, dict(R=x_clean, L=left), g_sub, solvers, sch, kb, details=det)
+                assert det['residualCollisionFrames'] == 0
+                assert det['incrementalAllowMm']['key'] == 1.5
+                # _collisions samples tip_sub (subset of full tip cloud), so 0.45 mm full-tip depth reports ~0.37 mm.
+                assert det['absoluteAfter']['key']['maxMm'] >= 0.30, (dev, det['absoluteAfter'])
+                assert det['absoluteAfter']['key']['framesGt0Mm'] >= 1
+                assert set(det['absoluteAfter']['key']) == {
+                    'maxMm', 'p95Mm', 'p99Mm', 'framesGt0Mm', 'framesOver1Mm', 'framesOver2Mm', 'framesOver3Mm'
+                }
+    finally:
+        if prev_env is None:
+            os.environ.pop('TRAVEL_CPU_GUARD', None)
+        else:
+            os.environ['TRAVEL_CPU_GUARD'] = prev_env
+
+
 if __name__ == '__main__':
     test_v3_adaptive_prep_lead_and_continuity_polish()
     test_v31_plan_next_contacts_chord_permutation_invariance()
     test_v31_slot_clearance_blocks_sideways_drift_in_prep_and_continuity()
     test_v31_fractional_contact_anchors_locked_everywhere()
     test_v31_restrike_lift_preserved_and_guard_catches_release_plunge()
+    test_v32_shared_restrike_mask_and_wrist_preservation()
+    test_v32_rig_v8_restrike_repro_cpu_and_gpu_and_abs_penetration()
     test_large_leap_begins_preparation_earlier()
     test_fractional_contact_anchors_both_interpolation_samples()
     test_future_contacts_prepare_free_fingers_only()

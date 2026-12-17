@@ -62,7 +62,7 @@ try {
     }
 
     if (Test-Path $pyGpu) {
-        Invoke-Check 'Python solver unit tests (.venv-gpu)' {
+        Invoke-Check 'Python shared solver unit tests (.venv-gpu)' {
             foreach ($t in @(
                 'handoff-bundle/hand-solver/test_hand_expression.py',
                 'handoff-bundle/hand-solver/test_travel_shape.py',
@@ -71,6 +71,32 @@ try {
             )) {
                 & $pyGpu $t
                 if ($LASTEXITCODE -ne 0) { return }
+            }
+        }
+        foreach ($pair in @(
+            @('classic', 'handoff-bundle/hand-solver/test_engine_classic.py'),
+            @('v2',      'handoff-bundle/hand-solver/test_engine_v2.py'),
+            @('v3',      'handoff-bundle/hand-solver/test_engine_v3.py')
+        )) {
+            $eng = $pair[0]; $script = $pair[1]
+            Invoke-Check "Python solver contract ($eng)" {
+                $env:KEYTYR_HAND_ENGINE = $eng
+                Remove-Item Env:KEYTYR_EXP -ErrorAction SilentlyContinue
+                Remove-Item Env:KEYTYR_TOUCH -ErrorAction SilentlyContinue
+                try {
+                    & $pyGpu $script
+                    if ($LASTEXITCODE -ne 0) { return }
+                } finally {
+                    Remove-Item Env:KEYTYR_HAND_ENGINE -ErrorAction SilentlyContinue
+                }
+            }
+        }
+        Invoke-Check 'Python synthetic articulation suite (v3, fast)' {
+            $env:KEYTYR_HAND_ENGINE = 'v3'
+            try {
+                & $pyGpu 'handoff-bundle/hand-solver/test_synthetic_articulation.py'
+            } finally {
+                Remove-Item Env:KEYTYR_HAND_ENGINE -ErrorAction SilentlyContinue
             }
         }
     } else {

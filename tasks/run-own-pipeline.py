@@ -26,7 +26,7 @@ os.environ.setdefault('OWN_EVAL', '0')
 
 import own_gen  # noqa: E402
 from motion import bake_changed_frames  # noqa: E402
-from travel_shape import guard_collisions, shape_travel  # noqa: E402
+from travel_shape import guard_collisions, measure_penetration, shape_travel  # noqa: E402
 from hold_calm import calm_holds  # noqa: E402
 import rest_pose  # noqa: E402
 import forearm_pass  # noqa: E402
@@ -73,14 +73,17 @@ def main() -> None:
     hs = {s: T['HandSolver'](h, kb, sch, overlay) for s, h in hands.items()}
     poses = {s: np.asarray(h['dofs'], dtype=float).copy() for s, h in m['hands'].items()}
     before = {s: p.copy() for s, p in poses.items()}
+    stage_pen = {'after_own_gen': measure_penetration(m, poses, hs, sch, kb, tight_mine=True)}
 
     report_t = shape_travel(m, poses, hs, sch, kb, schedule=None if args.no_release else T['BakedSchedule'])
     sch = hs['L'].s
     if args.hold_calm:
         report_t['calmHolds'] = calm_holds(m, poses, hs, sch)
+    stage_pen['after_shape_travel'] = measure_penetration(m, poses, hs, sch, kb, tight_mine=True)
     guard_details = {}
     report_t['collisionGuardFrames'] = guard_collisions(m, before, poses, hs, sch, kb, details=guard_details)
     report_t['collisionGuard'] = guard_details
+    stage_pen['after_guard_collisions'] = measure_penetration(m, poses, hs, sch, kb, tight_mine=True)
     for s in poses:
         assert np.isfinite(poses[s]).all()
     m['metadata']['travelShape'] = dict(source=args.name + '-own', **report_t)
@@ -96,17 +99,21 @@ def main() -> None:
     grips = RNC['damp_held_sway'](m, poses, hs, sch, kb)
     m['metadata']['heldSway'] = dict(source=args.name + '-own-calm', grips=grips)
     print('Quiet grips adjusted:', len(grips), flush=True)
+    stage_pen['after_contact_polish'] = measure_penetration(m, poses, hs, sch, kb, tight_mine=True)
     if rest_pose.RESTPOSE:                 # last: it only touches frames away from each hand's notes
         m['metadata']['restPose'] = rest_pose.apply_rest_pose(m, poses, hs)
         print('Rest pose frames:', m['metadata']['restPose'], flush=True)
     if forearm_pass.ARMANGLE:              # after the rest pose: it turns forearms only, every hand frame kept
         m['metadata']['armAngle'] = forearm_pass.apply_forearm(m, poses, hs)
         print('Arm angle:', json.dumps(m['metadata']['armAngle']), flush=True)
+    stage_pen['after_rest_and_arm'] = measure_penetration(m, poses, hs, sch, kb, tight_mine=True)
 
     m['metadata']['handEngine'] = motion_profile.ENGINE
     m['metadata']['handProfile'] = motion_profile.as_dict()
     m['metadata']['expression'] = hand_expression.apply_expression(m, poses, hs, sch, kb, args.touch)
     print('Finger phrasing:', m['metadata']['expression'], flush=True)
+    stage_pen['after_expression'] = measure_penetration(m, poses, hs, sch, kb, tight_mine=True)
+    m['metadata']['stagePenetration'] = stage_pen
     bake_changed_frames(m, poses, hands)
     audit = T['audit'](m, poses, hs, sch, kb, run_mesh=False)
     T['run'].OUT = OUT_DIR

@@ -1296,24 +1296,40 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             act_pair = torch.maximum(1.0 - fm[:, :3], 1.0 - fm[:, 1:])
             base_pw = torch.tensor(PAIR_COUPLE_W_V3, dtype=torch.float32, device=dev)[None, :]
             d['pair_w'] = (base_pw * (1.0 - 0.35 * act_pair))[:, :, None]
+        near_st = torch.zeros(nf, dtype=torch.float32, device=dev)
+        if hold_lock and len(d['si']) > 0 and 'is_near_on' in d:
+            on_idx = d['si'][d['is_near_on'] > 0.5]
+            if len(on_idx) > 0:
+                near_st[on_idx] = 1.0
+        d['near_strike'] = near_st
         if STIFFNESS_V3 and not preserve_source:
             st_np = compute_stiffness_profile(own[s], d['wide_f'].cpu().numpy(), Xs[s][:, 0], fps)
             st_t = T(st_np)
             d['stiff'] = st_t
+            # Never stiffen wrist/abduction on active strike frames or active finger DOFs so
+            # dynamic stiffness never resists planting the fingertip on the exact strike spot.
+            w_rel_s = 1.0 - near_st[:, None]
+            st_w = st_t[:, None] * (0.20 + 0.80 * d['hand_idle'][:, None]) * w_rel_s
+            st_abd = st_t[:, None] * d['Fw'][:, 8:13] * w_rel_s
+            st_flx = st_t[:, None] * d['Fw'][:, 13:28]
             wsm_f = wsm[None, :].expand(nf, -1).clone()
-            wsm_f[:, :3] = wsm_f[:, :3] * (0.92 + 0.36 * st_t[:, None])
-            wsm_f[:, 3:8] = wsm_f[:, 3:8] * (0.85 + 0.60 * st_t[:, None])
-            wsm_f[:, 8:13] = wsm_f[:, 8:13] * (0.90 + 0.45 * st_t[:, None])
-            wsm_f[:, 13:28] = wsm_f[:, 13:28] * (1.08 - 0.26 * st_t[:, None])
+            wsm_f[:, :3] = wsm_f[:, :3] * (0.94 + 0.30 * st_w)
+            wsm_f[:, 3:8] = wsm_f[:, 3:8] * (0.90 + 0.48 * st_w)
+            wsm_f[:, 8:13] = wsm_f[:, 8:13] * (0.92 + 0.40 * st_abd)
+            wsm_f[:, 13:28] = wsm_f[:, 13:28] * (1.06 - 0.24 * st_flx)
             d['wsm_f'] = wsm_f
         elif CONTINUITY_V3 and not preserve_source:
             d['wsm_f'] = wsm[None, :].expand(nf, -1).clone()
         if CONTINUITY_V3 and not preserve_source:
-            # Ease extra continuity weight slightly while fingers hold keys so it never fights hold_pin.
-            w_hold_ease = (0.50 + 0.50 * d['hand_idle'])[:, None]
-            d['w_cont_ease'] = w_hold_ease
+            # Gate extra continuity boost and hinge guards per-DOF: full strength on free fingers and
+            # airborne wrist motion, eased off on active contacts/strikes (additive over wsm_f, never compounding).
+            w_rel_c = 1.0 - near_st[:, None]
+            c_dof = d['Fw'].clone()
+            c_dof[:, :8] = (0.10 + 0.90 * d['hand_idle'][:, None]) * w_rel_c
+            c_dof[:, 8:] = c_dof[:, 8:] * w_rel_c
+            d['w_cont_dof'] = c_dof
             wsm_j = d['wsm_f'].clone()
-            wsm_j[:, :13] = wsm_j[:, :13] * (1.0 + 0.35 * w_hold_ease)
+            wsm_j[:, :13] = wsm_j[:, :13] + (0.35 * c_dof[:, :13]) * wsm[None, :13]
             d['wsm_j'] = wsm_j
         d['rest_abd'] = T(REST_ABD_DEG[s])[None, :]
         if OCT_FAN:
@@ -1909,14 +1925,14 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 fx_terms = fx_terms + 4.0 * (free_mcp[1:] * free_mcp[:-1] * torch.relu(idle_vy_mm - 8.5).pow(2)).sum()
             if CONTINUITY_V3 and not preserve_source and nf > 3:
                 # Soft peak-acceleration and peak-jerk hinge guards so fast transitions stay C2-smooth
-                # without pulling against active hold_pin anchors.
-                ea = d['w_cont_ease'][1:-1]
-                ej = d['w_cont_ease'][1:-2]
+                # without pulling against active hold_pin anchors or strike frames.
+                ea = d['w_cont_dof'][1:-1]
+                ej = d['w_cont_dof'][1:-2]
                 fx_terms = fx_terms + (
-                    1.2 * (ea * torch.relu(acc[:, :3].abs() - 3.2).pow(2)).sum()
-                    + 1.5 * (ea * torch.relu(acc[:, 3:].abs() - 4.5).pow(2)).sum()
-                    + 2.5 * (ej * torch.relu(jerk[:, 3:8].abs() - 2.5).pow(2)).sum()
-                    + 0.8 * (ej * torch.relu(jerk[:, 8:].abs() - 6.0).pow(2)).sum()
+                    1.2 * (ea[:, :3] * torch.relu(acc[:, :3].abs() - 3.2).pow(2)).sum()
+                    + 1.5 * (ea[:, 3:] * torch.relu(acc[:, 3:].abs() - 4.5).pow(2)).sum()
+                    + 2.5 * (ej[:, 3:8] * torch.relu(jerk[:, 3:8].abs() - 2.5).pow(2)).sum()
+                    + 0.8 * (ej[:, 8:] * torch.relu(jerk[:, 8:].abs() - 6.0).pow(2)).sum()
                 )
             L['natural_hand'] = (6.0 * thumb_tuck + thumb_splay + 1.0 * thumb_curl + knuckle_hyper + straight_poker + scissor_guard + idle_dome + blk_hover_pen + slot_depth_pen + idle_thumb + idle_spread + fx_terms + pause_posture + joint_snap + wrist_warp + play_lift_pen) / nf
         L['prior'] = ((Zs - Z0[s]).pow(2) * d['wprior']).sum() / nf

@@ -397,22 +397,6 @@ def test_wide_dyad_releases_thumb_blocking_hold():
     assert f20 == [(63, 1), (73, 5)], f20
 
 
-def test_no_impossible_octave_finger_pair_on_held_note():
-    # Sparkle 332.77s / 82.89s pattern: LH plays an octave followed by a higher single note while the upper
-    # octave note is still held in the MIDI. The planner must use (5, 1) on the octave and release thumb cleanly,
-    # NEVER dislocating (5, 4) or (5, 2) across 12 semitones.
-    seq = [
-        dict(pitch=49, start=0.874, end=1.072, soundStart=0.874, soundEnd=1.072, velocity=80, lockedHand='L'),
-        dict(pitch=25, start=1.269, end=1.861, soundStart=1.269, soundEnd=1.861, velocity=80, lockedHand='L'),
-        dict(pitch=37, start=1.269, end=1.861, soundStart=1.269, soundEnd=1.861, velocity=80, lockedHand='L'),
-        dict(pitch=49, start=1.466, end=1.664, soundStart=1.466, soundEnd=1.664, velocity=80, lockedHand='L'),
-    ]
-    planned, warns, _ = og.finger_notes(seq)
-    assert not warns, warns
-    oct_f = sorted([(n['pitch'], n['finger']) for n in planned if abs(n['soundStart'] - 1.269) < 0.02])
-    assert oct_f == [(25, 5), (37, 1)], oct_f
-
-
 def test_no_cramped_adjacent_dyad_and_baked_sustain_release():
     # (a) Conan 42.81s pattern: F5+G#5 (3 st) must not cramp onto R3+R4 when R3+R5 (or wider) is free.
     conan_seq = [
@@ -453,31 +437,15 @@ def test_no_cramped_adjacent_dyad_and_baked_sustain_release():
     a5_hold = [n for n in pl_f if n['pitch'] == 81 and abs(n['soundStart'] - 1.51) < 0.02][0]
     assert abs(a5_hold['soundEnd'] - 3.50) < 1e-6, a5_hold
 
-    # (c) early_release lifts a slot-trapped inner finger (R2 on G5) before a lateral hand shift to D6,
-    # keeping audio soundEnd untouched.
-    import numpy as np
-    from keyboard import Keyboard
-    kb = Keyboard()
-    offs = {'L': np.zeros((5, 3)), 'R': np.array([[-0.055, 0, 0.04], [-0.022, 0, 0], [0.0, 0, -0.006], [0.022, 0, 0], [0.046, 0, 0.015]])}
-    slot_notes = [
-        dict(pitch=79, hand='R', finger=2, start=0.56, end=2.29, release=2.29, soundStart=0.56, soundEnd=2.29, channel=0),
-        dict(pitch=86, hand='R', finger=5, start=0.77, end=1.21, release=1.21, soundStart=0.77, soundEnd=1.21, channel=0),
-        dict(pitch=87, hand='R', finger=5, start=1.21, end=1.43, release=1.43, soundStart=1.21, soundEnd=1.43, channel=0),
-    ]
-    og.early_release(slot_notes, kb, offs, og.pedal_down_fn([(0.0, 64, 127, 0), (3.0, 64, 0, 0)]))
-    assert slot_notes[0]['release'] < 0.72 and abs(slot_notes[0]['soundEnd'] - 2.29) < 1e-6, slot_notes[0]
-
 
 def test_unpedalled_playable_holds_are_never_cut_early():
-    from pathlib import Path
     import numpy as np
-    import midi_io
     from keyboard import Keyboard
 
     kb = Keyboard()
     offs = {'L': np.zeros((5, 3)), 'R': np.array([[-0.055, 0, 0.04], [-0.022, 0, 0], [0.0, 0, -0.006], [0.022, 0, 0], [0.046, 0, 0.015]])}
 
-    # (a) 3-note unpedalled sequence with free fingers (C4-E4-G4 triad): G4 must stay held 2.000 s (never 0.445 s).
+    # (a) 3-note unpedalled sequence with free fingers (C4-E4-G4 triad): G4 must stay held 2.000 s on every engine.
     three = [
         dict(pitch=67, start=0.0, end=2.0, soundStart=0.0, soundEnd=2.0, velocity=80, lockedHand='R'),
         dict(pitch=64, start=0.5, end=0.8, soundStart=0.5, soundEnd=0.8, velocity=80, lockedHand='R'),
@@ -490,7 +458,8 @@ def test_unpedalled_playable_holds_are_never_cut_early():
     og.early_release(pl3, kb, offs, og.pedal_down_fn([]))
     assert abs(pl3[0]['release'] - 2.0) < 1e-6 and abs(pl3[0]['soundEnd'] - 2.0) < 1e-6, pl3[0]
 
-    # (b) Long inner/slot-finger hold: stays held without pedal and when pedal lifts partway; releases only when pedal covers tail.
+    # (b) Long inner/slot-finger hold stays held without pedal and when pedal lifts partway (pedalled V2/classic
+    # contract lives in test_engine_v2.py / test_engine_classic.py).
     def make_slot():
         return [
             dict(pitch=79, hand='R', finger=2, start=0.56, end=2.29, release=2.29, soundStart=0.56, soundEnd=2.29, channel=0),
@@ -503,75 +472,55 @@ def test_unpedalled_playable_holds_are_never_cut_early():
     partial = make_slot()
     og.early_release(partial, kb, offs, og.pedal_down_fn([(0.0, 64, 127, 0), (1.10, 64, 0, 0)]))
     assert abs(partial[0]['release'] - 2.29) < 1e-6, partial[0]
-    wet = make_slot()
-    og.early_release(wet, kb, offs, og.pedal_down_fn([(0.0, 64, 127, 0), (3.00, 64, 0, 0)]))
-    assert wet[0]['release'] < 0.72 and abs(wet[0]['soundEnd'] - 2.29) < 1e-6, wet[0]
 
-    # (c) Sustained block chord before a reachable single note: stays held dry, lifts together when pedalled.
-    def make_chord():
-        return [
-            dict(pitch=64, hand='R', finger=3, start=0.0, end=1.2, release=1.2, soundStart=0.0, soundEnd=1.2, channel=0),
-            dict(pitch=67, hand='R', finger=5, start=0.0, end=1.2, release=1.2, soundStart=0.0, soundEnd=1.2, channel=0),
-            dict(pitch=60, hand='R', finger=1, start=0.5, end=0.8, release=0.8, soundStart=0.5, soundEnd=0.8, channel=0),
-        ]
-    ch_dry = make_chord()
+    # (c) Sustained block chord before a reachable single note stays held when dry.
+    ch_dry = [
+        dict(pitch=64, hand='R', finger=3, start=0.0, end=1.2, release=1.2, soundStart=0.0, soundEnd=1.2, channel=0),
+        dict(pitch=67, hand='R', finger=5, start=0.0, end=1.2, release=1.2, soundStart=0.0, soundEnd=1.2, channel=0),
+        dict(pitch=60, hand='R', finger=1, start=0.5, end=0.8, release=0.8, soundStart=0.5, soundEnd=0.8, channel=0),
+    ]
     og.early_release(ch_dry, kb, offs, og.pedal_down_fn([]))
     assert abs(ch_dry[0]['release'] - 1.2) < 1e-6 and abs(ch_dry[1]['release'] - 1.2) < 1e-6, ch_dry
-    ch_wet = make_chord()
-    og.early_release(ch_wet, kb, offs, og.pedal_down_fn([(0.0, 64, 127, 0), (1.5, 64, 0, 0)]))
-    assert ch_wet[0]['release'] < 0.42 and ch_wet[1]['release'] < 0.42, ch_wet
-    assert abs(ch_wet[0]['soundEnd'] - 1.2) < 1e-6 and abs(ch_wet[1]['soundEnd'] - 1.2) < 1e-6
 
-    # (d) Conservative baked-sustain detection & explicit opt-in trimming.
-    assert not og.detect_baked_sustain(three, [])
+    # (d) Explicit baked-sustain mode overrides work identically regardless of active engine.
     baked_syn = [dict(pitch=48 + i, start=i * 0.05, end=4.0) for i in range(24)]
-    assert og.detect_baked_sustain(baked_syn, [])
-    assert not og.detect_baked_sustain(baked_syn, [[0.0, 64, 127, 0]])
     with patch.object(motion_profile, 'BAKED_SUSTAIN_MODE', 'off'):
         assert not og.detect_baked_sustain(baked_syn, [])
     with patch.object(motion_profile, 'BAKED_SUSTAIN_MODE', 'on'):
         assert og.detect_baked_sustain(three, [])
-    pl3_baked, _, _ = og.finger_notes([dict(n) for n in three], baked_sustain=True)
-    assert pl3_baked[0]['release'] < 0.5 and abs(pl3_baked[0]['soundEnd'] - 2.0) < 1e-6, pl3_baked[0]
-
-    root = Path(__file__).resolve().parents[2]
-    for rel, expect in (
-        ('external/runs/studio-edits/_src/fujii.mid', True),
-        ('external/corpus/dev/dev02_bach_fugue846_score.mid', False),
-        ('external/corpus/dev/dev01_chopin_ballade1_perf.mid', False),
-    ):
-        mid = root / rel
-        if mid.exists():
-            raw, ps, _ = midi_io.read_midi(str(mid))
-            assert og.detect_baked_sustain(raw, ps) is expect, (rel, expect)
+    with patch.object(motion_profile, 'BAKED_SUSTAIN_MODE', 'auto'):
+        assert not og.detect_baked_sustain(three, [])
+        assert og.detect_baked_sustain(baked_syn, [])
+        assert not og.detect_baked_sustain(baked_syn, [[0.0, 64, 127, 0]])
 
 
 def test_rest_weights_continuous_across_thresholds():
     import numpy as np
     import rest_pose as rp
 
-    assert rp.REST_V2, 'expected V2 default profile'
-    gaps = [round(1.40 + 0.01 * k, 2) for k in range(281)]
-    pullbacks = []
-    full_masks = []
-    for g in gaps:
-        gt = np.array([0.0, 1.0 + g / 2.0, 2.0 + g])
-        ww, wf, ps = rp.rest_weights(gt, [[0.0, 1.0], [1.0 + g, 2.0 + g]])
-        pb = float(ww[1] * ps[1] * rp.BACK_M * 1000.0)
-        fm = float(np.clip((ps[1] - 0.85) / 0.15, 0.0, 1.0)) if ww[1] > 1e-6 else 0.0
-        assert 0.0 <= wf[1] <= ww[1] + 1e-9
-        pullbacks.append(pb)
-        full_masks.append(fm)
-    by_g = dict(zip(gaps, pullbacks))
-    assert by_g[1.49] == 0.0 and by_g[1.50] == 0.0
-    assert abs(by_g[4.00] - rp.BACK_M * 1000.0) < 1e-6
-    for i in range(1, len(gaps)):
-        diff = pullbacks[i] - pullbacks[i - 1]
-        assert -1e-6 <= diff < 0.85, (gaps[i - 1], gaps[i], pullbacks[i - 1], pullbacks[i])
-        fm_diff = full_masks[i] - full_masks[i - 1]
-        assert -1e-6 <= fm_diff < 0.05, (gaps[i - 1], gaps[i], full_masks[i - 1], full_masks[i])
-    for a, b in ((1.49, 1.50), (1.50, 1.51), (3.99, 4.00), (4.00, 4.01)):
-        assert abs(by_g[b] - by_g[a]) < 0.05, (a, b, by_g[a], by_g[b])
+    # Version-independent check of the V2 continuous rest curve (default-flag assertions live in test_engine_*.py).
+    with patch.object(rp, 'REST_V2', True):
+        gaps = [round(1.40 + 0.01 * k, 2) for k in range(281)]
+        pullbacks = []
+        full_masks = []
+        for g in gaps:
+            gt = np.array([0.0, 1.0 + g / 2.0, 2.0 + g])
+            ww, wf, ps = rp.rest_weights(gt, [[0.0, 1.0], [1.0 + g, 2.0 + g]])
+            pb = float(ww[1] * ps[1] * rp.BACK_M * 1000.0)
+            fm = float(np.clip((ps[1] - 0.85) / 0.15, 0.0, 1.0)) if ww[1] > 1e-6 else 0.0
+            assert 0.0 <= wf[1] <= ww[1] + 1e-9
+            pullbacks.append(pb)
+            full_masks.append(fm)
+        by_g = dict(zip(gaps, pullbacks))
+        assert by_g[1.49] == 0.0 and by_g[1.50] == 0.0
+        assert abs(by_g[4.00] - rp.BACK_M * 1000.0) < 1e-6
+        for i in range(1, len(gaps)):
+            diff = pullbacks[i] - pullbacks[i - 1]
+            assert -1e-6 <= diff < 0.85, (gaps[i - 1], gaps[i], pullbacks[i - 1], pullbacks[i])
+            fm_diff = full_masks[i] - full_masks[i - 1]
+            assert -1e-6 <= fm_diff < 0.05, (gaps[i - 1], gaps[i], full_masks[i - 1], full_masks[i])
+        for a, b in ((1.49, 1.50), (1.50, 1.51), (3.99, 4.00), (4.00, 4.01)):
+            assert abs(by_g[b] - by_g[a]) < 0.05, (a, b, by_g[a], by_g[b])
 
 
 def test_ulnar_dev_bounds_caps_v2_and_widens_classic():
@@ -776,7 +725,6 @@ if __name__ == '__main__':
     test_chopin_0439_travel_time_prevents_r2_teleport()
     test_debussy_127s_l5_and_135s_r34_separated()
     test_wide_dyad_releases_thumb_blocking_hold()
-    test_no_impossible_octave_finger_pair_on_held_note()
     test_no_cramped_adjacent_dyad_and_baked_sustain_release()
     test_unpedalled_playable_holds_are_never_cut_early()
     test_rest_weights_continuous_across_thresholds()
