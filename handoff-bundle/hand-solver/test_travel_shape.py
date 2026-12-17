@@ -145,8 +145,12 @@ def test_guard_collisions_reverts_wrist_on_finger_collision():
                 return fk, tips, pads, sph
 
         solvers['L'] = _BendingIndex()
+        det = {}
         with patch.object(ts.motion_profile, 'LOOKAHEAD', True):
-            ts.guard_collisions(m, before, poses, solvers, _MockSch(times), _MockKB())
+            rev = ts.guard_collisions(m, before, poses, solvers, _MockSch(times), _MockKB(), details=det)
+        assert det['collisionFrames'] == 1 and det['collisionFramesByKind'] == {'key': 1, 'hand': 0, 'finger': 0}, det
+        assert det['revertedFrames'] == rev and det['revertedFrames'] > 1 and det['blendedFrames'] >= rev, det
+        assert det['residualCollisionFrames'] == 0, det
         curve = poses['L'][:, 16]
         assert curve[30] == 0 and curve[0] == curve[-1] == .2
         assert np.any((curve > 0) & (curve < .2))
@@ -269,7 +273,7 @@ def test_v3_adaptive_prep_lead_and_continuity_polish():
     l_leap = ts.prep_lead_seconds(0.18, 0.8, adaptive=True)
     l_f1 = ts.prep_lead_seconds(0.0, 0.0, finger_pitch_gap=1, adaptive=True)
     l_f7 = ts.prep_lead_seconds(0.0, 0.0, finger_pitch_gap=7, adaptive=True)
-    assert 0.16 <= l_small < l_leap <= 0.44 and l_f1 < l_f7 <= 0.44
+    assert 0.16 <= l_small < l_leap <= 0.38 and l_f1 < l_f7 <= 0.38
 
     dt = 1.0 / 60.0
     times = np.arange(90) * dt
@@ -285,8 +289,190 @@ def test_v3_adaptive_prep_lead_and_continuity_polish():
     assert np.linalg.norm(np.diff(out[:, 3:], n=3, axis=0)) < 0.75 * np.linalg.norm(np.diff(x[:, 3:], n=3, axis=0))
 
 
+def test_v31_plan_next_contacts_chord_permutation_invariance():
+    from itertools import permutations
+    dt, n = 1.0 / 60.0, 65
+    times = np.arange(n) * dt
+    base = np.zeros((n, 29))
+    base[18:45, 0] = np.linspace(0.0, 0.22, 27)
+    base[45:, 0] = 0.22
+    for fg, col in ((2, 9), (3, 10), (5, 12)):
+        base[26:31, col] = 0.12
+    prev_c = {'finger': 1, 'keyId': 'Key60', 'phases': {'press': [times[5], times[6]], 'hold': [times[6], times[8]]}}
+    chord = [
+        {'finger': 2, 'keyId': 'Key72', 'phases': {'press': [times[45], times[46]], 'hold': [times[46], times[49]]}},
+        {'finger': 3, 'keyId': 'Key76', 'phases': {'press': [times[45] + 0.010, times[47]], 'hold': [times[47], times[50]]}},
+        {'finger': 5, 'keyId': 'Key79', 'phases': {'press': [times[45] + 0.020, times[48]], 'hold': [times[48], times[51]]}},
+    ]
+    for adaptive in (False, True):
+        ref = None
+        for perm in permutations(chord):
+            x = base.copy()
+            ts.plan_next_contacts(x, [prev_c, *perm], times, dt, np.full(n, -1.0), adaptive=adaptive)
+            if ref is None:
+                ref = x
+            else:
+                assert np.array_equal(x, ref), f'chord permutation changed plan (adaptive={adaptive})'
+        # Every finger in the chord must share the leap anticipation, not only the first note.
+        no_leap = base.copy(); no_leap[:, 0] = 0.0
+        ts.plan_next_contacts(no_leap, [prev_c, *chord], times, dt, np.full(n, -1.0), adaptive=adaptive)
+        for col in (9, 10, 12):
+            assert ref[28, col] < no_leap[28, col] - 1e-4, (adaptive, col, ref[28, col], no_leap[28, col])
+
+
+def test_v31_slot_clearance_blocks_sideways_drift_in_prep_and_continuity():
+    import solver as sv_mod
+    from calibrate import load_overlay
+    from keyboard import Keyboard
+    from rig import load_hands
+
+    kb = Keyboard()
+    hands = load_hands(kb.layout, 'v8')[0]
+    sv = sv_mod.HandSolver(hands['R'], kb, sv_mod.Schedule([], {}, kb), load_overlay(hands))
+    dt, n = 1.0 / 60.0, 48
+    times = np.arange(n) * dt
+    # Position R hand so finger 3 (index 2) sits low inside the D4/E4/G4 black-key slot region.
+    pose = sv.home.copy()
+    fk0 = sv.h.fk(pose)
+    tip3 = (fk0['p'][2, 2] + sv.tips[2] @ fk0['R'][2, 2].T).mean(0)
+    b_front = float(np.median([kb.rest_pos[k, 2] + kb.prim_c[k, 0, 2] + kb.prim_h[k, 0, 2] for k in (40, 42, 45)]))
+    b_top = float(np.median([kb.rest_pos[k, 1] + kb.region_lo[k, 1] for k in (40, 42, 45)]))
+    pose[1] += (b_top - 0.008) - tip3[1]
+    pose[2] += (b_front - 0.015) - tip3[2]
+    x = np.tile(pose, (n, 1))
+    # Vary middle-finger abduction (col 10) sharply so unfiltered smoothing / prep would drag it sideways.
+    x[14:30, 10] += 0.14
+    sc = ts._slot_clearance_weight(x, sv, kb, dt)
+    in_slot = sc[:, 1] == 0.0
+    assert in_slot[16:28].all(), f'expected finger 3 inside black-key slot, got min={sc[:, 1].min()}'
+
+    with patch.object(ts, 'SLOT_SAFE', True):
+        out_plain = ts.smooth_free_continuity(x, [], times, dt)
+        out_slot = ts.smooth_free_continuity(x, [], times, dt, solver=sv, kb=kb)
+        assert np.max(np.abs(out_plain[in_slot, 10] - x[in_slot, 10])) > 1e-3
+        assert np.array_equal(out_slot[in_slot, 10], x[in_slot, 10]), 'continuity polish moved abduction inside black-key slot'
+
+        cs = [{'finger': 3, 'keyId': 'Key62', 'phases': {'press': [times[34], times[35]], 'hold': [times[35], times[38]], 'release': [times[38], times[40]]}}]
+        xp_plain = x.copy(); xp_slot = x.copy()
+        ts.plan_next_contacts(xp_plain, cs, times, dt, np.full(n, -1.0), adaptive=True)
+        ts.plan_next_contacts(xp_slot, cs, times, dt, np.full(n, -1.0), adaptive=True, solver=sv, kb=kb)
+        assert np.max(np.abs(xp_plain[in_slot, 10] - x[in_slot, 10])) > 1e-3
+        assert np.array_equal(xp_slot[in_slot, 10], x[in_slot, 10]), 'plan_next_contacts moved abduction inside black-key slot'
+
+
+def test_v31_fractional_contact_anchors_locked_everywhere():
+    dt, n = 1.0 / 60.0, 50
+    times = np.arange(n) * dt
+    rng = np.random.default_rng(7)
+    x = rng.normal(0.0, 0.03, (n, 29))
+    x[:, 0] = 0.0
+    cs = [{'finger': 2, 'phases': {
+        'approach': [13.0 * dt, 15.5 * dt],
+        'press': [15.5 * dt, 17.0 * dt],
+        'hold': [17.0 * dt, 22.5 * dt],
+        'release': [22.5 * dt, 24.5 * dt],
+    }}]
+    locked = ts.contact_anchor_mask(cs, times, f=2)
+    assert locked[15:24].all() and not locked[14] and not locked[24]
+    fcols = ts.FINGER_COLS[1]
+    for out in (
+        ts.smooth_free_continuity(x, cs, times, dt),
+        ts.calm_idle_wrist(x, cs, times, dt, lock_anchors=True),
+        ts.calm_free_fingers(x, cs, times, dt, lock_anchors=True),
+    ):
+        assert np.array_equal(out[15:24, :8], x[15:24, :8])
+        assert np.array_equal(out[15:24][:, fcols], x[15:24][:, fcols])
+    xp = x.copy()
+    ts.plan_next_contacts(xp, cs, times, dt, np.full(n, -1.0), adaptive=True)
+    assert np.array_equal(xp[15:24, :8], x[15:24, :8])
+    assert np.array_equal(xp[15:24][:, fcols], x[15:24][:, fcols])
+    with patch.object(ts.motion_profile, 'PLAY_V3', True):
+        assert ts.busy_mask(cs, times)[15:24].all()
+        assert ts.busy_mask([dict(cs[0], earlyRelease=True)], times)[15:24].all()
+
+
+def test_v31_restrike_lift_preserved_and_guard_catches_release_plunge():
+    dt, n = 1.0 / 60.0, 50
+    times = np.arange(n) * dt
+    # Same-key restrike on Key56 separated by 6 frames (~0.10 s) with an explicit lift arch in between.
+    cs = [
+        {'finger': 1, 'keyId': 'Key56', 'phases': {
+            'press': [times[10], times[12]], 'hold': [times[12], times[18]], 'release': [times[18], times[20] + 0.006]}},
+        {'finger': 1, 'keyId': 'Key56', 'phases': {
+            'press': [times[24], times[26]], 'hold': [times[26], times[32]], 'release': [times[32], times[34]]}},
+    ]
+    x = np.zeros((n, 29))
+    x[20:23, 28] = [0.22, 0.30, 0.18]
+    old = x.copy()
+    ts.plan_next_contacts(x, cs, times, dt, np.full(n, -1.0), adaptive=True)
+    assert np.array_equal(x[19:24][:, ts.FINGER_COLS[0]], old[19:24][:, ts.FINGER_COLS[0]]), 'same-key restrike lift was flattened'
+    # Permutation invariance must still hold with restrike locking.
+    x_rev = old.copy()
+    ts.plan_next_contacts(x_rev, cs[::-1], times, dt, np.full(n, -1.0), adaptive=True)
+    assert np.array_equal(x_rev, x)
+    # Different-key short gap remains eligible for preparation (not falsely locked).
+    cs_diff = [cs[0], dict(cs[1], keyId='Key60')]
+    x_diff = old.copy()
+    ts.plan_next_contacts(x_diff, cs_diff, times, dt, np.full(n, -1.0), adaptive=True)
+    assert not np.array_equal(x_diff[20:23, 28], old[20:23, 28])
+
+    # Guard must catch own-key plunges during release (frame 20) and just after release[1] (frame 21) in V3.
+    class _ThumbSolver:
+        def __init__(self, x_off=0.0):
+            self.x_off = x_off
+            self.sph_f = np.array([0], dtype=int)
+            self.sph_r = np.array([0.005], dtype=float)
+            self.n_sub = np.zeros(5, dtype=int)
+            self.ff_idx = []
+        def geometry(self, pose):
+            p = np.array([[self.x_off, 0.020 - 0.05 * pose[28], 0.0]], dtype=float)
+            return None, None, np.empty((0, 3), dtype=float), p
+
+    class _Key56KB:
+        def near(self, xlo, xhi):
+            return np.array([56 - 21], dtype=int)
+        def signed_distance(self, pts, rad, keys, ang):
+            return (pts[:, 1] - rad - 0.010)[:, None] if len(pts) else np.empty((0, len(keys)))
+
+    class _FlatSch:
+        def __init__(self, t):
+            self.times = t
+        def angles(self, keys, t):
+            return np.zeros(len(keys), dtype=float)
+
+    prev_env = os.environ.get('TRAVEL_CPU_GUARD')
+    os.environ['TRAVEL_CPU_GUARD'] = '1'
+    try:
+        m = {'step': dt, 'contacts': [dict(c, hand='R') for c in cs]}
+        before = {'L': np.zeros((n, 29)), 'R': np.zeros((n, 29))}
+        before['L'][:, 28] = 0.0
+        poses = {s: v.copy() for s, v in before.items()}
+        # Push R thumb 5 mm into its own Key56 at frame 20 (mid-release) and frame 21 (10 ms after release[1]).
+        poses['R'][20:22, 28] = 0.20
+        solvers = {'L': _ThumbSolver(-1.0), 'R': _ThumbSolver(0.0)}
+        det = {}
+        with patch.object(ts.motion_profile, 'PLAY_V3', True):
+            rev = ts.guard_collisions(m, before, poses, solvers, _FlatSch(times), _Key56KB(), details=det)
+        assert rev > 0 and det['collisionFrames'] >= 2 and det['residualCollisionFrames'] == 0, (rev, det)
+        assert np.allclose(poses['R'][20:22, 28], 0.0, atol=1e-4), poses['R'][20:22, 28]
+        # Legacy mode (PLAY_V3=False) keeps its existing +-20 ms release exemption untouched.
+        poses_leg = {s: v.copy() for s, v in before.items()}
+        poses_leg['R'][20:22, 28] = 0.20
+        with patch.object(ts.motion_profile, 'PLAY_V3', False):
+            assert ts.guard_collisions(m, before, poses_leg, solvers, _FlatSch(times), _Key56KB()) == 0
+    finally:
+        if prev_env is None:
+            os.environ.pop('TRAVEL_CPU_GUARD', None)
+        else:
+            os.environ['TRAVEL_CPU_GUARD'] = prev_env
+
+
 if __name__ == '__main__':
     test_v3_adaptive_prep_lead_and_continuity_polish()
+    test_v31_plan_next_contacts_chord_permutation_invariance()
+    test_v31_slot_clearance_blocks_sideways_drift_in_prep_and_continuity()
+    test_v31_fractional_contact_anchors_locked_everywhere()
+    test_v31_restrike_lift_preserved_and_guard_catches_release_plunge()
     test_large_leap_begins_preparation_earlier()
     test_fractional_contact_anchors_both_interpolation_samples()
     test_future_contacts_prepare_free_fingers_only()

@@ -367,8 +367,8 @@ TOGETHER_K_V3 = [
     [0.0, 0.0, 0.44, 0.0],
 ]
 # Pairwise (2-3, 3-4, 4-5) x (MCP, PIP) separation limits (deg) and base coupling weights in V3.
-COUPLE_LIM_V3_DEG = [[30.0, 24.0], [17.0, 14.0], [21.0, 17.0]]
-PAIR_COUPLE_W_V3 = [0.55, 1.35, 0.95]
+COUPLE_LIM_V3_DEG = [[26.0, 21.0], [18.0, 15.0], [21.0, 17.0]]
+PAIR_COUPLE_W_V3 = [0.65, 1.30, 0.95]
 TOGETHER_K = (
     TOGETHER_K_V3 if INDEPENDENCE_V3 else
     [[0.0, 0.28, 0.0, 0.0], [0.24, 0.0, 0.58, 0.0], [0.0, 0.62, 0.0, 0.56], [0.0, 0.0, 0.54, 0.0]]
@@ -1295,7 +1295,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             fm = d['free_mcp']
             act_pair = torch.maximum(1.0 - fm[:, :3], 1.0 - fm[:, 1:])
             base_pw = torch.tensor(PAIR_COUPLE_W_V3, dtype=torch.float32, device=dev)[None, :]
-            d['pair_w'] = (base_pw * (1.0 - 0.55 * act_pair))[:, :, None]
+            d['pair_w'] = (base_pw * (1.0 - 0.35 * act_pair))[:, :, None]
         if STIFFNESS_V3 and not preserve_source:
             st_np = compute_stiffness_profile(own[s], d['wide_f'].cpu().numpy(), Xs[s][:, 0], fps)
             st_t = T(st_np)
@@ -1309,8 +1309,11 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         elif CONTINUITY_V3 and not preserve_source:
             d['wsm_f'] = wsm[None, :].expand(nf, -1).clone()
         if CONTINUITY_V3 and not preserve_source:
+            # Ease extra continuity weight slightly while fingers hold keys so it never fights hold_pin.
+            w_hold_ease = (0.50 + 0.50 * d['hand_idle'])[:, None]
+            d['w_cont_ease'] = w_hold_ease
             wsm_j = d['wsm_f'].clone()
-            wsm_j[:, :13] = wsm_j[:, :13] * 1.35
+            wsm_j[:, :13] = wsm_j[:, :13] * (1.0 + 0.35 * w_hold_ease)
             d['wsm_j'] = wsm_j
         d['rest_abd'] = T(REST_ABD_DEG[s])[None, :]
         if OCT_FAN:
@@ -1905,12 +1908,15 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 idle_vy_mm = (tip_c[1:, 1:5, 1] - tip_c[:-1, 1:5, 1]).abs() * 1000.0
                 fx_terms = fx_terms + 4.0 * (free_mcp[1:] * free_mcp[:-1] * torch.relu(idle_vy_mm - 8.5).pow(2)).sum()
             if CONTINUITY_V3 and not preserve_source and nf > 3:
-                # Soft peak-acceleration and peak-jerk hinge guards so fast transitions stay C2-smooth.
+                # Soft peak-acceleration and peak-jerk hinge guards so fast transitions stay C2-smooth
+                # without pulling against active hold_pin anchors.
+                ea = d['w_cont_ease'][1:-1]
+                ej = d['w_cont_ease'][1:-2]
                 fx_terms = fx_terms + (
-                    1.2 * torch.relu(acc[:, :3].abs() - 3.2).pow(2).sum()
-                    + 1.5 * torch.relu(acc[:, 3:].abs() - 4.5).pow(2).sum()
-                    + 2.5 * torch.relu(jerk[:, 3:8].abs() - 2.5).pow(2).sum()
-                    + 0.8 * torch.relu(jerk[:, 8:].abs() - 6.0).pow(2).sum()
+                    1.2 * (ea * torch.relu(acc[:, :3].abs() - 3.2).pow(2)).sum()
+                    + 1.5 * (ea * torch.relu(acc[:, 3:].abs() - 4.5).pow(2)).sum()
+                    + 2.5 * (ej * torch.relu(jerk[:, 3:8].abs() - 2.5).pow(2)).sum()
+                    + 0.8 * (ej * torch.relu(jerk[:, 8:].abs() - 6.0).pow(2)).sum()
                 )
             L['natural_hand'] = (6.0 * thumb_tuck + thumb_splay + 1.0 * thumb_curl + knuckle_hyper + straight_poker + scissor_guard + idle_dome + blk_hover_pen + slot_depth_pen + idle_thumb + idle_spread + fx_terms + pause_posture + joint_snap + wrist_warp + play_lift_pen) / nf
         L['prior'] = ((Zs - Z0[s]).pow(2) * d['wprior']).sum() / nf

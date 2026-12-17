@@ -475,12 +475,14 @@ def _build_phrase(sch, side, vel):
 
 
 def contact_quiet_scale(held_env, multi_env=None):
-    """Attenuation factor in [0.06, 1.0] that calms decorative waves while fingertips contact keys."""
+    """Smooth attenuation factor in [0.20, 1.0] that calms decorative waves while fingertips contact keys."""
     h = np.clip(np.asarray(held_env, dtype=float), 0.0, 1.0)
-    scale = 0.10 + 0.90 * np.power(1.0 - h, 1.5)
+    h_s = h * h * (3.0 - 2.0 * h)
+    scale = 1.0 - 0.72 * h_s
     if multi_env is not None:
         m = np.clip(np.asarray(multi_env, dtype=float), 0.0, 1.0)
-        scale = scale * (1.0 - 0.40 * m)
+        m_s = m * m * (3.0 - 2.0 * m)
+        scale = scale * (1.0 - 0.28 * m_s)
     return scale
 
 
@@ -503,6 +505,15 @@ def _strike_group_summary(sch, side, SP, ph_map):
         grp['span'] = float(max(xs) - min(xs))
         grp['n'] = len(xs)
     return groups
+
+
+def _c2_asym_gaussian(t, center, sig_pre, sig_post):
+    """C^3-continuous asymmetric bell centered near `center`, smoothly transitioning sig_pre -> sig_post."""
+    w = max(0.025, 0.75 * min(sig_pre, sig_post))
+    u = np.clip((t - (center - w)) / (2.0 * w), 0.0, 1.0)
+    s7 = (u ** 4) * (35.0 - 84.0 * u + 70.0 * u * u - 20.0 * (u ** 3))
+    sig = sig_pre + (sig_post - sig_pre) * s7
+    return np.exp(-0.5 * ((t - center) / sig) ** 2)
 
 
 def compute_weight_transfer(times, groups):
@@ -540,18 +551,17 @@ def compute_weight_transfer(times, groups):
         dt_next = (float(groups[k + 1]['t']) - t_b) if k + 1 < len(groups) else max(dt, 0.28)
         sig_pre = float(np.clip(0.32 * dt, 0.036, 0.115))
         sig_post = float(np.clip(0.30 * dt_next, 0.036, 0.115))
-        sig = np.where(t_arr < t_b, sig_pre, sig_post)
-        env = np.exp(-0.5 * ((t_arr - t_b) / sig) ** 2)
-        roll_env = np.exp(-0.5 * ((t_arr - (t_b + 0.032)) / sig) ** 2)
+        env = _c2_asym_gaussian(t_arr, t_b, sig_pre, sig_post)
+        roll_env = _c2_asym_gaussian(t_arr, t_b + 0.032, sig_pre, sig_post)
         roll += (-d_dir * 3.6 * DEG * amp) * roll_env
         sink_y += (-0.0022 * amp) * env
         shift_z += (-0.0018 * amp) * env
         shift_x += (float(np.clip(0.06 * dx, -0.005, 0.005)) * leg_w * chord_sc) * env
     return (
-        np.clip(shift_x, -0.0055, 0.0055),
-        np.clip(sink_y, -0.0032, 0.0),
-        np.clip(shift_z, -0.0025, 0.0),
-        np.clip(roll, -5.5 * DEG, 5.5 * DEG),
+        0.0055 * np.tanh(shift_x / 0.0055),
+        -0.0032 * np.tanh((-sink_y) / 0.0032),
+        -0.0025 * np.tanh((-shift_z) / 0.0025),
+        (5.5 * DEG) * np.tanh(roll / (5.5 * DEG)),
     )
 
 
@@ -850,7 +860,8 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
                 wy[i0:i1 + 1] += arc_h * shape_b
     from scipy.ndimage import gaussian_filter1d
     held_env = gaussian_filter1d(held_any.astype(float), sigma=1.8, mode='nearest')
-    multi_env = gaussian_filter1d((held_cnt >= 2).astype(float), sigma=1.8, mode='nearest') if CONTACT_AWARE_V3 else None
+    held_env_slow = gaussian_filter1d(held_any.astype(float), sigma=0.14 * FPS, mode='nearest') if CONTACT_AWARE_V3 else None
+    multi_env = gaussian_filter1d((held_cnt >= 2).astype(float), sigma=0.14 * FPS, mode='nearest') if CONTACT_AWARE_V3 else None
     lift_free = 1.0 - (0.38 if TOUCH_V2 else 0.75) * np.clip(held_env, 0.0, 1.0)
     drop_free = 1.0 - (0.28 if TOUCH_V2 else 0.65) * np.clip(held_env, 0.0, 1.0)
     strike_groups = [q for q in G if q['n_strike'] > 0]
@@ -918,7 +929,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
             flex_amp *= (0.60 if (TOUCH_V2 and n_held == 1) else 0.25 if TOUCH_V2 else 0.20)
         wflex_wave += flex_amp * (1.00 * lift_env - (0.78 if TOUCH_V2 else 0.70) * drop_env)
         if TOUCH_V2:
-            chord_quiet = float(1.0 - 0.72 * multi_env[fr(ts)]) if (CONTACT_AWARE_V3 and multi_env is not None) else 1.0
+            chord_quiet = float(1.0 - 0.50 * multi_env[fr(ts)]) if (CONTACT_AWARE_V3 and multi_env is not None) else 1.0
             # Sustained-note sink-and-bloom: while holding a note (>=0.32 s), the wrist cushions down then gently floats up.
             if q['dur'] >= 0.32 and n_held <= 1:
                 bloom_sc = float(np.clip((q['dur'] - 0.30) / 0.55, 0.35, 1.0)) * (0.65 + 0.45 * loud) * (1.0 + 0.28 * w_var) * chord_quiet
@@ -956,7 +967,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         free_breath = 1.0 - np.clip(held_env, 0.0, 1.0)
         if VARY_V2:
             bw = organic_wave(times, seed + 31.0, freqs=(0.17, 0.29, 0.47), amps=(0.50, 0.32, 0.18))
-            live_w = contact_quiet_scale(held_env, multi_env) if CONTACT_AWARE_V3 else (0.38 + 0.62 * free_breath)
+            live_w = contact_quiet_scale(held_env_slow, multi_env) if CONTACT_AWARE_V3 else (0.38 + 0.62 * free_breath)
             wy += 0.0052 * (0.5 + 0.5 * bw) * live_w
             wrist[:, 2] += 0.0044 * organic_wave(times, seed + 47.0, freqs=(0.12, 0.23), amps=(0.60, 0.40)) * free_breath
             wflex_wave += (3.8 * DEG) * organic_wave(times, seed + 61.0, freqs=(0.14, 0.26), amps=(0.58, 0.42)) * live_w
@@ -1308,7 +1319,10 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
     if cross_roll_wave is not None:
         home_frame[:, 5] += cross_roll_wave * roll_gate
     contact_gate = (
-        contact_quiet_scale(gaussian_filter1d(w_act.max(axis=1), sigma=2.0, mode='nearest'), multi_pin)
+        contact_quiet_scale(
+            gaussian_filter1d(w_act.max(axis=1), sigma=0.12 * FPS, mode='nearest'),
+            gaussian_filter1d(multi_pin, sigma=0.12 * FPS, mode='nearest'),
+        )
         if CONTACT_AWARE_V3 else 1.0
     )
     if extra_waves and extra_waves.get('roll_drift') is not None:

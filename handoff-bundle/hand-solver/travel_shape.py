@@ -153,6 +153,19 @@ def release_for_leaps(m, poses, times):
     return count
 
 
+def contact_anchor_mask(contacts, times, f=None):
+    """Boolean (len(times),) mask locking both bracketing interpolation samples around every press..hold."""
+    n = len(times)
+    locked = np.zeros(n, dtype=bool)
+    for c in contacts:
+        if f is not None and c['finger'] != f:
+            continue
+        p = c['phases']
+        b, e = times.searchsorted([p['press'][0], p['hold'][1]])
+        locked[max(0, int(b) - 1):min(n, int(e) + 1)] = True
+    return locked
+
+
 def busy_mask(contacts, times, fingers=None, margin=MARGIN_S):
     busy = np.zeros(len(times), bool)
     for c in contacts:
@@ -162,6 +175,12 @@ def busy_mask(contacts, times, fingers=None, margin=MARGIN_S):
         end = c['phases']['hold'][1] if c.get('earlyRelease') else c['phases']['release'][1] + margin
         a, b = times.searchsorted([c['phases']['approach'][0] - margin, end])
         busy[a:b] = True
+    if motion_profile.PLAY_V3:
+        if fingers is None:
+            busy |= contact_anchor_mask(contacts, times)
+        else:
+            for fg in fingers:
+                busy |= contact_anchor_mask(contacts, times, f=fg)
     return busy
 
 
@@ -270,9 +289,12 @@ WRIST_EASE_S = 0.15
 FINGER_GUARD_EASE_S = 0.075
 
 
-def _contact_free_weight(contacts, times, f=None, min_rel_s=None):
+def _contact_free_weight(contacts, times, f=None, min_rel_s=None, lock_anchors=False):
     """Per-frame smoothing weight (1 when free, 0 across press/hold) for finger f or the whole hand when f is None."""
-    w = np.ones(len(times))
+    n = len(times)
+    w = np.ones(n)
+    if n == 0:
+        return w
     min_rel = ((WRIST_EASE_S if SMOOTH_EXP else 0.04) if f is None else 1e-3) if min_rel_s is None else min_rel_s
     ease_in = WRIST_EASE_S if (SMOOTH_EXP and f is None) else LAND_EASE_S
     for c in contacts:
@@ -280,15 +302,22 @@ def _contact_free_weight(contacts, times, f=None, min_rel_s=None):
             continue
         p = c['phases']
         p0, h0, h1, r1 = p['press'][0], p['hold'][0], p['hold'][1], p['release'][1]
+        if lock_anchors:
+            b, e = times.searchsorted([p0, h1])
+            p0 = min(p0, float(times[max(0, int(b) - 1)]))
+            h1 = max(h1, float(times[min(n - 1, int(e))]))
+            r1 = max(r1, h1)
         ramp_in = np.clip((p0 - times) / ease_in, 0, 1)                   # 1 before the landing, 0 from the touch on
         ramp_out = np.clip((times - h1) / max(r1 - h1, min_rel), 0, 1)    # 0 at hold end, 1 after the release
         w = np.minimum(w, np.where(times < h0, ramp_in ** 2 * (3 - 2 * ramp_in), np.where(times <= h1, 0.0, ramp_out ** 2 * (3 - 2 * ramp_out))))
+    if lock_anchors:
+        w[contact_anchor_mask(contacts, times, f=f)] = 0.0
     return w
 
 
-def hand_free_weight(contacts, times):
+def hand_free_weight(contacts, times, *, lock_anchors=False):
     """Per-frame idle smoothing weight for the wrist/arm: 0 during every contact press/hold, smoothly ramping to 1 when free."""
-    return _contact_free_weight(contacts, times, f=None)
+    return _contact_free_weight(contacts, times, f=None, lock_anchors=lock_anchors)
 
 
 def calm_weight(contacts, times, f):
@@ -305,10 +334,11 @@ def _smooth_cols_by_weight(x, out, cols, w, hz, dt):
     out[:, cols] = x[:, cols] + w[:, None] * (smooth - x[:, cols])
 
 
-def calm_idle_wrist(x, contacts, times, dt, other_x=None):
+def calm_idle_wrist(x, contacts, times, dt, other_x=None, *, lock_anchors=None):
     """Remove >IDLE_WRIST_HZ chatter on wrist translation/rotation (DOFs 0..7) strictly outside press/hold phases."""
     out = x.copy()
-    w = hand_free_weight(contacts, times)
+    lock = motion_profile.PLAY_V3 if lock_anchors is None else bool(lock_anchors)
+    w = hand_free_weight(contacts, times, lock_anchors=lock)
     w_xyz = w if other_x is None else w * np.clip((np.abs(x[:, 0] - other_x) - 0.06) / 0.07, 0.0, 1.0)
     _smooth_cols_by_weight(x, out, [0, 1, 2], w_xyz, IDLE_WRIST_HZ, dt)
     _smooth_cols_by_weight(x, out, [3, 4, 5, 6, 7], w, IDLE_WRIST_HZ, dt)
@@ -336,15 +366,16 @@ def _slot_clearance_weight(x, solver, kb, dt, ease_s=0.065):
     return clear
 
 
-def calm_free_fingers(x, contacts, times, dt, solver=None, kb=None):
+def calm_free_fingers(x, contacts, times, dt, solver=None, kb=None, *, lock_anchors=None):
     """Remove the >TWITCH_HZ part of each finger's joint angles (abduction, three flexions, thumb roll) except where it
     presses or holds a key (calm_weight). When solver/kb are given, fades out sideways abduction smoothing inside
     black-key slots so blurring never drags a finger back into an adjacent black-key wall."""
     out = x.copy()
+    lock = motion_profile.PLAY_V3 if lock_anchors is None else bool(lock_anchors)
     use_slot = SLOT_SAFE and solver is not None and kb is not None
     slot_clear = _slot_clearance_weight(x, solver, kb, dt) if use_slot else None
     for f in range(1, 6):
-        w = _contact_free_weight(contacts, times, f=f, min_rel_s=0.09 if use_slot else None) if use_slot else calm_weight(contacts, times, f)
+        w = _contact_free_weight(contacts, times, f=f, min_rel_s=0.09 if use_slot else None, lock_anchors=lock) if (use_slot or lock) else calm_weight(contacts, times, f)
         abd_col = 7 + f
         flex_cols = [13 + 3 * (f - 1) + j for j in range(3)] + ([28] if f == 1 else [])
         if slot_clear is not None and f >= 2:
@@ -365,6 +396,8 @@ def gather_leap_fingers(x, contacts, times, dt, side):
         end = c['phases']['hold'][1] if c.get('earlyRelease') else c['phases']['release'][1]
         a_c, b_c = times.searchsorted([c['phases']['press'][0] - 0.020, end])
         touch[max(0, int(a_c)) : min(n, int(b_c) + 1)] = True
+    if motion_profile.PLAY_V3:
+        touch |= contact_anchor_mask(contacts, times)
     count = 0
     for a, b in free_runs(touch, 7):
         d = abs(float(out[min(n - 1, b + 3), 0] - out[max(0, a - 3), 0]))
@@ -433,73 +466,139 @@ def prep_lead_seconds(distance_m, speed_mps, *, finger_pitch_gap=0, adaptive=Fal
     """Approach preparation window (s) from wrist leap distance, speed, and (in V3) per-finger pitch shift."""
     if not adaptive:
         return 0.20 + min(0.18, max(0.0, distance_m - 0.045) * (1.0 + min(speed_mps, 1.0)))
-    wrist_term = min(0.20, max(0.0, distance_m - 0.035) * (0.9 + min(speed_mps, 1.2)))
-    finger_term = min(0.10, max(0.0, finger_pitch_gap - 2) * 0.015)
-    return float(np.clip(0.16 + wrist_term + finger_term, 0.16, 0.44))
+    wrist_term = min(0.16, max(0.0, distance_m - 0.040) * (0.85 + min(speed_mps, 1.1)))
+    finger_term = min(0.08, max(0.0, finger_pitch_gap - 2) * 0.012)
+    return float(np.clip(0.16 + wrist_term + finger_term, 0.16, 0.38))
 
 
-def smooth_free_continuity(x, contacts, times, dt, other_x=None, hz=9.0):
-    """Light post-prep C2 continuity polish on strictly contact-free frames (press/hold stay bit-identical)."""
+def smooth_free_continuity(x, contacts, times, dt, other_x=None, hz=9.0, solver=None, kb=None):
+    """Light post-prep C2 continuity polish on strictly contact-free frames.
+
+    Preserves endpoints and both bracketing interpolation anchors around every press..hold,
+    and respects _slot_clearance_weight() inside narrow black-key slots when solver/kb are given.
+    """
     if len(x) < 4:
         return x.copy()
     out = x.copy()
-    w_hand = hand_free_weight(contacts, times)
+    w_hand = hand_free_weight(contacts, times, lock_anchors=True)
     w_hand[[0, -1]] = 0.0
     w_xyz = w_hand if other_x is None else w_hand * np.clip((np.abs(x[:, 0] - other_x) - 0.06) / 0.07, 0.0, 1.0)
     _smooth_cols_by_weight(x, out, [0, 1, 2], w_xyz, hz, dt)
     _smooth_cols_by_weight(x, out, [3, 4, 5, 6, 7], w_hand, hz, dt)
+    use_slot = SLOT_SAFE and solver is not None and kb is not None
+    slot_clear = _slot_clearance_weight(x, solver, kb, dt) if use_slot else None
     for f in range(1, 6):
-        wf = calm_weight(contacts, times, f)
+        wf = _contact_free_weight(contacts, times, f=f, min_rel_s=0.09 if use_slot else None, lock_anchors=True)
         wf[[0, -1]] = 0.0
-        _smooth_cols_by_weight(x, out, FINGER_COLS[f - 1], wf, hz, dt)
+        if slot_clear is not None and f >= 2:
+            sc = slot_clear[:, f - 2]
+            abd_col = 7 + f
+            flex_cols = [13 + 3 * (f - 1) + j for j in range(3)]
+            _smooth_cols_by_weight(x, out, [abd_col], wf * sc, hz, dt)
+            _smooth_cols_by_weight(x, out, flex_cols, wf * (0.25 + 0.75 * sc), hz, dt)
+        else:
+            _smooth_cols_by_weight(x, out, FINGER_COLS[f - 1], wf, hz, dt)
     return out
 
 
-def plan_next_contacts(x, contacts, times, dt, other_x, *, adaptive=None):
-    """Plan ahead according to the next leap, speed, and (in V3) per-finger pitch shift."""
-    if not contacts or len(x) < 3:
+def plan_next_contacts(x, contacts, times, dt, other_x, *, adaptive=None, solver=None, kb=None):
+    """Plan ahead per chord group according to the next leap, speed, and (in V3) per-finger pitch shift.
+
+    Deterministic and permutation-invariant across contact ordering inside a chord. Respects
+    contact_anchor_mask() on every press..hold and _slot_clearance_weight() when solver/kb are given.
+    """
+    n = len(x)
+    if not contacts or n < 3:
         return 0
     use_adaptive = motion_profile.PREP_V3 if adaptive is None else bool(adaptive)
-    # Difference arrays keep work linear even for dense, overlapping chords.
-    windows = np.zeros((2, 6, len(x) + 1), dtype=int)
-    prev = None
+    ordered = sorted(
+        contacts,
+        key=lambda c: (
+            round(float(c['phases']['press'][0]), 6),
+            int(c['finger']),
+            round(float(c['phases']['hold'][1]), 6),
+            str(c.get('keyId') or ''),
+        ),
+    )
+    groups = []
+    for c in ordered:
+        t_c = float(c['phases']['press'][0])
+        if groups and t_c - float(groups[-1][0]['phases']['press'][0]) <= 0.035 + 1e-9:
+            groups[-1].append(c)
+        else:
+            groups.append([c])
+    lead = np.zeros((6, n), dtype=bool)
+    prev_grp_i = None
     prev_pitch = {}
-    for c in sorted(contacts, key=lambda c: c['phases']['press'][0]):
-        p = c['phases']
-        t = p['press'][0]
-        b, e = times.searchsorted([t, p['hold'][1]])
-        i = min(b, len(x) - 1)
-        fg = c['finger']
-        pitch = _contact_pitch(c)
-        f_gap = abs(pitch - prev_pitch[fg]) if (pitch is not None and fg in prev_pitch) else 0
-        if pitch is not None:
-            prev_pitch[fg] = pitch
-        distance = abs(x[i, 0] - x[prev, 0]) if prev is not None else 0.0
-        speed = (distance / max(dt, (i - prev) * dt)) if prev is not None else 0.0
-        lead_s = prep_lead_seconds(distance, speed, finger_pitch_gap=f_gap, adaptive=use_adaptive) if (prev is not None or use_adaptive) else 0.20
-        if prev is None or (i - prev) * dt > .035:
-            prev = i
-        a = times.searchsorted(t - lead_s)
-        for f in (0, fg):
-            windows[0, f, a] += 1
-            windows[0, f, b] -= 1
-            windows[1, f, max(0, b - 1)] += 1
-            windows[1, f, min(len(x), e + 1)] -= 1
-    lead, locked = windows[:, :, :-1].cumsum(axis=2) > 0
+    for grp in groups:
+        t_grp = min(float(c['phases']['press'][0]) for c in grp)
+        i_grp = min(int(times.searchsorted(t_grp)), n - 1)
+        distance = abs(float(x[i_grp, 0] - x[prev_grp_i, 0])) if prev_grp_i is not None else 0.0
+        speed = (distance / max(dt, (i_grp - prev_grp_i) * dt)) if prev_grp_i is not None else 0.0
+        next_pitch = {}
+        for c in grp:
+            t = float(c['phases']['press'][0])
+            b = int(times.searchsorted(t))
+            fg = int(c['finger'])
+            pitch = _contact_pitch(c)
+            f_gap = abs(pitch - prev_pitch[fg]) if (pitch is not None and fg in prev_pitch) else 0
+            if pitch is not None:
+                next_pitch[fg] = pitch
+            lead_s = prep_lead_seconds(distance, speed, finger_pitch_gap=f_gap, adaptive=use_adaptive) if (prev_grp_i is not None or use_adaptive) else 0.20
+            a = int(times.searchsorted(t - lead_s))
+            lead[0, a:b] = True
+            lead[fg, a:b] = True
+        prev_pitch.update(next_pitch)
+        prev_grp_i = i_grp
+    use_slot = SLOT_SAFE and solver is not None and kb is not None
+    slot_clear = _slot_clearance_weight(x, solver, kb, dt) if use_slot else None
+    locked_hand = contact_anchor_mask(ordered, times, f=None)
+    restrike_locked = np.zeros((6, n), dtype=bool)
+    if use_adaptive:
+        prev_by_f = {}
+        for c in ordered:
+            fg = int(c['finger'])
+            if not (1 <= fg <= 5):
+                continue
+            p = c['phases']
+            t_p0 = float(p['press'][0])
+            t_h1 = float(p['hold'][1])
+            kid = c.get('keyId')
+            if fg in prev_by_f:
+                pkid, p_h1 = prev_by_f[fg]
+                # Preserve gpu_refine's restrike_lift arch (<= 0.30 s) instead of flattening it into the rising key.
+                if kid and pkid == kid and 0.0 <= t_p0 - p_h1 <= 0.30:
+                    ia, ib = times.searchsorted([p_h1, t_p0])
+                    restrike_locked[fg, max(0, int(ia)):min(n, int(ib))] = True
+                if t_h1 >= p_h1:
+                    prev_by_f[fg] = (kid, t_h1)
+            else:
+                prev_by_f[fg] = (kid, t_h1)
     changed = 0
     for f, cols in enumerate([list(range(8)), *FINGER_COLS]):
-        free = lead[f] & ~locked[f]
+        locked_f = locked_hand if f == 0 else (contact_anchor_mask(ordered, times, f=f) | restrike_locked[f])
+        free = lead[f] & ~locked_f
         free[[0, -1]] = False
-        limit = np.deg2rad(6.)
+        limit = np.deg2rad(4.5 if use_adaptive else 6.)
         if f == 0:
-            free &= np.abs(x[:, 0] - other_x) > .13
-            limit = np.array([.004, .002, .003] + [np.deg2rad(2.)] * 5)
+            free &= np.abs(x[:, 0] - other_x) > (.16 if use_adaptive else .13)
+            limit = np.array([.0035 if use_adaptive else .004, .001 if use_adaptive else .002, .0025 if use_adaptive else .003] + [np.deg2rad(1.6 if use_adaptive else 2.)] * 5)
         if not free.any():
             continue
         path = x[:, cols]
         planned = _plan_approach(path, free, dt, limit, f != 0)
         # Avoid overshooting joint ranges even on takes with custom bounds.
         planned = np.clip(planned, path.min(axis=0), path.max(axis=0))
+        if use_adaptive and f == 0:
+            # Never dip the wrist lower than the refined path during early preparation.
+            planned[:, 1] = np.maximum(planned[:, 1], path[:, 1])
+        if slot_clear is not None and f >= 2:
+            # FINGER_COLS[f-1][0] is abduction; halt sideways drift inside black-key slots.
+            sc = slot_clear[:, f - 2]
+            gate = np.empty_like(planned)
+            gate[:, 0] = sc
+            gate[:, 1:] = 0.25 + 0.75 * sc[:, None]
+            planned = path + (planned - path) * gate
         changed += int(np.any(np.abs(planned - path) > 1e-6, axis=1).sum())
         x[:, cols] = planned
     return changed
@@ -561,13 +660,17 @@ def shape_travel(m, poses, solvers, sch, kb, schedule=None):
             report['plannedApproachSamples'] += plan_next_contacts(
                 poses[side], contacts, times, dt, wrist_x[other],
                 adaptive=motion_profile.PREP_V3,
+                solver=solvers[side], kb=kb,
             )
     if motion_profile.CONTINUITY_V3:
         wrist_x = {s: poses[s][:, 0].copy() for s in ('L', 'R')}
         for side, other in [('L', 'R'), ('R', 'L')]:
             contacts = [c for c in m['contacts'] if c['hand'] == side]
             before_c = poses[side]
-            after_c = smooth_free_continuity(before_c, contacts, times, dt, other_x=wrist_x[other])
+            after_c = smooth_free_continuity(
+                before_c, contacts, times, dt, other_x=wrist_x[other],
+                solver=solvers[side], kb=kb,
+            )
             report['continuityFrames'] += int(np.any(np.abs(after_c - before_c) > 1e-6, axis=1).sum())
             poses[side][:] = after_c
     return report
@@ -734,21 +837,29 @@ def _collisions_batch_gpu(solvers, kb, sch, poses, frame_idx, mine_by_frame, chu
     return out
 
 
-def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3, rounds=4):
+def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3, rounds=4, details=None):
     """Undo, smoothly, any edit that pushes a finger (or the palm and arm) deeper into a key or into the other hand than
     the original take did, beyond a touch of `allow`. Only the offending finger's joints are put back; the arm and wrist
     only when the palm itself collides. (Fur Elise 112, 2026-11-20: undoing whole poses kept collisions at the original
-    level but threw away most of the calming.) -> frames where something was put back."""
+    level but threw away most of the calming.) -> frames where something was put back (w > 0.5).
+    If a dict `details` is provided, populates separate raw collision counts vs reverted/blended frame counts."""
     dt = m['step']
     times = sch.times
     n_frames = len(times)
     contacts = {s: [c for c in m['contacts'] if c['hand'] == s] for s in poses}
     mine_by_frame = {s: [set() for _ in range(n_frames)] for s in poses}
+    tight_mine = motion_profile.PLAY_V3
     for s in poses:
         for c in contacts[s]:
             ki = int(c['keyId'][3:]) - 21
-            a = max(0, int(times.searchsorted(c['phases']['press'][0] - .02, side='left')))
-            b = min(n_frames, int(times.searchsorted(c['phases']['release'][1] + .02, side='right')))
+            p = c['phases']
+            if tight_mine:
+                # In V3, only exempt the active press..hold span so release/approach plunges into the own key are caught.
+                a = max(0, int(times.searchsorted(p['press'][0], side='left')))
+                b = min(n_frames, int(times.searchsorted(p['hold'][1], side='right')))
+            else:
+                a = max(0, int(times.searchsorted(p['press'][0] - .02, side='left')))
+                b = min(n_frames, int(times.searchsorted(p['release'][1] + .02, side='right')))
             for fi in range(a, b):
                 mine_by_frame[s][fi].add(ki)
     changed_mask = np.any([
@@ -764,6 +875,15 @@ def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3,
     allow_vec = np.array([allow, min(allow, 5e-4), allow], dtype=float)
     changed = np.flatnonzero(changed_mask)
     if len(changed) == 0:
+        if details is not None:
+            details.clear()
+            details.update({
+                'collisionFrames': 0,
+                'collisionFramesByKind': {'key': 0, 'hand': 0, 'finger': 0},
+                'revertedFrames': 0,
+                'blendedFrames': 0,
+                'residualCollisionFrames': 0,
+            })
         return 0
     use_gpu = os.environ.get('TRAVEL_CPU_GUARD') != '1'
     if use_gpu:
@@ -778,7 +898,11 @@ def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3,
     else:
         base = {i: _collisions(solvers, kb, sch, contacts, before, i, mine_by_frame) for i in changed}
     touched = set()
+    blended = set()
+    raw_coll = set()
+    raw_by_kind = {'key': set(), 'hand': set(), 'finger': set()}
     active = changed
+    last_had_bad = False
     for rd in range(rounds):
         if len(active) == 0:
             break
@@ -792,6 +916,9 @@ def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3,
                 diff_b = now_gpu[s] > thr
                 bad[s][active] = diff_b.any(axis=-1)
                 bad_hh[s][active] = diff_b[:, :, 1].any(axis=-1)
+                raw_coll.update(active[diff_b.any(axis=(1, 2))].tolist())
+                for ki, kname in enumerate(('key', 'hand', 'finger')):
+                    raw_by_kind[kname].update(active[diff_b[:, :, ki].any(axis=1)].tolist())
         else:
             for i in active:
                 now = _collisions(solvers, kb, sch, contacts, poses, i, mine_by_frame)
@@ -800,7 +927,13 @@ def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3,
                     diff_b = now[s] > thr
                     bad[s][i] = diff_b.any(axis=1)
                     bad_hh[s][i] = diff_b[:, 1].any()
-        if not any(b.any() for b in bad.values()):
+                    if diff_b.any():
+                        raw_coll.add(int(i))
+                        for ki, kname in enumerate(('key', 'hand', 'finger')):
+                            if diff_b[:, ki].any():
+                                raw_by_kind[kname].add(int(i))
+        last_had_bad = any(b.any() for b in bad.values())
+        if not last_had_bad:
             break
         mod_mask = np.zeros(n_frames, dtype=bool)
         hh_any = np.any(list(bad_hh.values()), axis=0)
@@ -829,6 +962,31 @@ def guard_collisions(m, before, poses, solvers, sch, kb, tol=3e-4, allow=1.5e-3,
                 original = before[s][rows]
                 poses[s][rows] = original + (poses[s][rows] - original) * (1 - w[affected, None])
                 mod_mask |= affected
+                blended.update(np.flatnonzero(affected).tolist())
                 touched.update(np.flatnonzero(w > 0.5).tolist())
         active = np.flatnonzero(mod_mask & changed_mask)
+    if details is not None:
+        residual = set()
+        if last_had_bad and len(active) > 0:
+            if use_gpu:
+                now_gpu = _collisions_batch_gpu(solvers, kb, sch, poses, active, mine_by_frame)
+                a_pos = np.array([pos_map[int(fi)] for fi in active], dtype=int)
+                for s in poses:
+                    thr = np.maximum(base_gpu[s][a_pos] + tol, allow_vec[None, None, :])
+                    residual.update(active[(now_gpu[s] > thr).any(axis=(1, 2))].tolist())
+            else:
+                for i in active:
+                    now = _collisions(solvers, kb, sch, contacts, poses, i, mine_by_frame)
+                    for s in poses:
+                        thr = np.maximum(base[i][s] + tol, allow_vec[None, :])
+                        if (now[s] > thr).any():
+                            residual.add(int(i))
+        details.clear()
+        details.update({
+            'collisionFrames': len(raw_coll),
+            'collisionFramesByKind': {k: len(v) for k, v in raw_by_kind.items()},
+            'revertedFrames': len(touched),
+            'blendedFrames': len(blended),
+            'residualCollisionFrames': len(residual),
+        })
     return len(touched)

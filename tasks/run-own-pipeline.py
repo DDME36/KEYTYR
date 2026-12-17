@@ -78,7 +78,9 @@ def main() -> None:
     sch = hs['L'].s
     if args.hold_calm:
         report_t['calmHolds'] = calm_holds(m, poses, hs, sch)
-    report_t['collisionGuardFrames'] = guard_collisions(m, before, poses, hs, sch, kb)
+    guard_details = {}
+    report_t['collisionGuardFrames'] = guard_collisions(m, before, poses, hs, sch, kb, details=guard_details)
+    report_t['collisionGuard'] = guard_details
     for s in poses:
         assert np.isfinite(poses[s]).all()
     m['metadata']['travelShape'] = dict(source=args.name + '-own', **report_t)

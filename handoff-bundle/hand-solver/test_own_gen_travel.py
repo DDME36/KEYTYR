@@ -700,7 +700,7 @@ def test_v3_contact_aware_weight_transfer_independence_stiffness():
     # 1. Contact-aware attenuation.
     hs = np.linspace(0.0, 1.0, 21)
     qs = og.contact_quiet_scale(hs)
-    assert abs(qs[0] - 1.0) < 1e-9 and qs[-1] <= 0.10 + 1e-9
+    assert abs(qs[0] - 1.0) < 1e-9 and qs[-1] <= 0.30 + 1e-9
     assert np.all(np.diff(qs) <= 1e-9)
     assert float(og.contact_quiet_scale(1.0, 1.0)) < float(og.contact_quiet_scale(1.0, 0.0))
 
@@ -718,6 +718,26 @@ def test_v3_contact_aware_weight_transfer_independence_stiffness():
     assert np.allclose(sx_d, -sx, atol=1e-9) and np.allclose(rl_d, -rl, atol=1e-9) and np.allclose(sy_d, sy, atol=1e-9)
     g_det = [dict(g_up[0], max_off=0.70), dict(g_up[1])]
     assert all(np.allclose(a, 0.0) for a in og.compute_weight_transfer(times, g_det))
+    # C^2 continuity under worst-case asymmetry (sig_pre=0.036 vs sig_post=0.115):
+    # value, velocity, and acceleration step jumps must all shrink monotonically as h -> 0.
+    g_asym = [
+        {'t': 0.92, 'max_off': 1.02, 'x': 0.0, 'e_rel': 1.0, 'n': 1, 'span': 0.0},
+        {'t': 1.00, 'max_off': 1.80, 'x': 0.12, 'e_rel': 1.0, 'n': 1, 'span': 0.0},
+        {'t': 1.80, 'max_off': 2.00, 'x': 0.12, 'e_rel': 1.0, 'n': 1, 'span': 0.0},
+    ]
+    def _max_jumps(h):
+        tf = np.arange(0.85, 1.20, h)
+        _, sy_f, _, rl_f = og.compute_weight_transfer(tf, g_asym)
+        deg = np.rad2deg(rl_f)
+        v = np.diff(deg) / h
+        a = np.diff(deg, n=2) / (h * h)
+        return float(np.max(np.abs(np.diff(deg)))), float(np.max(np.abs(np.diff(v)))), float(np.max(np.abs(np.diff(a)))), float(np.max(np.abs(np.diff(sy_f))))
+    j_coarse = _max_jumps(0.002)
+    j_fine = _max_jumps(0.00025)
+    assert j_fine[0] < 0.05 and j_fine[0] < 0.2 * j_coarse[0], (j_coarse, j_fine)
+    assert j_fine[1] < 0.2 * j_coarse[1], (j_coarse, j_fine)
+    assert j_fine[2] < 0.2 * j_coarse[2], (j_coarse, j_fine)
+    assert j_fine[3] < 0.2 * j_coarse[3], (j_coarse, j_fine)
 
     # 3. Finger independence hierarchy (index & pinky freer than ring; 2-3 > 4-5 > 3-4).
     k3 = np.asarray(gr.TOGETHER_K_V3)
