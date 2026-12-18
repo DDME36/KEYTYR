@@ -693,7 +693,7 @@ function tick() {
   requestAnimationFrame(tick);
 }
 
-function exportResultsJson() {
+function buildExportPayload() {
   const trials = [];
   for (const c of CONFIG.clips) {
     for (const p of PAIR_DEFS) {
@@ -719,7 +719,7 @@ function exportResultsJson() {
       });
     }
   }
-  const payload = {
+  return {
     schemaVersion: session.schemaVersion,
     sessionId: session.sessionId,
     createdAt: session.createdAt,
@@ -728,6 +728,10 @@ function exportResultsJson() {
     votedTrials: trials.filter(t => t.response && !t.response.skippedVote).length,
     trials,
   };
+}
+
+function exportResultsJson() {
+  const payload = buildExportPayload();
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -740,7 +744,7 @@ function exportResultsJson() {
 // Expose deterministic non-mutating test hook for automated UI verification.
 window.__v41BlindTestHooks = {
   getSession: () => JSON.parse(JSON.stringify(session)),
-  exportPayload: exportResultsJson,
+  exportPayload: buildExportPayload,
   isRevealed,
   trialKey,
 };
