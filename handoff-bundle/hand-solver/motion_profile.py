@@ -23,7 +23,7 @@ notorsosway, torsosway, noulnarcap, ulnarcap, nobakedsustain, bakedsustain).
 """
 import os
 
-VALID_ENGINES = ('classic', 'v2', 'v3', 'v4', 'lookahead')
+VALID_ENGINES = ('classic', 'v2', 'v3', 'v4', 'v4.1', 'lookahead')
 DEFAULT_ENGINE = 'v2'
 VALID_STYLES = ('soft', 'classical', 'bold')
 DEFAULT_STYLE = 'classical'
@@ -96,9 +96,10 @@ def load_profile(env=None):
     if style not in VALID_STYLES:
         raise ValueError(f'Unknown KEYTYR_STYLE={style!r}; expected one of {VALID_STYLES}')
     tokens = parse_tokens(src.get('KEYTYR_EXP', ''))
-    is_v4 = engine == 'v4'
-    is_v3 = engine in ('v3', 'v4')
-    is_v2 = engine in ('v2', 'v3', 'v4')
+    is_v41 = engine == 'v4.1'
+    is_v4 = engine in ('v4', 'v4.1')
+    is_v3 = engine in ('v3', 'v4', 'v4.1')
+    is_v2 = engine in ('v2', 'v3', 'v4', 'v4.1')
     lookahead = engine == 'lookahead'
 
     # Baseline (main) defaults — active in classic unless opted out via KEYTYR_EXP.
@@ -151,12 +152,20 @@ def load_profile(env=None):
     weight_xfer_v4 = play_v4 and _flag(tokens, True, off=('noweightxferv4',))
     articulation_v4 = play_v4 and _flag(tokens, True, off=('noarticulationv4',))
 
+    # V4.1 targeted refinements — off in classic/v2/v3/v4/lookahead so V4 original remains untouched.
+    play_v41 = play_v4 and _flag(tokens, is_v41, on=('playv41',), off=('noplayv41',))
+    span_safe_v41 = play_v41 and _flag(tokens, True, off=('nospansafev41',))
+    single_peak_leap_v41 = play_v41 and _flag(tokens, True, off=('nosinglepeakv41',))
+    contact_safe_prep_v41 = play_v41 and _flag(tokens, True, off=('nocontactsafeprepv41',))
+    unified_artic_v41 = play_v41 and _flag(tokens, True, off=('nounifiedarticv41',))
+
     return {
         'ENGINE': engine,
         'PERFORMANCE_STYLE': style,
         'IS_V2': is_v2,
         'IS_V3': is_v3,
         'IS_V4': is_v4,
+        'IS_V41': is_v41,
         'LOOKAHEAD': lookahead,
         'EXP_TOKENS': tokens,
         'BIOMECH': biomech,
@@ -196,6 +205,11 @@ def load_profile(env=None):
         'ANTICIPATION_V4': anticipation_v4,
         'WEIGHT_XFER_V4': weight_xfer_v4,
         'ARTICULATION_V4': articulation_v4,
+        'PLAY_V41': play_v41,
+        'SPAN_SAFE_V41': span_safe_v41,
+        'SINGLE_PEAK_LEAP_V41': single_peak_leap_v41,
+        'CONTACT_SAFE_PREP_V41': contact_safe_prep_v41,
+        'UNIFIED_ARTIC_V41': unified_artic_v41,
     }
 
 

@@ -105,7 +105,34 @@ class Schedule:
         self.finger = {s: {f: [] for f in range(1, 6)} for s in ('L', 'R')}
         self.warnings = []
         v4_hints = {}
-        if motion_profile.ATTACK_DYN_V4 and notes:
+        if motion_profile.UNIFIED_ARTIC_V41 and motion_profile.ATTACK_DYN_V4 and notes:
+            from hand_expression import classify_note_articulation
+            use_art = bool(motion_profile.ARTICULATION_V4)
+            by_stream = {}
+            for n in notes:
+                a = assignments.get(n['id'])
+                stream = a['hand'] if (a and a.get('hand') in ('L', 'R')) else 'ALL'
+                by_stream.setdefault(stream, []).append(n)
+            for stream_notes in by_stream.values():
+                ph_in = [
+                    {'id': n['id'], 'on': float(n['on']), 'off': float(n['off']),
+                     'key': kb.index(n['pitch']), 'v': float(n.get('velocity', 0.5))}
+                    for n in stream_notes
+                ]
+                art_map, _ = classify_note_articulation(ph_in)
+                for n in stream_notes:
+                    pm = art_map[n['id']]
+                    if use_art:
+                        stac, leg, loud = pm['staccato'], pm['legato'], pm['loud']
+                        # Fast loud staccato leaps still strike briskly even when inter-onset space is small.
+                        acc = max(pm['accent'], float(np.clip((loud - 0.55) / 0.45, 0.0, 1.0)) * (0.65 + 0.35 * max(pm['space'], stac)))
+                    else:
+                        stac = acc = leg = 0.0
+                        loud = float(np.clip((float(n.get('velocity', 0.5)) - 0.35) / 0.50, 0.0, 1.0))
+                    p_shape = float(np.clip(0.85 * max(acc, stac) - 0.70 * leg * (1.0 - acc) - 0.35 * (1.0 - loud), -1.0, 1.0))
+                    r_shape = float(np.clip(0.75 * stac - 0.55 * leg, -1.0, 1.0))
+                    v4_hints[n['id']] = (stac, acc, leg, p_shape, r_shape)
+        elif motion_profile.ATTACK_DYN_V4 and notes:
             by_stream = {}
             for n in notes:
                 a = assignments.get(n['id'])
@@ -160,6 +187,23 @@ class Schedule:
                     k = gap / (tp + tr)
                     a['end'] = a['off'] + tr * k
                     b['touch'] = b['on'] - tp * k
+        if motion_profile.UNIFIED_ARTIC_V41:
+            # Never let a slow soft pre-onset press ramp creep backwards across a non-overlapping wide span
+            # (>=10 semitones) in the same hand and manufacture an impossible simultaneous chord (MIDI on/off unchanged).
+            by_hand_ev = {'L': [], 'R': []}
+            for n in notes:
+                a = assignments.get(n['id'])
+                if a and a.get('hand') in ('L', 'R') and a.get('finger'):
+                    ev = next(e for e in self.key_events[kb.index(n['pitch'])] if e['id'] == n['id'])
+                    by_hand_ev[a['hand']].append(ev)
+            for h_evs in by_hand_ev.values():
+                h_evs.sort(key=lambda e: (e['on'], e['key']))
+                for i_b, b in enumerate(h_evs):
+                    for a in h_evs[:i_b]:
+                        if a['off'] < b['on'] - 0.015 and abs(b['key'] - a['key']) >= 10:
+                            min_touch = min(b['on'] - 0.020, a['off'] + 0.008)
+                            if b['touch'] < min_touch:
+                                b['touch'] = min_touch
         for n in notes:
             a = assignments.get(n['id'])
             if a and a.get('finger'):

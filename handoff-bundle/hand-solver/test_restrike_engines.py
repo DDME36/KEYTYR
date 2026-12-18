@@ -253,7 +253,7 @@ def run_combo(engine: str, style: str, *, cpu_only: bool = False, full_bake: boo
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--combos', default='v3:classical,v4:soft,v4:classical,v4:bold',
+    ap.add_argument('--combos', default='v3:classical,v4:soft,v4:classical,v4:bold,v4.1:soft,v4.1:classical,v4.1:bold',
                     help='Comma-separated engine:style list')
     ap.add_argument('--cpu-only', action='store_true')
     ap.add_argument('--full-bake', action='store_true')

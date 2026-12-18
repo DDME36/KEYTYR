@@ -300,6 +300,11 @@ ANTICIPATION_V4 = motion_profile.ANTICIPATION_V4
 WEIGHT_XFER_V4 = motion_profile.WEIGHT_XFER_V4
 ARTICULATION_V4 = motion_profile.ARTICULATION_V4
 STYLE_V4 = motion_profile.style_profile()
+# V4.1 targeted refinements (off in classic/v2/v3/v4/lookahead so V4 original remains untouched).
+PLAY_V41 = motion_profile.PLAY_V41
+SPAN_SAFE_V41 = motion_profile.SPAN_SAFE_V41
+CONTACT_SAFE_PREP_V41 = motion_profile.CONTACT_SAFE_PREP_V41
+UNIFIED_ARTIC_V41 = motion_profile.UNIFIED_ARTIC_V41
 #  'elbowik' (tried 2026-11-26, removed): the elbow-model forearm target (arm_model.py) as a stronger refine cost.
 #  Forearms turned the right way, but spirit within 0.947 -> 0.912 and skim x1.8 (tasks/variant-bench-ek.json); the
 #  forearm angle is now a post pass that keeps the hand exactly (forearm_pass.py, token 'armangle').
@@ -577,7 +582,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     if preserve_source:
                         r_lo, r_hi = np.deg2rad(4.0), np.deg2rad(20.0)
                     elif WEIGHT_XFER_V4:
-                        r_lo, r_hi = np.deg2rad(-12.0), np.deg2rad(28.5)
+                        r_lo, r_hi = (np.deg2rad(-7.0), np.deg2rad(28.0)) if SPAN_SAFE_V41 else (np.deg2rad(-12.0), np.deg2rad(28.5))
                     elif PLAY_V2:
                         r_lo, r_hi = np.deg2rad(-2.0), np.deg2rad(21.5)
                     else:
@@ -676,10 +681,10 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             rb_list = []          # V4 post-release finger rebound (frame, finger, key)
             rb_tgt_list = []
             rb_w_list = []
-            lift_win_s = 0.32 if (ANTICIPATION_V4 and not preserve_source) else LIFT_WIN_S
+            lift_win_s = 0.25 if (ANTICIPATION_V4 and CONTACT_SAFE_PREP_V41 and not preserve_source) else (0.32 if (ANTICIPATION_V4 and not preserve_source) else LIFT_WIN_S)
             ph_pre, seed_pre = {}, 0.0
             if PLAY_V2 and not preserve_source:
-                from hand_expression import hand_seed, note_phrasing, organic_wave
+                from hand_expression import classify_note_articulation, hand_seed, note_phrasing, organic_wave
                 ev_p_in = []
                 for f_p in range(1, 6):
                     for e_p in sch.finger[s][f_p]:
@@ -687,8 +692,22 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                         if v_p is None:
                             v_p = float(np.clip((0.075 - (e_p['on'] - e_p['touch'])) / 0.04, 0.0, 1.0))
                         ev_p_in.append({'id': e_p.get('id', id(e_p)), 'on': float(e_p['on']), 'off': float(e_p['off']), 'key': int(e_p['key']), 'v': float(v_p)})
-                ph_pre, _ = note_phrasing(ev_p_in)
+                if UNIFIED_ARTIC_V41:
+                    ph_pre, _ = classify_note_articulation(ev_p_in)
+                else:
+                    ph_pre, _ = note_phrasing(ev_p_in)
                 seed_pre = hand_seed(ev_p_in, s)
+            other_own_cnt = (own[s] >= 0).sum(axis=1)
+            hand_evs_sorted = sorted(
+                [(float(e_h['on']), float(e_h['off']), int(e_h['key']), e_h.get('id', id(e_h)))
+                 for f_h in range(1, 6) for e_h in sch.finger[s][f_h]],
+                key=lambda x: x[0],
+            )
+            prev_hand_jump = {}
+            for hi_, (hon, hoff, hkey, hid) in enumerate(hand_evs_sorted):
+                if hi_ > 0:
+                    p_on, p_off, p_key, _ = hand_evs_sorted[hi_ - 1]
+                    prev_hand_jump[hid] = (abs(hkey - p_key), max(0.0, hon - p_off))
             for f in range(1, 6):
                 last_end = -np.inf
                 evs_f = sch.finger[s][f]
@@ -705,13 +724,22 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                         leg = float(pm_e.get('legato', 0.5))
                         dur = float(pm_e.get('dur', 0.25))
                         spc = float(pm_e.get('space', 0.4))
-                        if ANTICIPATION_V4:
-                            stac = float(np.clip((0.40 - leg) / 0.40, 0.0, 1.0)) * float(np.clip((0.23 - dur) / 0.14, 0.22, 1.0))
+                        if UNIFIED_ARTIC_V41:
+                            if ARTICULATION_V4:
+                                stac = float(pm_e.get('staccato', 0.0))
+                                acc_ = float(pm_e.get('accent', 0.0))
+                                chord_w_e = float(pm_e.get('chord_w', 0.0))
+                                lyr = float(pm_e.get('lyrical', 0.0))
+                            else:
+                                stac = acc_ = chord_w_e = lyr = 0.0
                         else:
-                            stac = float(np.clip((0.35 - leg) / 0.35, 0.0, 1.0)) * float(np.clip((0.20 - dur) / 0.12, 0.25, 1.0))
-                        acc_ = float(np.clip((er - (0.52 if ANTICIPATION_V4 else 0.55)) / (0.48 if ANTICIPATION_V4 else 0.45), 0.0, 1.0)) * (0.48 + 0.52 * spc if ANTICIPATION_V4 else 0.45 + 0.55 * spc)
-                        chord_w_e = float(np.clip((pm_e.get('group_len', 1) - 1) / 2.0, 0.0, 1.0))
-                        lyr = leg * (1.0 - 0.60 * acc_) * (1.0 - 0.30 * chord_w_e if ANTICIPATION_V4 else 1.0)
+                            if ANTICIPATION_V4:
+                                stac = float(np.clip((0.40 - leg) / 0.40, 0.0, 1.0)) * float(np.clip((0.23 - dur) / 0.14, 0.22, 1.0))
+                            else:
+                                stac = float(np.clip((0.35 - leg) / 0.35, 0.0, 1.0)) * float(np.clip((0.20 - dur) / 0.12, 0.25, 1.0))
+                            acc_ = float(np.clip((er - (0.52 if ANTICIPATION_V4 else 0.55)) / (0.48 if ANTICIPATION_V4 else 0.45), 0.0, 1.0)) * (0.48 + 0.52 * spc if ANTICIPATION_V4 else 0.45 + 0.55 * spc)
+                            chord_w_e = float(np.clip((pm_e.get('group_len', 1) - 1) / 2.0, 0.0, 1.0))
+                            lyr = leg * (1.0 - 0.60 * acc_) * (1.0 - 0.30 * chord_w_e if ANTICIPATION_V4 else 1.0)
                         if ANTICIPATION_V4:
                             ant_s = STYLE_V4['anticipation']
                             base_lyr = 2.8 + 3.2 * er
@@ -730,7 +758,16 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                             sv = float(organic_wave(e['on'], seed_pre + 1.3 * f + 0.17 * ie))
                             mv = float(np.sin(12.9898 * (ie + 1) + 78.233 * f + (0.0 if s == 'L' else 1.7)))
                             tgt_mm *= float(np.clip(1.0 + 0.30 * sv + 0.12 * mv, 0.55, 1.52))
-                        tgt_mm = float(np.clip(tgt_mm * float(np.clip(avail / (0.14 if ANTICIPATION_V4 else 0.16), 0.55 if ANTICIPATION_V4 else 0.45, 1.0)), 2.4, 27.0 if ANTICIPATION_V4 else 22.0))
+                        max_tgt_mm = 22.5 if (ANTICIPATION_V4 and CONTACT_SAFE_PREP_V41) else (27.0 if ANTICIPATION_V4 else 22.0)
+                        if CONTACT_SAFE_PREP_V41 and ANTICIPATION_V4:
+                            avail_sc = float(np.clip(avail / 0.20, 0.38, 1.0))
+                            hj_dk, hj_gap = prev_hand_jump.get(e.get('id', id(e)), (0, 1.0))
+                            if hj_dk >= 10 and hj_gap < 0.22:
+                                # Fast wide hand leap: wrist arc carries the flight so the fingertip lands without tangential slip.
+                                max_tgt_mm = min(max_tgt_mm, 11.5 if ((e['key'] + 9) % 12 in (1, 3, 6, 8, 10)) else 14.5)
+                            tgt_mm = float(np.clip(tgt_mm * avail_sc, 2.4, max_tgt_mm))
+                        else:
+                            tgt_mm = float(np.clip(tgt_mm * float(np.clip(avail / (0.14 if ANTICIPATION_V4 else 0.16), 0.55 if ANTICIPATION_V4 else 0.45, 1.0)), 2.4, max_tgt_mm))
                     is_blk_e = (e['key'] + 9) % 12 in (1, 3, 6, 8, 10)
                     crosses_blk = False
                     if PLAY_V2 and not preserve_source and (not is_blk_e) and ie > 0:
@@ -749,9 +786,11 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                             prep_weights.append(u*u*(3-2*u) if own[s][i,f-1]<0 else 0.)
                         if PLAY_V2 and not preserve_source:
                             tau = e['touch'] - times[i]
-                            lo_t, hi_t = (0.025, 0.22) if ANTICIPATION_V4 else (0.035, 0.19)
+                            lo_t, hi_t = (0.035, 0.21) if (ANTICIPATION_V4 and CONTACT_SAFE_PREP_V41) else ((0.025, 0.22) if ANTICIPATION_V4 else (0.035, 0.19))
                             if own[s][i, f - 1] < 0 and lo_t <= tau <= hi_t:
                                 bell = float(np.sin(np.pi * (tau - lo_t) / (hi_t - lo_t)) ** 2)
+                                if CONTACT_SAFE_PREP_V41 and ANTICIPATION_V4 and other_own_cnt[i] > 0:
+                                    bell *= 0.15
                             else:
                                 bell = 0.0
                             # Never pull a finger down below black-key tops while crossing over a black key into a slot.
@@ -1334,8 +1373,9 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     pip_casc = [0.0, 1.5, 4.0, 6.0] if (PLAY_V2 and not preserve_source) else [0.0, 0.0, 0.0, 0.0]
     rest_pip_t = torch.tensor([18.0, 19.0, 20.0, 21.0] if preserve_source else [19.5 - FLAT_PIP + pip_casc[0], 20.0 - FLAT_PIP + pip_casc[1], 20.5 - FLAT_PIP + pip_casc[2], 20.0 - FLAT_PIP + pip_casc[3]], dtype=torch.float32, device=dev)[None, :]
     grip_w_t = torch.tensor(
-        [1.0, 0.02, 0.85, 1.0, 0.85, 0.04, 0.02, 1.0] if ((PHRASING_V4 or WEIGHT_XFER_V4) and not preserve_source)
-        else ([1.0, 0.12, 1.0, 1.35, 1.0, 0.35, 0.12, 1.35] if (PLAY_V2 and not preserve_source) else [1.0] * 8),
+        [1.0, 0.04, 0.88, 1.0, 0.88, 0.05, 0.03, 1.0] if (SPAN_SAFE_V41 and (PHRASING_V4 or WEIGHT_XFER_V4) and not preserve_source)
+        else ([1.0, 0.02, 0.85, 1.0, 0.85, 0.04, 0.02, 1.0] if ((PHRASING_V4 or WEIGHT_XFER_V4) and not preserve_source)
+              else ([1.0, 0.12, 1.0, 1.35, 1.0, 0.35, 0.12, 1.35] if (PLAY_V2 and not preserve_source) else [1.0] * 8)),
         dtype=torch.float32, device=dev,
     )[None, :]
     pair_cap_t = torch.tensor([12.5, 12.5, 22.0], dtype=torch.float32, device=dev)[None, :]
@@ -1862,7 +1902,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             roll_neutral = roll_deg if s == 'L' else -roll_deg
             if not preserve_source:
                 hi_w = d['hand_idle']
-                easy_f = (1.0 - 0.65 * d['wide_f']) if PLAY_V2 else 1.0
+                easy_f = (1.0 - (0.90 if SPAN_SAFE_V41 else 0.65) * d['wide_f']) if PLAY_V2 else 1.0
                 wy_base = (2.40 * easy_f + 0.80 * hi_w) if PHRASING_V4 else ((0.48 * easy_f + 0.24 * hi_w) if PLAY_V2 else (0.14 + 0.24 * hi_w))
                 wy_track = (wy_base * (Zs[:, 1] - Z0[s][:, 1]).pow(2)).sum()
                 if 'sink' in d:   # arm weight: around each strike the wrist is drawn down by the planned sink, firmly
@@ -1883,7 +1923,9 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             wf_flat_w = 0.25 if preserve_source else (0.004 if PHRASING_V4 else (0.02 if PLAY_V2 else 0.05))
             roll_flat_w = 0.10 if (preserve_source or not PLAY_V2) else (0.006 if WEIGHT_XFER_V4 else 0.03)
             roll_track = (
-                ((1.20 + 2.40 * (1.0 - 0.55 * d['wide_f'])) * (Zs[:, 5] - Z0[s][:, 5]).pow(2)).sum()
+                ((0.45 + 3.15 * (1.0 - 0.88 * d['wide_f'])) * (Zs[:, 5] - Z0[s][:, 5]).pow(2)).sum()
+                if (WEIGHT_XFER_V4 and SPAN_SAFE_V41 and not preserve_source)
+                else ((1.20 + 2.40 * (1.0 - 0.55 * d['wide_f'])) * (Zs[:, 5] - Z0[s][:, 5]).pow(2)).sum()
                 if (WEIGHT_XFER_V4 and not preserve_source)
                 else ((0.55 + 1.15 * (1.0 - 0.65 * d['wide_f'])) * (Zs[:, 5] - Z0[s][:, 5]).pow(2)).sum()
                 if (PLAY_V2 and not preserve_source)

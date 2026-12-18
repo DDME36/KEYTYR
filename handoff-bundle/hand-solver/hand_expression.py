@@ -119,6 +119,45 @@ def note_phrasing(events):
     return by_id, dynamic
 
 
+def classify_articulation_scores(legato, dur, loud, space, n_strike):
+    """Unified continuous articulation scores in [0, 1]: (lyrical, staccato, accent, chord_w, soft_w)."""
+    leg = float(np.clip(legato, 0.0, 1.0))
+    stac = float(np.clip((0.40 - leg) / 0.40, 0.0, 1.0)) * float(np.clip((0.23 - dur) / 0.14, 0.22, 1.0))
+    accent = float(np.clip((loud - 0.52) / 0.48, 0.0, 1.0)) * (0.50 + 0.50 * float(np.clip(space, 0.0, 1.0)))
+    chord_w = float(np.clip((n_strike - 1) / 2.0, 0.0, 1.0))
+    if n_strike >= 2:
+        accent = max(accent, 0.35 * chord_w * (0.45 + 0.55 * loud))
+    lyrical = leg * (1.0 - 0.62 * accent) * (1.0 - 0.35 * chord_w)
+    soft_w = float(np.clip((0.42 - loud) / 0.42, 0.0, 1.0)) * (1.0 - 0.70 * chord_w)
+    return lyrical, stac, accent, chord_w, soft_w
+
+
+def classify_note_articulation(events, *, vel_soft=0.35, vel_loud=0.85):
+    """Shared per-note phrasing + articulation map used by solver.Schedule, own_gen, and gpu_refine in V4.1.
+
+    Returns (by_id, dynamic) where each entry adds lyrical, staccato, accent, chord_w, soft_w, loud.
+    Works consistently on both expressive and flat-velocity MIDIs without synthesizing velocities.
+    """
+    by_id, dynamic = note_phrasing(events)
+    if not by_id:
+        return by_id, dynamic
+    v_by_id = {e.get('id', id(e)): float(e.get('v', e.get('velocity', 0.5))) for e in events}
+    for eid, pm in by_id.items():
+        v_raw = v_by_id.get(eid, 0.5)
+        loud_v = float(np.clip((v_raw - vel_soft) / max(vel_loud - vel_soft, 1e-6), 0.0, 1.0))
+        loud = (0.35 * loud_v + 0.65 * pm['e_rel']) if dynamic > 0.25 else pm['e_rel']
+        lyr, stac, acc, ch_w, soft_w = classify_articulation_scores(
+            pm['legato'], pm['dur'], loud, pm['space'], pm['group_len']
+        )
+        pm['loud'] = float(loud)
+        pm['lyrical'] = float(lyr)
+        pm['staccato'] = float(stac)
+        pm['accent'] = float(acc)
+        pm['chord_w'] = float(ch_w)
+        pm['soft_w'] = float(soft_w)
+    return by_id, dynamic
+
+
 def _pad_geometry(solver, poses):
     """Pad positions, lowest skin samples and per-finger translation Jacobians.
 

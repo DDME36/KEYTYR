@@ -115,6 +115,12 @@ ANTICIPATION_V4 = motion_profile.ANTICIPATION_V4
 WEIGHT_XFER_V4 = motion_profile.WEIGHT_XFER_V4
 ARTICULATION_V4 = motion_profile.ARTICULATION_V4
 STYLE_V4 = motion_profile.style_profile()
+# V4.1 targeted refinements (off in classic/v2/v3/v4/lookahead so V4 original remains untouched).
+PLAY_V41 = motion_profile.PLAY_V41
+SPAN_SAFE_V41 = motion_profile.SPAN_SAFE_V41
+SINGLE_PEAK_LEAP_V41 = motion_profile.SINGLE_PEAK_LEAP_V41
+CONTACT_SAFE_PREP_V41 = motion_profile.CONTACT_SAFE_PREP_V41
+UNIFIED_ARTIC_V41 = motion_profile.UNIFIED_ARTIC_V41
 FLAT_PIP = motion_profile.FLAT_PIP
 if FLAT_PIP:
     PLAY_FLEX_DEG = {f: ([a, b - FLAT_PIP, c - FLAT_PIP / 2] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
@@ -569,7 +575,8 @@ def compute_weight_transfer(times, groups):
         d_dir = 1.0 if dx > 0 else -1.0
         n_b = int(gb.get('n', 1))
         span_b = float(gb.get('span', 0.0))
-        chord_sc = 1.0 if n_b == 1 else float(np.clip(1.0 - span_b / (0.11 if v4_wx else 0.09), 0.30 if v4_wx else 0.25, 0.85 if v4_wx else 0.80))
+        ch_lo = 0.08 if (v4_wx and SPAN_SAFE_V41) else (0.30 if v4_wx else 0.25)
+        chord_sc = 1.0 if n_b == 1 else float(np.clip(1.0 - span_b / (0.11 if v4_wx else 0.09), ch_lo, 0.85 if v4_wx else 0.80))
         span_w = float(np.tanh(abs(dx) / 0.045))
         dyn_w = (0.72 + 0.45 * max(float(ga.get('e_rel', 0.5)), float(gb.get('e_rel', 0.5)))) if v4_wx else (0.70 + 0.35 * max(float(ga.get('e_rel', 0.5)), float(gb.get('e_rel', 0.5))))
         amp = leg_w * span_w * dyn_w * chord_sc
@@ -579,7 +586,8 @@ def compute_weight_transfer(times, groups):
         env = _c2_asym_gaussian(t_arr, t_b, sig_pre, sig_post)
         roll_env = _c2_asym_gaussian(t_arr, t_b + 0.032, sig_pre, sig_post)
         if v4_wx:
-            roll += (-d_dir * 8.8 * rs * DEG * amp) * roll_env
+            wide_hop_damp = (1.0 - 0.28 * float(S_((abs(dx) - 0.135) / 0.055))) if SPAN_SAFE_V41 else 1.0
+            roll += (-d_dir * 8.8 * rs * DEG * amp * wide_hop_damp) * roll_env
             sink_y += (-0.0052 * rs * amp) * env
             shift_z += (-0.0040 * rs * amp) * env
             shift_x += (float(np.clip(0.11 * dx * rs, -0.011 * rs, 0.011 * rs)) * leg_w * chord_sc) * env
@@ -623,7 +631,7 @@ def _rotation_roll_wave(sch, side, times, SP, ph_map, seed):
     for k, grp in enumerate(groups):
         w_var = float(organic_wave(grp['t'], seed + 0.37 * k)) if VARY_V2 else 0.0
         # Voicing lean toward outer melody (R +X -> -roll) or bass (L -X -> +roll) on chords.
-        span_max = 0.115 if v4_wx else 0.075
+        span_max = (0.095 if SPAN_SAFE_V41 else 0.115) if v4_wx else 0.075
         if grp['n'] >= 2 and 0.020 <= grp['span'] < span_max:
             if v4_wx:
                 lean_deg = (3.0 + 3.6 * grp['e_rel']) * rs * (1.0 + 0.22 * w_var)
@@ -641,14 +649,22 @@ def _rotation_roll_wave(sch, side, times, SP, ph_map, seed):
         if abs(dx) < 0.008:
             continue
         d_dir = 1.0 if dx > 0 else -1.0
+        cd_lo = 0.0 if SPAN_SAFE_V41 else (0.18 if v4_wx else 0.0)
         chord_damp = (
             1.0 if grp['n'] == 1 else
-            float(np.clip(1.0 - grp['span'] / (0.105 if v4_wx else 0.075), 0.18 if v4_wx else 0.0, 0.80 if v4_wx else 0.72)) * (0.80 if (v4_wx and grp['n'] >= 3) else 0.75 if grp['n'] >= 3 else 1.0)
+            float(np.clip(1.0 - grp['span'] / (0.105 if v4_wx else 0.075), cd_lo, 0.80 if v4_wx else 0.72)) * (0.80 if (v4_wx and grp['n'] >= 3) else 0.75 if grp['n'] >= 3 else 1.0)
         )
         tempo_sc = float(np.clip((dt - 0.045) / 0.12, 0.36 if v4_wx else 0.30, 1.0)) * float(np.clip((1.25 - dt) / 0.45, 0.25, 1.0))
         dist_sc = float(np.tanh(abs(dx) / 0.040))
         if v4_wx:
             hit_deg = (6.5 + 9.2 * dist_sc) * rs * tempo_sc * chord_damp * (0.72 + 0.48 * grp['e_rel']) * (1.0 + 0.24 * w_var)
+            if SPAN_SAFE_V41:
+                wide_dx = float(S_((abs(dx) - 0.105) / 0.055))
+                if WEIGHT_TRANSFER_V3 and wide_dx > 0.0:
+                    # De-duplicate legato roll only on wide leaps/octaves so close melodies keep full forearm roll.
+                    leg_pair = float(S_((0.14 - (grp['t'] - gp['max_off'])) / 0.14))
+                    hit_deg *= (1.0 - 0.38 * leg_pair * wide_dx)
+                hit_deg *= (1.0 - 0.26 * wide_dx)
             sig_hit = float(np.clip(0.38 * dt, 0.052, 0.155))
             wave += (-d_dir * hit_deg * DEG) * np.exp(-0.5 * ((times - (grp['t'] + 0.034)) / sig_hit) ** 2)
             if k >= 2 and (gp['x'] - groups[k - 2]['x']) * dx > 0 and dt >= 0.12:
@@ -874,6 +890,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
     wy = hand_path._solve(tg_y, w_y) / 1000
     wflex_wave = np.zeros(nf)
     arcs = np.zeros(nf)                                    # leap lift, kept out of the resting-height clip below
+    leap_env = np.zeros(nf)                                # V4.1 single-peak ballistic leap mask
     if WRIST_LEAD_V2:
         _wrist_lead_while_holding(times, ev, G, T, pos, wrist[:, 0], wy, wflex_wave)
     # Check active holds separately from release tails so rapid jumps between detached notes get buoyant arcs too
@@ -901,6 +918,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
                 else:
                     arc_h = min(0.032, (0.09 * dx + 0.08 * max(0.0, dx - 0.12)) * float(np.clip(dt / 0.22, 0.45, 1.0)))
                 arcs[i0:i1 + 1] = np.maximum(arcs[i0:i1 + 1], arc_h * shape_b)
+                leap_env[i0:i1 + 1] = np.maximum(leap_env[i0:i1 + 1], np.clip(shape_b * 1.4, 0.0, 1.0))
                 wflex_wave[i0:i1 + 1] += (min(11.0, 2.5 + 180.0 * arc_h) * DEG) * shape_b
                 if dx > 0.055:
                     # Smooth Concert-Creator Z-pullback curve so the arch clears black keys while gathering mid-flight
@@ -966,7 +984,10 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         dt_s = times - ts
         # Pre-strike buoyant lift + subtle Z pull-back followed by weighted wrist drop into the keybed
         if v4_phr:
-            lyr_v4, stac_v4, acc_v4, ch_v4, soft_v4 = classify_articulation(leg, q['dur'], loud, q['space'], q['n_strike'])
+            if UNIFIED_ARTIC_V41 and not ARTICULATION_V4:
+                lyr_v4 = stac_v4 = acc_v4 = ch_v4 = soft_v4 = 0.0
+            else:
+                lyr_v4, stac_v4, acc_v4, ch_v4, soft_v4 = classify_articulation(leg, q['dur'], loud, q['space'], q['n_strike'])
             gap_sc_v4 = float(np.clip(gap_prev / 0.24, 0.38, 1.0))
             held_damp = 1.0 if n_held == 0 else (0.68 if n_held == 1 else 0.34)
             # Soft single notes are finger-led (calm poised wrist); accents/loud/chords mobilize wrist+arm weight.
@@ -978,6 +999,8 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
             t_lift = 0.120 + 0.024 * q['space'] - 0.030 * stac_v4 + (0.015 * w_var2 if VARY_V2 else 0.0)
             sig_lift = max(0.028, 0.056 + 0.014 * lyr_v4 - 0.016 * stac_v4)
             lift_env = np.exp(-0.5 * ((dt_s + t_lift) / sig_lift) ** 2) * lift_free
+            if SINGLE_PEAK_LEAP_V41:
+                lift_env = lift_env * (1.0 - 0.65 * leap_env)
             t_drop = 0.032 + 0.026 * loud + 0.014 * lyr_v4 - 0.012 * stac_v4 + (0.006 * w_var if VARY_V2 else 0.0)
             sig_drop = max(0.026, 0.048 + 0.032 * loud + 0.020 * lyr_v4 - 0.016 * stac_v4)
             drop_env = np.exp(-0.5 * ((dt_s - t_drop) / sig_drop) ** 2) * drop_free
@@ -987,10 +1010,17 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
             flex_up = (3.0 + 7.2 * wt_drive + 4.8 * leap_fac + (3.6 if is_phrase else 0.0)) * gap_sc_v4 * held_damp * fs_v4 * DEG * (1.0 + 0.20 * w_var2)
             flex_dn = (2.2 + 7.8 * (loud ** 1.2) + 4.4 * acc_v4 + 4.2 * ch_v4) * gap_sc_v4 * held_damp * fs_v4 * DEG * (1.0 + 0.18 * w_var)
             wflex_wave += flex_up * (1.0 - 0.35 * lyr_v4) * lift_env - flex_dn * drop_env
-            chord_quiet = float(1.0 - 0.35 * multi_env[fr(ts)]) if (CONTACT_AWARE_V3 and multi_env is not None) else 1.0
+            cq_k = 0.55 if SPAN_SAFE_V41 else 0.35
+            chord_quiet = float(1.0 - cq_k * multi_env[fr(ts)]) if (CONTACT_AWARE_V3 and multi_env is not None) else 1.0
             # Sustained-note sink-and-bloom: cushion into keybed, then gracefully float the wrist upward through the hold.
             if q['dur'] >= 0.26 and n_held <= 1:
-                bloom_sc = float(np.clip((q['dur'] - 0.24) / 0.50, 0.42, 1.0)) * (0.65 + 0.55 * loud + 0.25 * ch_v4) * (1.0 + 0.24 * w_var) * chord_quiet
+                if SPAN_SAFE_V41 and len(q['need']) >= 2:
+                    q_xs = [float(p_[0]) for p_ in q['need']]
+                    q_span = max(q_xs) - min(q_xs)
+                    span_calm = 1.0 - 0.78 * float(S_((q_span - 0.080) / 0.055))
+                else:
+                    span_calm = 1.0
+                bloom_sc = float(np.clip((q['dur'] - 0.24) / 0.50, 0.42, 1.0)) * (0.65 + 0.55 * loud + 0.25 * ch_v4) * (1.0 + 0.24 * w_var) * chord_quiet * span_calm
                 t_sink = ts + 0.072
                 t_bloom = ts + min(q['dur'] * 0.66, max(0.22, q['dur'] - 0.10))
                 s_env = np.exp(-0.5 * ((times - t_sink) / 0.068) ** 2)
@@ -1010,6 +1040,8 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
                 t_rel = q['max_off']
                 rel_sig = float(np.clip(0.040 + 0.038 * min(gap_next, 0.45), 0.032, 0.088))
                 rel_env = np.exp(-0.5 * ((times - (t_rel + 0.052)) / rel_sig) ** 2) * lift_free
+                if SINGLE_PEAK_LEAP_V41:
+                    rel_env = rel_env * (1.0 - 0.72 * leap_env)
                 fwd_env = np.exp(-0.5 * ((times - (t_rel - 0.010)) / (0.85 * rel_sig)) ** 2) * drop_free
                 wy += (0.0165 * ys_v4 * circ) * rel_env
                 wflex_wave += (12.2 * fs_v4 * DEG * circ) * rel_env
@@ -1091,7 +1123,7 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
             bw = organic_wave(times, seed + 31.0, freqs=(0.17, 0.29, 0.47), amps=(0.50, 0.32, 0.18))
             live_w = contact_quiet_scale(held_env_slow, multi_env) if CONTACT_AWARE_V3 else (0.38 + 0.62 * free_breath)
             if PHRASING_V4:
-                live_v4 = 0.55 + 0.45 * live_w
+                live_v4 = (0.25 + 0.75 * live_w) if SPAN_SAFE_V41 else (0.55 + 0.45 * live_w)
                 wy += (0.0085 * ys_v4) * (0.5 + 0.5 * bw) * live_v4
                 wrist[:, 2] += (0.0062 * ys_v4) * organic_wave(times, seed + 47.0, freqs=(0.12, 0.23), amps=(0.60, 0.40)) * (0.35 + 0.65 * free_breath)
                 wflex_wave += (6.0 * fs_v4 * DEG) * organic_wave(times, seed + 61.0, freqs=(0.14, 0.26), amps=(0.58, 0.42)) * live_v4
@@ -1108,7 +1140,14 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         wrist[:, 2] += wt_z
     wy_lo_c = (0.010 if PHRASING_V4 else (0.011 if (EXP & {'weight', 'weight3'}) else (0.012 if TOUCH_V2 else 0.017))) + 0.011 - LOW_HAND_M
     wy_hi_c = (0.072 if PHRASING_V4 else (0.056 if TOUCH_V2 else 0.052)) + 0.011
-    wy = np.clip(wy, wy_lo_c, wy_hi_c) + arcs
+    if SINGLE_PEAK_LEAP_V41:
+        # Combine phrasing height and ballistic leap arc without double-stacking above a graceful single crest.
+        wy_cl = np.clip(wy, wy_lo_c, wy_hi_c)
+        leap_ceil = wrist_y + 0.048 + 0.004 * min(ys_v4, 1.5)
+        excess = np.maximum(0.0, (wy_cl + arcs) - leap_ceil)
+        wy = wy_cl + arcs - excess * (0.85 * leap_env)
+    else:
+        wy = np.clip(wy, wy_lo_c, wy_hi_c) + arcs
     wrist[:, 1] = wy
     step = np.abs(np.diff(wrist[:, 0])) * 1000
     reach = np.abs(pos - own) * 1000
@@ -1252,7 +1291,10 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
             busy = float(np.clip((e['on'] - before[-1]) / BUSY_S, BUSY_MIN, 1.0)) if len(before) else 1.0
             if (ANTICIPATION_V4 or REBOUND_V4 or ARTICULATION_V4) and pm:
                 loud = (0.35 * loud_v + 0.65 * pm['e_rel']) if dynamic > 0.25 else pm['e_rel']
-                lyrical, stac, accent, chord_w, soft_w = classify_articulation(pm['legato'], pm['dur'], loud, pm['space'], pm['group_len'])
+                if UNIFIED_ARTIC_V41 and not ARTICULATION_V4:
+                    lyrical = stac = accent = chord_w = soft_w = 0.0
+                else:
+                    lyrical, stac, accent, chord_w, soft_w = classify_articulation(pm['legato'], pm['dur'], loud, pm['space'], pm['group_len'])
                 ant_s = STYLE_V4['anticipation'] if ANTICIPATION_V4 else 1.0
                 reb_s = STYLE_V4['rebound'] if REBOUND_V4 else 1.0
                 vary = float(np.clip(1.0 + 0.26 * slow_v + 0.12 * micro_v, 0.60, 1.48)) if VARY_V2 else 1.0
@@ -1273,7 +1315,16 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
                 # Keep articulation legible even during fast passages instead of collapsing by 0.14x.
                 busy_v4 = float(np.clip((e['on'] - before[-1]) / BUSY_S, 0.58, 1.0)) if len(before) else 1.0
                 lead_v4 = float(np.clip(lead / 0.24, 0.48, 1.0))
-                lift = float(np.clip(base_lift * vary * busy_v4 * lead_v4, 0.0022, 0.028))
+                if CONTACT_SAFE_PREP_V41 and ANTICIPATION_V4:
+                    # During rapid wide leaps onto narrow black keys, let the wrist arc carry the leap instead of
+                    # cocking the fingertip 24 mm high right before landing (prevents tangential black-key slip).
+                    jump_dx = abs(float(SP[e['id']][0] - wrist[fr(t_start), 0]))
+                    fast_leap = float(S_((jump_dx - 0.080) / 0.060)) * float(S_((0.24 - (e['on'] - before[-1])) / 0.14)) if len(before) else 0.0
+                    blk_cap = (0.0135 if is_black(e['key']) else 0.0175)
+                    lift_raw = base_lift * vary * busy_v4 * lead_v4
+                    lift = float(np.clip(lift_raw * (1.0 - 0.42 * fast_leap), 0.0022, blk_cap if fast_leap > 0.35 else 0.025))
+                else:
+                    lift = float(np.clip(base_lift * vary * busy_v4 * lead_v4, 0.0022, 0.028))
                 neut = max(0.0, 1.0 - max(lyrical, stac))
                 rel_s = float(np.clip(RELEASE_S * (1.28 * lyrical + 0.42 * stac + 0.92 * neut), 0.044, 0.165))
                 # Distinct articulation post-release rebound height (m) decoupled from low lyrical lifts.
@@ -1310,7 +1361,12 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
             a_e = np.where(times <= max(e['off'], times[fr(e['on'])]), up, 1 - S_((times - e['off']) / rel_s))
             t_drop = max(e['touch'], arrive)
             drop_ramp = S_((times - (t_drop - down)) / max(down, 1e-6))
-            prep_cap = np.where(other_held[f - 1], 0.28 if ANTICIPATION_V4 else 0.12, 0.56 if ANTICIPATION_V4 else 0.35)
+            if CONTACT_SAFE_PREP_V41 and ANTICIPATION_V4:
+                far_pull = S_((np.abs(SP[e['id']][0] - wrist[:, 0]) - 0.095) / 0.055)
+                held_prep = 0.13 - 0.07 * far_pull
+                prep_cap = np.where(other_held[f - 1], held_prep, 0.52)
+            else:
+                prep_cap = np.where(other_held[f - 1], 0.28 if ANTICIPATION_V4 else 0.12, 0.56 if ANTICIPATION_V4 else 0.35)
             w_e = a_e * np.where(times <= e['off'], prep_cap + (1.0 - prep_cap) * drop_ramp, 1.0)
             u = np.clip((times - (t_drop - down)) / max(down, 1e-6), 0.0, 1.0)
             v = np.clip((times - t_drop) / max(e['on'] - t_drop, 1e-6), 0.0, 1.0)
@@ -1552,6 +1608,13 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         wp[5] = 0.55                                       # guide Taubman rotation without clamping IK freedom
         wp[6] = 0.65                                       # pass planned wrist circles & sink-and-bloom into Stage 2 refine
     wp[[3, 7]] = W_PRIOR_TURN; wp[8:13] = W_PRIOR_ABD      # turn the hand toward a far key instead of fanning the fingers
+    wp_frame = wp[None, :].expand(len(wrist), -1).clone()
+    if SPAN_SAFE_V41 and PLAY_V4:
+        # Relax Stage-1 roll/flex stiffness specifically on wide octaves & multi-holds (not single-note melodies).
+        wide_s1 = gaussian_filter1d(np.maximum(np.minimum(w_act[:, 0], w_act[:, 4]), multi_pin), sigma=2.5, mode='nearest')
+        w1_t = T(np.clip(wide_s1, 0.0, 1.0))
+        wp_frame[:, 5] = wp_frame[:, 5] * (1.0 - 0.65 * w1_t)
+        wp_frame[:, 6] = wp_frame[:, 6] * (1.0 - 0.55 * w1_t)
     mcp = slice(16, 28, 3)                                 # fingers 2-5 knuckle flexion
     pip = slice(17, 28, 3)                                 # fingers 2-5 PIP flexion
     dip = slice(18, 28, 3)                                 # fingers 2-5 DIP flexion
@@ -1608,7 +1671,7 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         straight_poker = 1.2 * torch.relu(12.0 - Z[:, pip]).pow(2).sum() / n
         total_curl = Z[:, mcp] + Z[:, pip] + Z[:, dip]
         curl_cap = 0.4 * torch.relu(total_curl - 82.0).pow(2).sum() / n
-        loss = e_t + e_w + ((Z - zh).pow(2) * wp).sum() / n + W_ACC * acc.pow(2).sum() / n + W_JERK * jerk.pow(2).sum() / n \
+        loss = e_t + e_w + ((Z - zh).pow(2) * wp_frame).sum() / n + W_ACC * acc.pow(2).sum() / n + W_JERK * jerk.pow(2).sum() / n \
             + W_HYPER * torch.relu(1.0 - Z[:, mcp]).pow(2).sum() / n + lig + abd_lim + thumb_splay_s1 + 0.12 * tendon \
             + 0.15 * pip_curl + straight_poker + curl_cap + steep_guard + mcp_cap
         loss.backward()

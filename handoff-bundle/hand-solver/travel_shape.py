@@ -258,12 +258,30 @@ def reshape_travel(x, other, dt, a, b):
     new = x[a:b, :3].copy()
     for ax in (0, 2):                      # along the keys and in depth, on one timing
         goal = x[b - 1, ax]                # where the hand must be when the free stretch ends
+        v0_ax, a0_ax = vel[a, ax], acc[a, ax]
         v1, a1 = (vel[b - 1, ax], acc[b - 1, ax]) if full else (0.0, 0.0)
-        new[:m, ax] = quintic(x[a, ax], vel[a, ax], acc[a, ax], goal, v1, a1, (m - 1) * dt, m)
+        if ax == 2 and motion_profile.SINGLE_PEAK_LEAP_V41:
+            # Prevent release-circle Z velocity/accel bursts at boundary a from exploding the quintic pullback off the keys.
+            v0_ax = float(np.clip(v0_ax, -0.12, 0.12))
+            a0_ax = 0.0
+            if full:
+                v1 = float(np.clip(v1, -0.12, 0.12))
+                a1 = 0.0
+        new[:m, ax] = quintic(x[a, ax], v0_ax, a0_ax, goal, v1, a1, (m - 1) * dt, m)
         if not full:                       # waiting over the target, then easing into the original approach velocity
-            new[m - 1:, ax] = quintic(goal, 0.0, 0.0, goal, vel[b - 1, ax], acc[b - 1, ax], (n - m) * dt, n - m + 1)
+            v1_end = float(np.clip(vel[b - 1, ax], -0.12, 0.12)) if (ax == 2 and motion_profile.SINGLE_PEAK_LEAP_V41) else vel[b - 1, ax]
+            a1_end = 0.0 if (ax == 2 and motion_profile.SINGLE_PEAK_LEAP_V41) else acc[b - 1, ax]
+            new[m - 1:, ax] = quintic(goal, 0.0, 0.0, goal, v1_end, a1_end, (n - m) * dt, n - m + 1)
     lift = min(ARC_MAX_M, ARC_PER_M * d + ARC_BIG_PER_M * max(0.0, d - 0.15))
-    if motion_profile.PLAY_V4:
+    if motion_profile.SINGLE_PEAK_LEAP_V41:
+        # Measure existing arch from the lower resting anchor (not an elevated release peak) so own_gen + travel_shape
+        # produce ONE graceful leap peak (<=~92 mm) instead of double-stacking +17..33 mm on top of own_gen's arc.
+        base_y = min(float(new[0, 1]), float(new[m - 1, 1]))
+        cur_peak = float(new[:m, 1].max())
+        target_peak = min(base_y + lift, 0.090)
+        add_lift = max(0.0, target_peak - cur_peak)
+        new[:m, 1] += add_lift * ballistic_bump(m)
+    elif motion_profile.PLAY_V4:
         # Don't double-stack travel_shape's leap arc on top of own_gen's already-arched wrist phrasing.
         end_y = max(float(new[0, 1]), float(new[m - 1, 1]))
         cur_arch = max(0.0, float(new[:m, 1].max()) - end_y)
@@ -272,7 +290,14 @@ def reshape_travel(x, other, dt, a, b):
     else:
         new[:m, 1] += lift * ballistic_bump(m)
     if d >= 0.055:
-        new[:m, 2] += min(0.015, 0.055 * d) * bump(m)
+        if motion_profile.SINGLE_PEAK_LEAP_V41:
+            z_base = max(float(x[a, 2]), float(x[b - 1, 2]))
+            cur_pull_z = max(0.0, float(new[:m, 2].max()) - z_base)
+            want_pull_z = min(0.018, 0.055 * d)
+            add_pull_z = max(0.0, want_pull_z - cur_pull_z)
+            new[:m, 2] += add_pull_z * bump(m)
+        else:
+            new[:m, 2] += min(0.015, 0.055 * d) * bump(m)
     gap0 = np.abs(xs - other[a:b])
     if (np.abs(new[:, 0] - other[a:b]) < np.minimum(gap0, HANDS_MIN_M) - 1e-4).any() or \
             (np.sign(new[:, 0] - other[a:b]) != np.sign(xs - other[a:b])).any():

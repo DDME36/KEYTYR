@@ -1,0 +1,102 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #stage { width: 1280px; height: 360px; position: fixed; left: 0; top: 0; }
+  #comp { display: none; }
+</style>
+<script type="importmap">{"imports":{"three":"../character-viewer/vendor/three.module.js"}}</script>
+</head>
+<body>
+<div id="stage"></div>
+<canvas id="comp" width="1280" height="360"></canvas>
+<script type="module">
+import { createStageEngine } from './stage-engine.mjs';
+
+const stageEl = document.getElementById('stage');
+const comp = document.getElementById('comp');
+const ctx = comp.getContext('2d');
+let engine = null;
+let glCanvas = null;
+let camStates = {};
+let activeCam = 'room';
+let loadedMotions = [];
+
+window.reviewInit = async () => {
+  engine = await createStageEngine(stageEl, {});
+  engine.setLowPower(true);
+  engine.setMood('recital');
+  await engine.setLayers({
+    fallingNotes: false, cinemaLook: false, handUnderGlow: false,
+    handStyle: 'natural4', hands: true, keys: true, pianoCase: false,
+  });
+  engine.resize(1280, 360);
+  glCanvas = stageEl.querySelector('canvas');
+  return true;
+};
+
+window.reviewLoadClip = async (urls, coreRange = null) => {
+  loadedMotions = await Promise.all(urls.map(async u => {
+    const r = await fetch(u);
+    if (!r.ok) throw new Error(`HTTP ${r.status} for ${u}`);
+    return r.json();
+  }));
+  const m0 = loadedMotions[0];
+  const xs = [];
+  for (const s of ['L', 'R']) {
+    for (const d of (m0.hands[s].dofs || [])) xs.push(d[0]);
+  }
+  const xmin = Math.min(...xs), xmax = Math.max(...xs);
+  const center = (xmin + xmax) / 2;
+  const width = Math.max(0.36, xmax - xmin + 0.16);
+  const aspect = 1280 / 360;
+  // Fixed practice-room 3/4 pianist camera (identical framing for all takes of a clip).
+  camStates = {
+    room: {
+      target: [center, 0.030, 0.006],
+      yaw: 0.22,
+      pitch: 0.54,
+      fov: 28,
+      distance: Math.max(0.46, Math.min(0.96, (width / (0.50 * aspect)) * 1.15)),
+      overhead: false,
+    },
+    // Fixed side-angle camera (unlocked post-vote for inspecting wrist height, release arc, and keybed depth).
+    side: {
+      target: [center, 0.024, -0.015],
+      yaw: 0.96,
+      pitch: 0.26,
+      fov: 30,
+      distance: Math.max(0.50, Math.min(0.88, (width / (0.55 * aspect)) * 1.10)),
+      overhead: false,
+    },
+  };
+  const step = m0.step;
+  const tStart = coreRange ? coreRange[0] : m0.t0;
+  const tEnd = coreRange ? coreRange[1] : (m0.t0 + (m0.frameCount - 1) * step);
+  const frames = Math.max(1, Math.round((tEnd - tStart) / step) + 1);
+  return { t0: tStart, t1: tEnd, step, frames };
+};
+
+window.reviewLoadTake = async (idx, camName = 'room') => {
+  activeCam = camName;
+  await engine.loadMotion(loadedMotions[idx]);
+  engine.resize(1280, 360);
+  engine.setCameraState(camStates[camName] || camStates.room, false);
+  engine.seek(loadedMotions[idx].t0);
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  return true;
+};
+
+// Label-free clean render at exact time t (identical playback path to Studio, fingerLead=1, idleBlend=0).
+window.reviewRenderClean = (t) => {
+  engine.seek(t);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 1280, 360);
+  ctx.drawImage(glCanvas, 0, 0, 1280, 360);
+  return comp.toDataURL('image/png').slice('data:image/png;base64,'.length);
+};
+</script>
+</body>
+</html>
