@@ -14,6 +14,7 @@ Penalties are not hard guarantees: metrics.py re-checks the baked result densely
 
 import time
 
+import motion_profile
 import numpy as np
 try:   # the optimizer path needs SciPy; the procedural generator (gen/) does not, and SciPy may be blocked by the OS
     from scipy.interpolate import PchipInterpolator
@@ -62,8 +63,37 @@ def smoothstep(u):
     return u * u * (3 - 2 * u)
 
 
-def press_time(velocity):
-    return float(np.clip(0.075 - 0.04 * velocity, 0.03, 0.07))
+def attack_curve(u, shape=0.0):
+    """Key depression profile in [0, 1]: shape=0 -> smoothstep, <0 soft cushioned, >0 brisk ballistic."""
+    u = np.clip(u, 0.0, 1.0)
+    if abs(float(shape)) < 1e-6:
+        return u * u * (3.0 - 2.0 * u)
+    if shape < 0.0:
+        w = float(np.clip(-shape, 0.0, 1.0))
+        us = np.power(u, 1.0 + 0.55 * w)
+        return us * us * (3.0 - 2.0 * us)
+    w = float(np.clip(shape, 0.0, 1.0))
+    base = u * u * (3.0 - 2.0 * u)
+    ballistic = 1.0 - np.power(1.0 - u, 2.0 + 1.3 * w)
+    # Blend keeps zero velocity at u=0 for small u while accelerating rapidly onto the keybed.
+    return (1.0 - 0.72 * w) * base + (0.72 * w) * (base * (1.0 - u) + ballistic * u)
+
+
+def press_time(velocity, staccato=0.0, accent=0.0, legato=0.0):
+    if not motion_profile.ATTACK_DYN_V4 and staccato == 0.0 and accent == 0.0 and legato == 0.0:
+        return float(np.clip(0.075 - 0.04 * velocity, 0.03, 0.07))
+    sp = float(np.clip(motion_profile.style_profile()['press_speed'], 0.88, 1.24)) if motion_profile.ATTACK_DYN_V4 else 1.0
+    v = float(np.clip(velocity, 0.0, 1.0))
+    base = 0.074 - 0.044 * v - 0.013 * float(staccato) - 0.011 * float(accent) + 0.008 * float(legato)
+    return float(np.clip(base / sp, 0.020, 0.072))
+
+
+def release_time(velocity=0.5, staccato=0.0, legato=0.0):
+    if not motion_profile.ATTACK_DYN_V4:
+        return TAU_RELEASE
+    sp = motion_profile.style_profile()['press_speed']
+    base = 0.044 - 0.016 * float(staccato) + 0.020 * float(legato) - 0.006 * float(np.clip(velocity, 0.0, 1.0))
+    return float(np.clip(base / max(sp, 0.6), 0.024, 0.068))
 
 
 class Schedule:
@@ -74,10 +104,50 @@ class Schedule:
         self.key_events = {}
         self.finger = {s: {f: [] for f in range(1, 6)} for s in ('L', 'R')}
         self.warnings = []
+        v4_hints = {}
+        if motion_profile.ATTACK_DYN_V4 and notes:
+            by_stream = {}
+            for n in notes:
+                a = assignments.get(n['id'])
+                stream = a['hand'] if (a and a.get('hand') in ('L', 'R')) else 'ALL'
+                by_stream.setdefault(stream, []).append(n)
+            for stream_notes in by_stream.values():
+                s_notes = sorted(stream_notes, key=lambda x: (x['on'], x['pitch']))
+                vs = np.array([float(x.get('velocity', 0.5)) for x in s_notes], dtype=float)
+                v_lo, v_hi = (np.percentile(vs, [20, 90]) if len(vs) >= 3 else (0.35, 0.85))
+                v_span = max(0.12, float(v_hi - v_lo))
+                # Group near-simultaneous strikes to inspect inter-onset steps cleanly.
+                grps = []
+                for n in s_notes:
+                    if not grps or n['on'] - grps[-1][0]['on'] > 0.035:
+                        grps.append([n])
+                    else:
+                        grps[-1].append(n)
+                for gi, grp in enumerate(grps):
+                    t0 = grp[0]['on']
+                    t_next = grps[gi + 1][0]['on'] if gi + 1 < len(grps) else t0 + 0.55
+                    step_next = max(0.035, t_next - t0)
+                    for n in grp:
+                        dur = max(0.02, float(n['off'] - n['on']))
+                        v_n = float(n.get('velocity', 0.5))
+                        v_rel = float(np.clip((v_n - v_lo) / v_span, 0.0, 1.0))
+                        leg = float(smoothstep((dur / step_next - 0.55) / 0.40))
+                        stac = float(np.clip((0.38 - leg) / 0.38, 0.0, 1.0)) * float(np.clip((0.22 - dur) / 0.14, 0.20, 1.0))
+                        acc = float(np.clip((v_rel - 0.55) / 0.45, 0.0, 1.0))
+                        if len(grp) >= 2:
+                            acc = max(acc, 0.35 * min(2, len(grp) - 1) * (0.5 + 0.5 * v_rel))
+                        p_shape = float(np.clip(0.85 * max(acc, stac) - 0.70 * leg * (1.0 - acc) - 0.35 * (1.0 - v_rel), -1.0, 1.0))
+                        r_shape = float(np.clip(0.75 * stac - 0.55 * leg, -1.0, 1.0))
+                        v4_hints[n['id']] = (stac, acc, leg, p_shape, r_shape)
         for n in notes:
-            tp = press_time(n['velocity'])
+            stac, acc, leg, p_shape, r_shape = v4_hints.get(n['id'], (0.0, 0.0, 0.0, 0.0, 0.0))
+            tp = press_time(n['velocity'], staccato=stac, accent=acc, legato=leg) if motion_profile.ATTACK_DYN_V4 else press_time(n['velocity'])
+            tr = release_time(n['velocity'], staccato=stac, legato=leg) if motion_profile.ATTACK_DYN_V4 else TAU_RELEASE
             ki = kb.index(n['pitch'])
-            ev = {'id': n['id'], 'key': ki, 'touch': n['on'] - tp, 'on': n['on'], 'off': n['off'], 'end': n['off'] + TAU_RELEASE}
+            ev = {'id': n['id'], 'key': ki, 'touch': n['on'] - tp, 'on': n['on'], 'off': n['off'], 'end': n['off'] + tr}
+            if motion_profile.ATTACK_DYN_V4:
+                ev['press_shape'] = p_shape
+                ev['rel_shape'] = r_shape
             self.key_events.setdefault(ki, []).append(ev)
         # repeated key: the key must rise before the next strike. When off->next on is shorter than
         # release + press, shrink both ramps proportionally (MIDI on/off unchanged).
@@ -117,11 +187,15 @@ class Schedule:
         for e in self.key_events.get(ki, ()):
             if e['touch'] <= t <= e['end']:
                 if t < e['on']:
-                    v = smoothstep((t - e['touch']) / (e['on'] - e['touch']))
+                    u = (t - e['touch']) / (e['on'] - e['touch'])
+                    ps = e.get('press_shape', 0.0)
+                    v = float(attack_curve(u, ps)) if ps else float(smoothstep(u))
                 elif t <= e['off']:
                     v = 1.0
                 else:
-                    v = 1 - smoothstep((t - e['off']) / (e['end'] - e['off']))
+                    u = (t - e['off']) / (e['end'] - e['off'])
+                    rs = e.get('rel_shape', 0.0)
+                    v = 1.0 - (float(attack_curve(u, rs)) if rs else float(smoothstep(u)))
                 ang = max(ang, amp * v)
         return ang
 
@@ -149,10 +223,14 @@ class Schedule:
                 v = np.ones(i1 - i0, dtype=float)
                 m_pre = t_sub < ton
                 if m_pre.any():
-                    v[m_pre] = smoothstep((t_sub[m_pre] - e['touch']) / max(ton - e['touch'], 1e-9))
+                    u_pre = (t_sub[m_pre] - e['touch']) / max(ton - e['touch'], 1e-9)
+                    ps = e.get('press_shape', 0.0)
+                    v[m_pre] = attack_curve(u_pre, ps) if ps else smoothstep(u_pre)
                 m_post = t_sub > toff
                 if m_post.any():
-                    v[m_post] = 1.0 - smoothstep((t_sub[m_post] - toff) / max(e['end'] - toff, 1e-9))
+                    u_post = (t_sub[m_post] - toff) / max(e['end'] - toff, 1e-9)
+                    rs = e.get('rel_shape', 0.0)
+                    v[m_post] = 1.0 - (attack_curve(u_post, rs) if rs else smoothstep(u_post))
                 np.maximum(arr[i0:i1], amp * v, out=arr[i0:i1])
         return out
 

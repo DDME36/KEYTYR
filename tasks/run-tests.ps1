@@ -76,7 +76,8 @@ try {
         foreach ($pair in @(
             @('classic', 'handoff-bundle/hand-solver/test_engine_classic.py'),
             @('v2',      'handoff-bundle/hand-solver/test_engine_v2.py'),
-            @('v3',      'handoff-bundle/hand-solver/test_engine_v3.py')
+            @('v3',      'handoff-bundle/hand-solver/test_engine_v3.py'),
+            @('v4',      'handoff-bundle/hand-solver/test_engine_v4.py')
         )) {
             $eng = $pair[0]; $script = $pair[1]
             Invoke-Check "Python solver contract ($eng)" {

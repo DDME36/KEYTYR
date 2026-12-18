@@ -109,6 +109,7 @@ def main() -> None:
     stage_pen['after_rest_and_arm'] = measure_penetration(m, poses, hs, sch, kb, tight_mine=True)
 
     m['metadata']['handEngine'] = motion_profile.ENGINE
+    m['metadata']['performanceStyle'] = motion_profile.PERFORMANCE_STYLE
     m['metadata']['handProfile'] = motion_profile.as_dict()
     m['metadata']['expression'] = hand_expression.apply_expression(m, poses, hs, sch, kb, args.touch)
     print('Finger phrasing:', m['metadata']['expression'], flush=True)

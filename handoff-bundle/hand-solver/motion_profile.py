@@ -1,21 +1,74 @@
 """One profile per process, shared by Studio's MIDI analyzer and the bake worker.
 
 Set KEYTYR_HAND_ENGINE to one of:
-  - classic   : baseline matching main (all V2/V3 hand-animation extensions off)
+  - classic   : baseline matching main (all V2/V3/V4 hand-animation extensions off)
   - v2        : V2.1 natural-motion engine (default on exp/hand-animation-v2)
-  - v3        : V3 expressive biomechanics (V2.1 + 6 V3 systems)
-  - lookahead : lookahead + natural-touch engine (V2/V3 extensions off)
+  - v3        : V3.2 expressive biomechanics (V2.1 + 6 V3 systems + contact fidelity)
+  - v4        : V4 pianist performance character (V3.2 base + visible attack dynamics,
+                finger rebound, wrist phrasing, anticipation, weight transfer,
+                articulation contrast, and selectable performance style)
+  - lookahead : lookahead + natural-touch engine (V2/V3/V4 extensions off)
+
+Set KEYTYR_STYLE (used by v4, default 'classical') to one of:
+  - soft      : นุ่มนวล — finger-led low touch, gentle legato roll, silky slow attack
+  - classical : คลาสสิก — balanced sculpted phrasing and clear articulation contrast
+  - bold      : หนักแน่น — deep arm-weight drops, crisp high rebound, wide forearm roll
 
 Comma-separated tokens in KEYTYR_EXP override individual flags on top of the
-chosen engine (e.g. nobiomech, noplayv2, playv2, noplayv3, playv3,
-nocontactaware, noweighttransfer, noindependence, nostiffness, noprepv3,
-nocontinuity, restv1, restv2, notorsosway, torsosway, noulnarcap, ulnarcap,
-nobakedsustain, bakedsustain).
+chosen engine (e.g. nobiomech, noplayv2, playv2, noplayv3, playv3, noplayv4,
+playv4, noattackv4, noreboundv4, nophrasingv4, noanticipationv4,
+noweightxferv4, noarticulationv4, nocontactaware, noweighttransfer,
+noindependence, nostiffness, noprepv3, nocontinuity, restv1, restv2,
+notorsosway, torsosway, noulnarcap, ulnarcap, nobakedsustain, bakedsustain).
 """
 import os
 
-VALID_ENGINES = ('classic', 'v2', 'v3', 'lookahead')
+VALID_ENGINES = ('classic', 'v2', 'v3', 'v4', 'lookahead')
 DEFAULT_ENGINE = 'v2'
+VALID_STYLES = ('soft', 'classical', 'bold')
+DEFAULT_STYLE = 'classical'
+
+STYLE_SCALES = {
+    'soft': {
+        'wrist_y': 0.68,
+        'wrist_flex': 0.70,
+        'roll': 0.72,
+        'attack_sink': 0.56,
+        'rebound': 0.48,
+        'anticipation': 0.72,
+        'articulation': 0.76,
+        'press_speed': 0.80,
+    },
+    'classical': {
+        'wrist_y': 1.15,
+        'wrist_flex': 1.15,
+        'roll': 1.18,
+        'attack_sink': 1.12,
+        'rebound': 1.10,
+        'anticipation': 1.12,
+        'articulation': 1.08,
+        'press_speed': 1.00,
+    },
+    'bold': {
+        'wrist_y': 1.60,
+        'wrist_flex': 1.55,
+        'roll': 1.55,
+        'attack_sink': 1.65,
+        'rebound': 1.58,
+        'anticipation': 1.48,
+        'articulation': 1.42,
+        'press_speed': 1.24,
+    },
+}
+
+
+def style_profile(style=None):
+    """Return a copy of the V4 multiplier profile for `style` (defaults to PERFORMANCE_STYLE)."""
+    key = (style if style is not None else globals().get('PERFORMANCE_STYLE', DEFAULT_STYLE)) or DEFAULT_STYLE
+    key = str(key).strip().lower()
+    if key not in STYLE_SCALES:
+        raise ValueError(f'Unknown KEYTYR_STYLE={key!r}; expected one of {VALID_STYLES}')
+    return dict(STYLE_SCALES[key])
 
 
 def parse_tokens(raw):
@@ -38,9 +91,14 @@ def load_profile(env=None):
     engine = raw_engine or DEFAULT_ENGINE
     if engine not in VALID_ENGINES:
         raise ValueError(f'Unknown KEYTYR_HAND_ENGINE={engine!r}; expected one of {VALID_ENGINES}')
+    raw_style = (src.get('KEYTYR_STYLE') or '').strip().lower()
+    style = raw_style or DEFAULT_STYLE
+    if style not in VALID_STYLES:
+        raise ValueError(f'Unknown KEYTYR_STYLE={style!r}; expected one of {VALID_STYLES}')
     tokens = parse_tokens(src.get('KEYTYR_EXP', ''))
-    is_v3 = engine == 'v3'
-    is_v2 = engine in ('v2', 'v3')
+    is_v4 = engine == 'v4'
+    is_v3 = engine in ('v3', 'v4')
+    is_v2 = engine in ('v2', 'v3', 'v4')
     lookahead = engine == 'lookahead'
 
     # Baseline (main) defaults — active in classic unless opted out via KEYTYR_EXP.
@@ -84,10 +142,21 @@ def load_profile(env=None):
     prep_v3 = play_v3 and _flag(tokens, True, off=('noprepv3',))
     continuity_v3 = play_v3 and _flag(tokens, True, off=('nocontinuity',))
 
+    # V4 pianist character extensions — off in classic/v2/v3/lookahead unless explicitly opted in.
+    play_v4 = play_v3 and _flag(tokens, is_v4, on=('playv4',), off=('noplayv4',))
+    attack_dyn_v4 = play_v4 and _flag(tokens, True, off=('noattackv4',))
+    rebound_v4 = play_v4 and _flag(tokens, True, off=('noreboundv4',))
+    phrasing_v4 = play_v4 and _flag(tokens, True, off=('nophrasingv4',))
+    anticipation_v4 = play_v4 and _flag(tokens, True, off=('noanticipationv4',))
+    weight_xfer_v4 = play_v4 and _flag(tokens, True, off=('noweightxferv4',))
+    articulation_v4 = play_v4 and _flag(tokens, True, off=('noarticulationv4',))
+
     return {
         'ENGINE': engine,
+        'PERFORMANCE_STYLE': style,
         'IS_V2': is_v2,
         'IS_V3': is_v3,
+        'IS_V4': is_v4,
         'LOOKAHEAD': lookahead,
         'EXP_TOKENS': tokens,
         'BIOMECH': biomech,
@@ -120,6 +189,13 @@ def load_profile(env=None):
         'STIFFNESS_V3': stiffness_v3,
         'PREP_V3': prep_v3,
         'CONTINUITY_V3': continuity_v3,
+        'PLAY_V4': play_v4,
+        'ATTACK_DYN_V4': attack_dyn_v4,
+        'REBOUND_V4': rebound_v4,
+        'PHRASING_V4': phrasing_v4,
+        'ANTICIPATION_V4': anticipation_v4,
+        'WEIGHT_XFER_V4': weight_xfer_v4,
+        'ARTICULATION_V4': articulation_v4,
     }
 
 

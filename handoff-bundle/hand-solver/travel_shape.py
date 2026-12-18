@@ -263,7 +263,14 @@ def reshape_travel(x, other, dt, a, b):
         if not full:                       # waiting over the target, then easing into the original approach velocity
             new[m - 1:, ax] = quintic(goal, 0.0, 0.0, goal, vel[b - 1, ax], acc[b - 1, ax], (n - m) * dt, n - m + 1)
     lift = min(ARC_MAX_M, ARC_PER_M * d + ARC_BIG_PER_M * max(0.0, d - 0.15))
-    new[:m, 1] += lift * ballistic_bump(m)
+    if motion_profile.PLAY_V4:
+        # Don't double-stack travel_shape's leap arc on top of own_gen's already-arched wrist phrasing.
+        end_y = max(float(new[0, 1]), float(new[m - 1, 1]))
+        cur_arch = max(0.0, float(new[:m, 1].max()) - end_y)
+        add_lift = max(0.0, lift - cur_arch)
+        new[:m, 1] += add_lift * ballistic_bump(m)
+    else:
+        new[:m, 1] += lift * ballistic_bump(m)
     if d >= 0.055:
         new[:m, 2] += min(0.015, 0.055 * d) * bump(m)
     gap0 = np.abs(xs - other[a:b])
@@ -394,10 +401,11 @@ def calm_idle_wrist(x, contacts, times, dt, other_x=None, *, lock_anchors=None, 
     out = x.copy()
     lock = motion_profile.PLAY_V3 if lock_anchors is None else bool(lock_anchors)
     lock_r = motion_profile.PLAY_V3 if lock_restrike is None else bool(lock_restrike)
+    hz = 4.2 if motion_profile.PLAY_V4 else IDLE_WRIST_HZ
     w = hand_free_weight(contacts, times, lock_anchors=lock, lock_restrike=lock_r)
     w_xyz = w if other_x is None else w * np.clip((np.abs(x[:, 0] - other_x) - 0.06) / 0.07, 0.0, 1.0)
-    _smooth_cols_by_weight(x, out, [0, 1, 2], w_xyz, IDLE_WRIST_HZ, dt)
-    _smooth_cols_by_weight(x, out, [3, 4, 5, 6, 7], w, IDLE_WRIST_HZ, dt)
+    _smooth_cols_by_weight(x, out, [0, 1, 2], w_xyz, hz, dt)
+    _smooth_cols_by_weight(x, out, [3, 4, 5, 6, 7], w, hz, dt)
     return out
 
 
@@ -429,6 +437,7 @@ def calm_free_fingers(x, contacts, times, dt, solver=None, kb=None, *, lock_anch
     out = x.copy()
     lock = motion_profile.PLAY_V3 if lock_anchors is None else bool(lock_anchors)
     lock_r = motion_profile.PLAY_V3 if lock_restrike is None else bool(lock_restrike)
+    hz = 4.5 if motion_profile.PLAY_V4 else TWITCH_HZ
     use_slot = SLOT_SAFE and solver is not None and kb is not None
     slot_clear = _slot_clearance_weight(x, solver, kb, dt) if use_slot else None
     for f in range(1, 6):
@@ -437,10 +446,10 @@ def calm_free_fingers(x, contacts, times, dt, solver=None, kb=None, *, lock_anch
         flex_cols = [13 + 3 * (f - 1) + j for j in range(3)] + ([28] if f == 1 else [])
         if slot_clear is not None and f >= 2:
             sc = slot_clear[:, f - 2]
-            _smooth_cols_by_weight(x, out, [abd_col], w * sc, TWITCH_HZ, dt)
-            _smooth_cols_by_weight(x, out, flex_cols, w * (0.25 + 0.75 * sc), TWITCH_HZ, dt)
+            _smooth_cols_by_weight(x, out, [abd_col], w * sc, hz, dt)
+            _smooth_cols_by_weight(x, out, flex_cols, w * (0.25 + 0.75 * sc), hz, dt)
         else:
-            _smooth_cols_by_weight(x, out, [abd_col] + flex_cols, w, TWITCH_HZ, dt)
+            _smooth_cols_by_weight(x, out, [abd_col] + flex_cols, w, hz, dt)
     return out
 
 
