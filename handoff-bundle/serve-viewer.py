@@ -776,6 +776,16 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                 ]
                 if has_range:
                     cmd += ['--start', str(float(req['start'])), '--end', str(float(req['end']))]
+                req_eng = str(req.get('handEngine') or '').strip().lower()
+                req_sty = str(req.get('performanceStyle') or '').strip().lower()
+                if req_eng:
+                    if req_eng not in ('classic', 'v2', 'v3', 'v4', 'v4.1', 'lookahead'):
+                        raise ValueError(f'Invalid handEngine: {req_eng!r}')
+                    cmd += ['--hand-engine', req_eng]
+                if req_sty:
+                    if req_sty not in ('soft', 'classical', 'bold'):
+                        raise ValueError(f'Invalid performanceStyle: {req_sty!r}')
+                    cmd += ['--style', req_sty]
                 label = str(req.get('label') or req.get('name') or base_name).strip()[:80] or base_name
                 range_label = str(req.get('rangeLabel') or '').strip()[:32]
                 status_path.write_text(json.dumps({

@@ -15,6 +15,17 @@ import runpy
 import sys
 import time
 
+# Honor optional --engine / --style CLI flags BEFORE importing solver modules (motion_profile loads on import).
+for _i, _tok in enumerate(sys.argv[1:], start=1):
+    if _tok == '--engine' and _i + 1 < len(sys.argv):
+        os.environ['KEYTYR_HAND_ENGINE'] = sys.argv[_i + 1]
+    elif _tok.startswith('--engine='):
+        os.environ['KEYTYR_HAND_ENGINE'] = _tok.split('=', 1)[1]
+    elif _tok == '--style' and _i + 1 < len(sys.argv):
+        os.environ['KEYTYR_STYLE'] = sys.argv[_i + 1]
+    elif _tok.startswith('--style='):
+        os.environ['KEYTYR_STYLE'] = _tok.split('=', 1)[1]
+
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +43,7 @@ import rest_pose  # noqa: E402
 import forearm_pass  # noqa: E402
 import hand_expression  # noqa: E402
 import motion_profile  # noqa: E402
+import motion_audit  # noqa: E402
 
 
 def main() -> None:
@@ -46,8 +58,16 @@ def main() -> None:
     ap.add_argument('--allow-release', action='store_false', dest='no_release')
     ap.add_argument('--hold-calm', action='store_true')
     ap.add_argument('--touch', choices=[*hand_expression.TOUCH, 'off'],
-                    help='Finger phrasing preset (default off in classic/v2/v3, natural in lookahead, or KEYTYR_TOUCH)')
+                    help='Finger phrasing preset (default off in classic/v2/v3/v4, natural in lookahead, or KEYTYR_TOUCH)')
+    ap.add_argument('--engine', choices=motion_profile.VALID_ENGINES, default=None,
+                    help='Optional hand engine override (sets KEYTYR_HAND_ENGINE before import)')
+    ap.add_argument('--style', choices=motion_profile.VALID_STYLES, default=None,
+                    help='Optional V4 performance style override (sets KEYTYR_STYLE before import)')
     args = ap.parse_args()
+    if args.engine is not None and motion_profile.ENGINE != args.engine:
+        raise RuntimeError(f'Engine propagation mismatch: requested {args.engine!r}, loaded {motion_profile.ENGINE!r}')
+    if args.style is not None and motion_profile.PERFORMANCE_STYLE != args.style:
+        raise RuntimeError(f'Style propagation mismatch: requested {args.style!r}, loaded {motion_profile.PERFORMANCE_STYLE!r}')
 
     if not args.name or Path(args.name).name != args.name:
         raise ValueError(f'Invalid output fixture name: {args.name}')
@@ -111,11 +131,13 @@ def main() -> None:
     m['metadata']['handEngine'] = motion_profile.ENGINE
     m['metadata']['performanceStyle'] = motion_profile.PERFORMANCE_STYLE
     m['metadata']['handProfile'] = motion_profile.as_dict()
+    m['metadata']['gitCommit'] = motion_audit.git_head_info().get('commit')
     m['metadata']['expression'] = hand_expression.apply_expression(m, poses, hs, sch, kb, args.touch)
     print('Finger phrasing:', m['metadata']['expression'], flush=True)
     stage_pen['after_expression'] = measure_penetration(m, poses, hs, sch, kb, tight_mine=True)
     m['metadata']['stagePenetration'] = stage_pen
     bake_changed_frames(m, poses, hands)
+    m['metadata']['ulnarMetrics'] = motion_audit.extract_ulnar_metrics(m)
     audit = T['audit'](m, poses, hs, sch, kb, run_mesh=False)
     T['run'].OUT = OUT_DIR
     T['run'].write(args.name, dict(preview=True, previewLabel='Natural · ปรับน้ำหนักมือและระยะกด', anatomy=audit), m)

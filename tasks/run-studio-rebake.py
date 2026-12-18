@@ -384,6 +384,10 @@ def main() -> None:
     ap.add_argument('--end', type=float, default=None)
     ap.add_argument('--engine', choices=('own',), default='own',
                     help="own: KEYTYR's native 3-stage natural hand solver")
+    ap.add_argument('--hand-engine', default=None,
+                    help='Optional KEYTYR_HAND_ENGINE override forwarded to run-own-pipeline.py')
+    ap.add_argument('--style', default=None,
+                    help='Optional KEYTYR_STYLE override forwarded to run-own-pipeline.py')
     args = ap.parse_args()
 
     lines: deque[str] = deque(maxlen=40)
@@ -431,6 +435,10 @@ def main() -> None:
             'OMP_NUM_THREADS': '2',
             'OPENBLAS_NUM_THREADS': '1',
         })
+        if args.hand_engine:
+            env['KEYTYR_HAND_ENGINE'] = str(args.hand_engine)
+        if args.style:
+            env['KEYTYR_STYLE'] = str(args.style)
         py_gpu = str(ROOT / '.venv-gpu/Scripts/python.exe')
 
         def run_step(
@@ -587,9 +595,14 @@ def main() -> None:
         final = f'{args.stem}-own-weighted'
         env['OWN_EVAL'] = '0'                     # the full check runs on the final take, not on every stage
         chunk_n = _parse_chunk_env(env.get('REFINE_CHUNK'))
-        _, plan_dur, refine_dur, travel_dur, contacts_dur = run_step(1, 'วางนิ้วและจัดท่ามือ', [
+        pipe_cmd = [
             py_gpu, str(ROOT / 'tasks/run-own-pipeline.py'), str(work_midi), final, '--rig', 'v8',
-        ], kind='own_fused', progress=EngineProgress(chunk_n))
+        ]
+        if args.hand_engine:
+            pipe_cmd += ['--engine', str(args.hand_engine)]
+        if args.style:
+            pipe_cmd += ['--style', str(args.style)]
+        _, plan_dur, refine_dur, travel_dur, contacts_dur = run_step(1, 'วางนิ้วและจัดท่ามือ', pipe_cmd, kind='own_fused', progress=EngineProgress(chunk_n))
         k = max(0.3, frames / 1000.0)
         measured = {}
         if travel_dur is not None:

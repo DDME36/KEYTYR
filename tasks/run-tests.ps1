@@ -67,7 +67,9 @@ try {
                 'handoff-bundle/hand-solver/test_hand_expression.py',
                 'handoff-bundle/hand-solver/test_travel_shape.py',
                 'handoff-bundle/hand-solver/test_own_gen_travel.py',
-                'handoff-bundle/hand-solver/test_distal_curl.py'
+                'handoff-bundle/hand-solver/test_distal_curl.py',
+                'handoff-bundle/hand-solver/test_motion_audit.py',
+                'handoff-bundle/hand-solver/test_restrike_engines.py'
             )) {
                 & $pyGpu $t
                 if ($LASTEXITCODE -ne 0) { return }

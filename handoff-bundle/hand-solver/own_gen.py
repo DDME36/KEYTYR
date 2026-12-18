@@ -1790,7 +1790,10 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
             }
         cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], W[s], tips, weight, dev, wflex_wave=WF[s], cross_roll_wave=cr_wave, extra_waves=extra_waves)
         stats[s].update(tipOffSpotAtStrikeMaxMm=round(worst * 1000, 2), fitTipErrOnKeyMm=e_on, fitTipErrRestMm=e_rest)
-    cpath = os.path.join(HERE, 'runs-generator', 'refine', f'own-{name}.npz')
+    cache_tag = f'{name}-{motion_profile.ENGINE}-{motion_profile.PERFORMANCE_STYLE}'
+    if not write_output:
+        cache_tag = f'{cache_tag}-{os.getpid()}'
+    cpath = os.path.join(HERE, 'runs-generator', 'refine', f'own-{cache_tag}.npz')
     os.makedirs(os.path.dirname(cpath), exist_ok=True)
     np.savez(cpath, **cache)
     stats['planAndFitS'] = round(time.perf_counter() - c, 1)
