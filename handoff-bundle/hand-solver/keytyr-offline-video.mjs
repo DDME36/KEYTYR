@@ -164,8 +164,8 @@ export async function renderOfflineVideo({ canvas, w, h, fps, frames, drawFrame,
       error: e => { failure = e; },
     });
     aenc.configure(aConfig);
+    const block = 4096, chans = audio.numberOfChannels, rate = audio.sampleRate;
     try {
-      const block = 4096, chans = audio.numberOfChannels, rate = audio.sampleRate;
       for (let at = 0; at < audio.length; at += block) {
         if (failure) throw failure;
         if (cancelled?.()) return;

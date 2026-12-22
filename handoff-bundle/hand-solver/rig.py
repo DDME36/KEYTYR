@@ -45,13 +45,23 @@ def read_glb(path=GLB_PATH):
 
     def accessor(index):
         item = doc['accessors'][index]
-        view = doc['bufferViews'][item['bufferView']]
         comps = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}[item['type']]
         dtype = np.dtype({5126: '<f4', 5125: '<u4', 5123: '<u2', 5121: 'u1'}[item['componentType']])
-        arr = np.ndarray((item['count'], comps), dtype=dtype, buffer=binary,
-                         offset=view.get('byteOffset', 0) + item.get('byteOffset', 0),
-                         strides=(view.get('byteStride', comps * dtype.itemsize), dtype.itemsize))
-        return np.array(arr)
+        def read(spec, count, width, dt):
+            view = doc['bufferViews'][spec['bufferView']]
+            return np.ndarray((count, width), dtype=dt, buffer=binary,
+                              offset=view.get('byteOffset', 0) + spec.get('byteOffset', 0),
+                              strides=(view.get('byteStride', width * dt.itemsize), dt.itemsize))
+        # Sparse morph targets may omit the base buffer entirely.
+        arr = (read(item, item['count'], comps, dtype).copy() if 'bufferView' in item
+               else np.zeros((item['count'], comps), dtype=dtype))
+        if 'sparse' in item:
+            sp = item['sparse']
+            indices = sp['indices']
+            dt = np.dtype({5121: 'u1', 5123: '<u2', 5125: '<u4'}[indices['componentType']])
+            rows = read(indices, sp['count'], 1, dt)[:, 0]
+            arr[rows] = read(sp['values'], sp['count'], comps, dtype)
+        return arr
     return doc, accessor
 
 

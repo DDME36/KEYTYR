@@ -723,7 +723,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0015666387076377342
+            "maxBindDeltaM": 0.00131229373734277
           },
           {
             "name": "Index_MCP_FlexCorrective",
@@ -738,7 +738,7 @@
               65
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.002793120106214106
+            "maxBindDeltaM": 0.0019072730867253852
           },
           {
             "name": "Index_PIP_FlexCorrective",
@@ -753,7 +753,7 @@
               80
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0032679711372010805
+            "maxBindDeltaM": 0.0028118019961372643
           },
           {
             "name": "Index_DIP_FlexCorrective",
@@ -768,7 +768,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.001779589944385075
+            "maxBindDeltaM": 0.0013247305451426692
           },
           {
             "name": "Middle_MCP_FlexCorrective",
@@ -783,7 +783,7 @@
               65
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.003274372451699586
+            "maxBindDeltaM": 0.0022204406054755145
           },
           {
             "name": "Middle_PIP_FlexCorrective",
@@ -798,7 +798,7 @@
               80
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.003598396457855098
+            "maxBindDeltaM": 0.0028311122279321924
           },
           {
             "name": "Middle_DIP_FlexCorrective",
@@ -813,7 +813,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0018361907911645815
+            "maxBindDeltaM": 0.0013894959895626052
           },
           {
             "name": "Ring_MCP_FlexCorrective",
@@ -828,7 +828,7 @@
               65
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0027912985388076697
+            "maxBindDeltaM": 0.0021759536644309174
           },
           {
             "name": "Ring_PIP_FlexCorrective",
@@ -843,7 +843,7 @@
               80
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.003350250074310298
+            "maxBindDeltaM": 0.0026475827135272016
           },
           {
             "name": "Ring_DIP_FlexCorrective",
@@ -858,7 +858,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0017406373652115446
+            "maxBindDeltaM": 0.0012998659557631113
           },
           {
             "name": "Little_MCP_FlexCorrective",
@@ -873,7 +873,7 @@
               65
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.002427165802682099
+            "maxBindDeltaM": 0.0020713297130342022
           },
           {
             "name": "Little_PIP_FlexCorrective",
@@ -888,7 +888,7 @@
               80
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0030747321325018642
+            "maxBindDeltaM": 0.0023865640192323964
           },
           {
             "name": "Little_DIP_FlexCorrective",
@@ -903,7 +903,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.001713147936334101
+            "maxBindDeltaM": 0.0012789579980959332
           }
         ],
         "vertexCount": 48736,
@@ -929,7 +929,7 @@
           [
             0.1581306755542755,
             0.1762423813343048,
-            0.02504780252645242
+            0.022657549015973114
           ]
         ],
         "wrinkle": {
@@ -995,7 +995,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0015659258659476108
+            "maxBindDeltaM": 0.0013112837920235183
           },
           {
             "name": "Index_MCP_FlexCorrective",
@@ -1010,7 +1010,7 @@
               65
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0028238183542144183
+            "maxBindDeltaM": 0.0019072946454387401
           },
           {
             "name": "Index_PIP_FlexCorrective",
@@ -1025,7 +1025,7 @@
               80
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0032413948979405794
+            "maxBindDeltaM": 0.0028119064304135463
           },
           {
             "name": "Index_DIP_FlexCorrective",
@@ -1040,7 +1040,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0018023496207474215
+            "maxBindDeltaM": 0.0013423109713083443
           },
           {
             "name": "Middle_MCP_FlexCorrective",
@@ -1055,7 +1055,7 @@
               65
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0032758073634371987
+            "maxBindDeltaM": 0.0022204406054755145
           },
           {
             "name": "Middle_PIP_FlexCorrective",
@@ -1070,7 +1070,7 @@
               80
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0036350985613447574
+            "maxBindDeltaM": 0.0028673128489863737
           },
           {
             "name": "Middle_DIP_FlexCorrective",
@@ -1085,7 +1085,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0018472380166985208
+            "maxBindDeltaM": 0.001398051381249503
           },
           {
             "name": "Ring_MCP_FlexCorrective",
@@ -1100,7 +1100,7 @@
               65
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0027918547755638214
+            "maxBindDeltaM": 0.0021759534390667
           },
           {
             "name": "Ring_PIP_FlexCorrective",
@@ -1115,7 +1115,7 @@
               80
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0033633168863337363
+            "maxBindDeltaM": 0.002644532550798253
           },
           {
             "name": "Ring_DIP_FlexCorrective",
@@ -1130,7 +1130,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.001726921525452344
+            "maxBindDeltaM": 0.0012877973605427558
           },
           {
             "name": "Little_MCP_FlexCorrective",
@@ -1145,7 +1145,7 @@
               65
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.002314872442741528
+            "maxBindDeltaM": 0.002071313454975686
           },
           {
             "name": "Little_PIP_FlexCorrective",
@@ -1160,7 +1160,7 @@
               80
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.0030138985606310833
+            "maxBindDeltaM": 0.002345949862220994
           },
           {
             "name": "Little_DIP_FlexCorrective",
@@ -1175,7 +1175,7 @@
               60
             ],
             "weightFunction": "smoothstep",
-            "maxBindDeltaM": 0.001680358895984357
+            "maxBindDeltaM": 0.0012542926657645064
           }
         ],
         "vertexCount": 48842,
@@ -1201,7 +1201,7 @@
           [
             -0.032607346135391825,
             0.1762397289276123,
-            0.024950449159470957
+            0.022664990981764964
           ]
         ],
         "wrinkle": {
@@ -1246,7 +1246,7 @@
     "skinWeightsNormalizedToFourInfluences": true,
     "recalibrationRequired": false,
     "invalidateMotionCache": false,
-    "details": "Natural 6: sectional fingers, palm arch, adaptive skin, palm and thumb splay."
+    "details": "Natural 6: blended metacarpal caps, flexion lift control, palm arch and thumb splay."
   },
   "sourceHashes": {
     "hands-v7.glb": "754b5c56902987169f4cc2254d6c7013c8696247d1a7928c8d1bf03aa12e8ad9",

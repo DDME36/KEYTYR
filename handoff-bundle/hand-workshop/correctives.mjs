@@ -43,11 +43,51 @@ function palmResponse(THREE, hand, bones, mesh) {
   };
 }
 
+// Natural 4–6 share a base colour atlas. A pale highlight painted inside the
+// fourth web and streaks on the proximal shafts otherwise stay put in shadow.
+// Reject only low-chroma outliers in that part of the rest mesh, before lighting.
+function restoreFingerTone(shader, responsive, pigment) {
+  if (!responsive) {
+    shader.vertexShader = 'varying vec3 vRestMM;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nvRestMM = position * 1000.;');
+    shader.fragmentShader = 'varying vec3 vRestMM;\n' + shader.fragmentShader;
+  }
+  if (pigment) {
+    shader.defines.WELDED_SKIN = 1;
+    shader.vertexShader = 'attribute vec4 _pigment; varying vec4 vPigment;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        vPigment = vec4(pow((_pigment.rgb+.055)/1.055,vec3(2.4)), _pigment.a);
+      `);
+    shader.fragmentShader = 'varying vec4 vPigment;\n' + shader.fragmentShader;
+  }
+  shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+    #include <map_fragment>
+    #ifdef WELDED_SKIN
+    float seam = smoothstep(.025,.93,vPigment.a);
+    diffuseColor.rgb = mix(diffuseColor.rgb,vPigment.rgb*diffuse,seam);
+    #endif
+    float shaft = smoothstep(73.,91.,-vRestMM.z)*(1.-smoothstep(127.,141.,-vRestMM.z))
+                * smoothstep(51.,66.,abs(vRestMM.x));
+    vec3 web = (vec3(abs(vRestMM.x),vRestMM.yz)-vec3(130.,10.,-98.))/vec3(9.,8.,12.);
+    float recess = 1.-smoothstep(.32,1.38,dot(web,web));
+    float pale = diffuseColor.b/max(.001,diffuseColor.r);
+    float repair = shaft*smoothstep(.34,.59,pale+.097*recess);
+    vec3 tone = mix(vec3(.395,.197,.132),vec3(.315,.146,.095),recess);
+    diffuseColor.rgb = mix(diffuseColor.rgb,tone,repair);
+  `);
+}
+
 // Natural 5 uses pairs (coverage, morph index) for a flexed knuckle and a loaded pad.
 // Resolve at vertices before interpolation so neighbouring fingers never share a morph.
-function skinResponse(shader, sculpted) {
+function skinResponse(shader, sculpted, seven) {
+  if (seven) shader.defines.NATURAL_SEVEN = 1;
   if (sculpted) shader.defines.NATURAL_SIX = 1;
   shader.vertexShader = `
+    #ifdef NATURAL_SEVEN
+    attribute vec2 _dermis;
+    varying vec2 vDermis;
+    #endif
     attribute vec4 _tissue;
     attribute vec4 _plate;
     attribute vec4 _crease;
@@ -58,6 +98,9 @@ function skinResponse(shader, sculpted) {
   ` + shader.vertexShader.replace('#include <begin_vertex>', `
     #include <begin_vertex>
     vRestMM = position * 1000.;
+    #ifdef NATURAL_SEVEN
+    vDermis = _dermis;
+    #endif
     vCrease = vec4((_crease.xy - .5)*36., _crease.zw);
     vPlate = vec4((_plate.xy - .5)*5., _plate.z, _plate.w*8.);
     #ifdef NATURAL_SIX
@@ -69,6 +112,9 @@ function skinResponse(shader, sculpted) {
                    _tissue.z, _tissue.z * morphTargetInfluences[int(_tissue.w * 255. + .5)]);
   `);
   shader.fragmentShader = `
+    #ifdef NATURAL_SEVEN
+    varying vec2 vDermis;
+    #endif
     varying vec4 vCrease;
     varying vec4 vPlate;
     varying vec4 vTissue;
@@ -93,7 +139,7 @@ function skinResponse(shader, sculpted) {
       RE_Direct_Physical(light, pos, N, V, Nc, mat, result);
       float cosine = dot(N, light.direction);
       #ifdef NATURAL_SIX
-      vec3 width = vec3(.42,.30,.245) * (1. + .44*vTissue.z);
+      vec3 width = vec3(.475,.35,.31) * (1. + .38*vTissue.z);
       #else
       vec3 width = vec3(.36, .232, .175) * (1. + .36*vTissue.z);
       #endif
@@ -130,27 +176,72 @@ function skinResponse(shader, sculpted) {
     float footprint = max(length(dFdx(st)), length(dFdy(st)));
     float grain = (.7*skinGrain(st*1.88)+.3*skinGrain(st*3.87)) * (1.-smoothstep(.15,.60,footprint)) * (1.-nail);
     float warmth = skinGrain(st*.074)+.43*skinGrain(st*.228);
-    diffuseColor.rgb *= vec3(1.072, 1.17, 1.155) + warmth*vec3(.027,.033,.022)
-      + taut*vec3(.052,.13,.112) + vTissue.z*vec3(.105,.016,.051);
-    diffuseColor.rgb *= 1.+.049*grain;
+    // Bind-space detail stays attached to moving skin. A second projection
+    // keeps pores visible along finger flanks where the dorsal chart flattens.
+    vec2 flankUV = vRestMM.yz + vRestMM.x*vec2(-.38,.31);
+    float micro = skinGrain(flankUV*2.35)*(1.-smoothstep(.15,.53,length(fwidth(flankUV))));
+    grain = (.75*grain+.52*micro*(1.-nail));
+    float pores = smoothstep(.12,.41,grain);
+    float flush = vTissue.z*(1.-.43*press) + .24*vTissue.x;
+    diffuseColor.rgb *= vec3(1.056,1.19,1.31) + warmth*vec3(.082,.049,.030)
+      + taut*vec3(.034,.081,.077) + flush*vec3(.098,-.036,.064);
+    diffuseColor.rgb *= 1.+.089*grain-.058*pores;
+    // Broader shallow folds over the knuckles, narrower branching folds
+    // between phalanges. Each patch follows its own flex corrective.
+    float jointId = vCrease.w*16.;
+    float family = mod(jointId,3.);
+    float pip = max(0.,1.-abs(family-1.))*smoothstep(1.5,2.5,jointId);
+    float dip = max(0.,1.-abs(family-2.));
+    vec2 local = vCrease.xy;
+    float bend = clamp(taut/max(.15,vTissue.x),0.,1.);
+    #ifdef NATURAL_SEVEN
+    // Feathered, tapering arcs. Fade before two joint charts meet.
+    float extent = mix(8.8,5.6,dip);
+    float zone = smoothstep(.26,.82,vCrease.z)*(1.-.88*bend)*(1.-nail);
+    float arc = (local.y+.024*local.x*local.x+.42*skinGrain(st*.21))/(1.+.28*bend);
+    float taper = 1.-smoothstep(.24,1.,abs(local.x)/extent);
+    float mainFold = exp(-pow(abs(arc+.62-.14*local.x)/(.45+.27*taper),2.));
+    float branch = exp(-pow(abs(arc-1.26+.11*local.x+.037*local.x*local.x)/.48,2.));
+    float folds = zone*taper*(.43+.57*pip+.34*dip)
+      *(.86*mainFold+.58*branch*smoothstep(-4.,2.,local.x))*(1.-smoothstep(.37,1.4,fwidth(arc)));
+    // The tissue tint is anchored to the same vertices as the dorsal arch.
+    diffuseColor.rgb *= 1.+vDermis.x*vec3(-.163,.008,.075)+vDermis.y*vec3(-.013,.015,.026);
+    diffuseColor.rgb *= 1.-.067*folds;
+    #else
+    float seed = jointId*2.37;
+    float arc = local.y+.036*local.x*local.x + .52*skinGrain(local*.26+seed);
+    float zone = smoothstep(.15,.84,vCrease.z)*(1.-.83*bend)*(1.-nail);
+    float q = arc*(.59+.24*pip+.41*dip)/(1.+.32*bend);
+    float mask = 1.-smoothstep(.24,.95,fwidth(q));
+    float valleys = skinGrain(vec2(local.x*.215,q)+seed);
+    float forks = skinGrain(vec2(local.x*.42,q*1.78+.36*local.x)-seed);
+    float folds = zone*mask*(smoothstep(-.06,.46,valleys+.15*forks)
+                  +.33*smoothstep(.12,.42,forks)*smoothstep(-.34,.10,valleys));
+    diffuseColor.rgb *= 1.-.088*folds;
+    #endif
     // Replace the painted cuticle in the shared base map, including its old
     // highlight outside the new plate. Blend back into the real fingertip.
     float root = 1.-smoothstep(-1.,-.35,xy.y);
-    float fold = dorsal*(1.-smoothstep(.4+.70*root,2.40+1.54*root,sdf));
-    vec3 nailSkin = vec3(.724,.345,.237)+warmth*vec3(.04,.028,.016);
-    diffuseColor.rgb = mix(diffuseColor.rgb,nailSkin,.96*fold);
-    float line = xy.y+.22*xy.x*xy.x + .014*warmth;
-    rim = smoothstep(.778-aa*.11,.876+aa*.11,line);
-    moon = 1.-smoothstep(-.87,-.60,xy.y+.49*xy.x*xy.x);
+    float fold = dorsal*(1.-smoothstep(.52+.95*root,3.08+2.36*root,sdf));
+    vec3 nailSkin = vec3(.528,.239,.194)+warmth*vec3(.055,.035,.027)+.032*grain;
+    diffuseColor.rgb = mix(diffuseColor.rgb,nailSkin,.91*fold);
+    float line = xy.y+.155*xy.x*xy.x + .019*warmth;
+    rim = smoothstep(.806-aa*.13,.956+aa*.13,line);
+    moon = 1.-smoothstep(-.88,-.63,xy.y+.51*xy.x*xy.x);
     float side = smoothstep(.45,.97,abs(xy.x));
-    vec3 bed = mix(vec3(.748,.325,.334),vec3(.96,.532,.48),.48+.28*xy.y);
-    bed *= 1.-.14*side;
-    bed = mix(bed,vec3(.99,.842,.748),.75*rim+.23*moon);
-    bed = mix(bed,vec3(.97,.65,.55),press*(.07+.22*smoothstep(-.5,.6,xy.y)));
+    // Translucent pink bed, darker lateral folds, thin ivory edge. Lighten the
+    // distal bed under pressure while the surrounding tissue stays flushed.
+    vec3 bed = mix(vec3(.655,.267,.306),vec3(.862,.468,.492),.53+.32*xy.y);
+    bed *= 1.-.145*side + .051*warmth;
+    float fibres = skinGrain(xy*vec2(26.,2.4)+.08*warmth);
+    float stria = fibres*(1.-smoothstep(.09,.29,footprint));
+    bed *= 1.+.051*stria;
+    bed = mix(bed,vec3(.954,.785,.702),.75*rim+.24*moon);
+    bed = mix(bed,vec3(.952,.623,.584),press*(.078+.36*smoothstep(-.42,.55,xy.y)));
     float lip = cuticle*(1.-smoothstep(.5,.92,xy.y));
-    diffuseColor.rgb = mix(diffuseColor.rgb,bed,.96*nail);
-    diffuseColor.rgb *= 1.-.14*lip;
-    roughnessFactor = mix(mix(clamp(roughnessFactor*.81-.045*taut+.094*grain,.45,.70),.54,fold), .274+.079*side, nail);
+    diffuseColor.rgb = mix(diffuseColor.rgb,bed,.91*nail);
+    diffuseColor.rgb *= 1.-.109*lip;
+    roughnessFactor = mix(mix(clamp(roughnessFactor*.83-.042*taut+.12*grain+.048*folds+.035*zone,.485,.72),.535,fold), .287+.087*side+.045*stria, nail);
     #else
     diffuseColor.rgb *= vec3(1.025, 1.165, 1.236);
     diffuseColor.rgb *= vec3(1.) + vTissue.x * vec3(.035,.012,.004)
@@ -168,8 +259,8 @@ function skinResponse(shader, sculpted) {
   `).replace('#include <clearcoat_normal_fragment_begin>', `
     // Surface gradient from a rounded bed and shallow nail fold, in millimetres.
     #ifdef NATURAL_SIX
-    float relief = nail*(.26-.21*xy.x*xy.x-.135*xy.y*xy.y)-lip*.052+grain*.023;
-    relief += .056*exp(-pow(abs(sdf-.46)/(.41+aa),2.))*dorsal*(1.-rim);
+    float relief = nail*(.21-.186*xy.x*xy.x-.122*xy.y*xy.y+.006*stria)-lip*.038+grain*.028-.013*pores;
+    relief += .042*exp(-pow(abs(sdf-.46)/(.46+aa),2.))*dorsal*(1.-rim);
     #else
     float relief = nail*(.16-.16*xy.x*xy.x)-cuticle*.054 + grain*.022;
     #endif
@@ -180,7 +271,15 @@ function skinResponse(shader, sculpted) {
     vec2 foldUV = crease*vec2(.33,1.02)+vCrease.w*47.;
     float visible = 1.-smoothstep(.48,1.3,length(fwidth(foldUV)));
     float rolls = skinGrain(foldUV)+.39*skinGrain(foldUV*1.66+vec2(0.,.21*crease.x));
+    #ifdef NATURAL_SIX
+    #ifdef NATURAL_SEVEN
+    relief += .016*rolls*visible*zone - .088*folds;
+    #else
+    relief += .045*rolls*visible*zone - (.056+.018*pip-.013*dip)*folds;
+    #endif
+    #else
     relief += .084*rolls*visible*smoothstep(.14,.88,vCrease.z)*(1.-.87*taut);
+    #endif
     vec3 sx = dFdx(-vViewPosition)*1000., sy = dFdy(-vViewPosition)*1000.;
     vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
     float det = dot(sx, r1);
@@ -193,9 +292,9 @@ function skinResponse(shader, sculpted) {
     // Broad studio strip reflected by the curved keratin. Drive the sheen
     // with the actual view/normal so it rolls away when the wrist turns.
     vec3 reflection = reflect(-normalize(vViewPosition),normal);
-    float ribbon = exp(-pow(abs(reflection.x+.16*reflection.y-.16)/.115,2.)
-                       -pow(abs(reflection.y-.57)/.53,2.));
-    reflectedLight.indirectSpecular += .135*nail*ribbon*vec3(1.,.94,.91);
+    float ribbon = exp(-pow(abs(reflection.x+.16*reflection.y-.16)/.166,2.)
+                       -pow(abs(reflection.y-.57)/.57,2.));
+    reflectedLight.indirectSpecular += .15*nail*ribbon*vec3(1.,.94,.91);
     #endif
   `);
 }
@@ -209,12 +308,15 @@ export async function setupCorrectives(THREE, model, manifest, bones, rest, asse
     const mesh = model.getObjectByName(spec.meshName);
     if (!mesh?.isSkinnedMesh || !mesh.morphTargetDictionary) throw Error('Missing corrective mesh ' + spec.meshName);
     const wrinkle = spec.wrinkle;
-    const sculpted = manifest.appearance === 'natural6';
+    const seven = manifest.appearance === 'natural7';
+    const sculpted = seven || manifest.appearance === 'natural6';
     const responsive = sculpted || manifest.appearance === 'natural5';
     if (responsive && !['_tissue','_plate','_crease'].every(name => mesh.geometry.hasAttribute(name))) {
       throw Error('Skin attributes missing on ' + spec.meshName);
     }
     const detailed = photoSurface && manifest.revision === 'blender-hands-v8';
+    const sharedAtlas = !detailed && wrinkle.flexedNormal.startsWith('natural4-');
+    const pigment = sharedAtlas && mesh.geometry.hasAttribute('_pigment');
     const surface = 'skin-' + side.toLowerCase() + '-dorsal-';
     const files = [detailed ? surface+'flex.png' : wrinkle.flexedNormal, ...wrinkle.maskTextures];
     if (detailed) files.push(surface+'rest.png',surface+'color.png');
@@ -263,9 +365,16 @@ export async function setupCorrectives(THREE, model, manifest, bones, rest, asse
       ${spread ? 'wrinkleWeight = mix(wrinkleWeight, fingerSpread, vHandBack);' : ''}
       vec3 mapN = mix(texture2D(normalMap,vNormalMapUv).xyz,
                       texture2D(flexedNormal,vNormalMapUv).xyz,wrinkleWeight)*2.0-1.0;
+      #ifdef WELDED_SKIN
+      // Use the continuous geometric normal where UV tangent frames disagree.
+      mapN = mix(mapN, vec3(0.,0.,1.), seam);
+      #endif
       #ifdef NATURAL_SIX
       // Remove the baked plate's old ridge. Only the new bed supplies relief here.
       mapN = mix(mapN, vec3(0.,0.,1.), fold);
+      #ifdef NATURAL_SEVEN
+      mapN.xy *= 1.-.83*smoothstep(.06,.55,vCrease.z);
+      #endif
       #endif`);
     material.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms);
@@ -277,18 +386,25 @@ export async function setupCorrectives(THREE, model, manifest, bones, rest, asse
       }
       shader.fragmentShader = declarations.join('\n') + '\n' +
         shader.fragmentShader.replace('#include <normal_fragment_maps>', normalCode);
-      if (responsive) skinResponse(shader, sculpted);
+      if (responsive) skinResponse(shader, sculpted, seven);
+      if (sharedAtlas) restoreFingerTone(shader, responsive, pigment);
     };
-    material.customProgramCacheKey = () => 'piano-wrinkles-' + count + (spread ? '-photo' : '') + (responsive ? '-' + manifest.appearance : '');
+    material.customProgramCacheKey = () => 'piano-wrinkles-' + count + (spread ? '-photo' : '')
+      + (sharedAtlas ? '-skin4' : '') + (pigment ? '-welded' : '') + (responsive ? '-' + manifest.appearance : '');
     material.needsUpdate = true;
     // Register extra textures so the inspector's existing model disposal releases them.
     textures.forEach((texture, i) => material['jointDetailTexture' + i] = texture);
     const palm = sculpted ? palmResponse(THREE, manifest.hands[side], bones, mesh) : null;
-    setups.push({mesh, spec, weightVectors, uniforms, spread, palm});
+    const extensors = seven ? [2,3,4,5].map(i=>{
+      const finger = manifest.hands[side].fingers[i], ids = mesh.morphTargetDictionary;
+      return {out:ids['Extensor_'+i], base:ids[finger.name+'_MCP_FlexCorrective'],
+              mid:ids[finger.name+'_PIP_FlexCorrective']};
+    }) : null;
+    setups.push({mesh, spec, weightVectors, uniforms, spread, palm, extensors});
   }
   const delta = new THREE.Quaternion();
   return () => {
-    for (const {mesh, spec, weightVectors, uniforms, spread, palm} of setups) {
+    for (const {mesh, spec, weightVectors, uniforms, spread, palm, extensors} of setups) {
       palm?.();
       if (spread) uniforms.fingerSpread.value = spread();
       weightVectors.forEach(vector => vector.set(0, 0, 0));
@@ -300,6 +416,17 @@ export async function setupCorrectives(THREE, model, manifest, bones, rest, asse
         mesh.morphTargetInfluences[index] = value;
         weightVectors[Math.floor(i / 3)].setComponent(i % 3, value);
       });
+      if (extensors) {
+        const w = mesh.morphTargetInfluences;
+        const load = i => .08+.55*(1-w[extensors[i].base])+.24*(1-w[extensors[i].mid])
+                           +.13*w[mesh.morphTargetDictionary.PalmFan];
+        // Share part of the recruitment around the ring finger. Only the
+        // skin moves. The joint rotations and fingertip IK remain untouched.
+        w[extensors[0].out] = .96*load(0)+.04*load(1);
+        w[extensors[1].out] = .88*load(1)+.12*load(2);
+        w[extensors[2].out] = .71*load(2)+.16*load(1)+.13*load(3);
+        w[extensors[3].out] = .84*load(3)+.16*load(2);
+      }
     }
   };
 }

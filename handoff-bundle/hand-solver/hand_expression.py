@@ -270,6 +270,11 @@ def _gesture(x, solver, events, times, dt, kb, style):
 
 def apply_expression(motion, poses, solvers, sch, kb, style=None):
     """Shape a pristine solved take in place, before its final quaternion bake."""
+    if motion_profile.IS_V6:
+        req = (style or '').strip().lower()
+        if req and req != 'off':
+            raise ValueError(f"Engine 'v6' does not support legacy hand_expression touch={style!r}; use 'off'")
+        return {'style': 'off', 'skippedForV6': True}
     style = style or motion_profile.touch_style()
     if style == 'off' or len(sch.times) < 3:
         return {'style': 'off'}

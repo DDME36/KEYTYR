@@ -584,19 +584,21 @@ let startT = Number(params.get('t')) || 0;
 window.studioPlayhead = () => (analysis ? playhead : startT);   // before the song is loaded, the time it was asked to open at
 window.studioSeek = t => { if (analysis) seek(t, true); else startT = t; };
 window.studioPause = () => { if (playing) togglePlay(); };
-let pendingRebake = false, pendingAutoFix = false, pendingRange = null, pendingLabel = '';   // asked before the song finished loading
+let pendingRebake = false, pendingAutoFix = false, pendingRange = null, pendingLabel = '', pendingHandEngine = '', pendingPerfStyle = '';   // asked before the song finished loading
 // the app's "Generate hands" dialog may ask to fix unplayable notes first (same as the "แก้อัตโนมัติ" button), and may ask
 // for one part only ({start, end} in song seconds: "try this part first")
-async function buildWholeSong(autoFix, range = null, label = '') {
+async function buildWholeSong(autoFix, range = null, label = '', handEngine = '', performanceStyle = '') {
   if (autoFix) { try { await $('auto-optimize').onclick?.(); } catch (e) { console.warn(e); } }
-  return startRebake(!!range, range, label);
+  return startRebake(!!range, range, label, handEngine, performanceStyle);
 }
 window.studioHasEdits = () => mutedSet.size > 0 || handOverrides.size > 0 || hasTrim();   // true sends the app's build through studioRebake
 window.studioRebake = (opts = {}) => {
   const range = Number.isFinite(opts.start) && Number.isFinite(opts.end) && opts.end > opts.start ? { start: opts.start, end: opts.end } : null;
   const label = typeof opts.label === 'string' ? opts.label.trim() : '';
-  if (analysis) buildWholeSong(!!opts.autoFix, range, label);
-  else { pendingRebake = true; pendingAutoFix = !!opts.autoFix; pendingRange = range; pendingLabel = label; }
+  const handEngine = typeof opts.handEngine === 'string' ? opts.handEngine.trim().toLowerCase() : '';
+  const performanceStyle = typeof opts.performanceStyle === 'string' ? opts.performanceStyle.trim().toLowerCase() : '';
+  if (analysis) buildWholeSong(!!opts.autoFix, range, label, handEngine, performanceStyle);
+  else { pendingRebake = true; pendingAutoFix = !!opts.autoFix; pendingRange = range; pendingLabel = label; pendingHandEngine = handEngine; pendingPerfStyle = performanceStyle; }
 };     // leaving the editor tab must not leave its music playing
 const clock = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const plain = text => {
@@ -1109,7 +1111,7 @@ function formatBakeSec(sec) {
 }
 if ($('bake-collapse')) $('bake-collapse').onclick = () => $('bake-banner').classList.toggle('collapsed');
 
-async function startRebake(windowOnly, range = null, titleOverride = '') {
+async function startRebake(windowOnly, range = null, titleOverride = '', handEngine = '', performanceStyle = '') {
   if (!analysis) return;
   let startT = range ? range.start : Math.max(0, playhead - 5.0);
   let endT = range ? range.end : Math.min(analysis.duration || (playhead + 5.0), playhead + 5.0);
@@ -1120,6 +1122,8 @@ async function startRebake(windowOnly, range = null, titleOverride = '') {
   const ranged = windowOnly || hasTrim();
   const rawTitle = (titleOverride || analysis.name || 'studio-edit').replace(/\.midi?$/i, '').trim();
   const label = rawTitle || 'studio-edit';
+  const reqEng = (handEngine || params.get('engine') || '').trim().toLowerCase();
+  const reqSty = (performanceStyle || params.get('style') || '').trim().toLowerCase();
   const payload = {
     notes: analysis.notes,
     pedals: analysis.pedals || [],
@@ -1129,6 +1133,8 @@ async function startRebake(windowOnly, range = null, titleOverride = '') {
     label,
     isTrial: !!windowOnly,
     rangeLabel: ranged ? `${clock(startT)}–${clock(endT)}` : '',
+    ...(reqEng ? { handEngine: reqEng } : {}),
+    ...(reqSty ? { performanceStyle: reqSty } : {}),
   };
   if (ranged) {
     payload.start = startT;
@@ -1560,7 +1566,7 @@ if (params.has('upload')) {
   else $('issue-list').textContent = data.error || st('errOpenMidi');
 } else if ($('fixture').value) await loadMotionFixture($('fixture').value);
 if (startT > 0) seek(startT, true);
-if (pendingRebake) buildWholeSong(pendingAutoFix, pendingRange, pendingLabel);
+if (pendingRebake) buildWholeSong(pendingAutoFix, pendingRange, pendingLabel, pendingHandEngine, pendingPerfStyle);
 window.frameElement?.dispatchEvent(new Event('studio-ready'));
 </script>
 </body>

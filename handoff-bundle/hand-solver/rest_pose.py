@@ -19,13 +19,16 @@ import motion_profile
 
 RESTPOSE = motion_profile.RESTPOSE
 REST_V2 = motion_profile.REST_V2
+REST_V5 = motion_profile.REST_V5
 
 LEAD_IN_S = 2.5          # own_gen: at least this much time before the first note (frames start at a negative time)
 TIP_CLEAR_M = 0.004      # resting fingertips stay at least this far above the white key tops
 BLK_KEY_Z_M = -0.040     # front edge of the black-key zone (+Z toward player)
-BLK_CLEAR_M = 0.0165     # 12.5 mm black key top + 4.0 mm clearance
+BLK_CLEAR_M = 0.0165     # 12.5 mm black key top + 4.0 mm clearance (V2)
+BLK_CLEAR_V5_M = 0.0136  # V5: allow poised resting fingertips to drape gently near black-key crown (+1.1 mm)
 SOFT_GAP_S = 1.5         # short gaps inside the song get a partial soft hover-relax (v2)
-MIN_GAP_S = 4.0          # full rest gap threshold
+SOFT_GAP_V5_S = 1.15     # V5: mid-song poised hover starts cleanly on shorter musical breaths too
+MIN_GAP_S = 4.0          # full rest gap threshold (v2)
 MARGIN_S = 0.25          # untouched time after a release and before an approach
 SETTLE_S = 0.9           # easing into the full rest pose after a release
 RETURN_S = 1.1           # easing back before the next approach
@@ -74,6 +77,47 @@ REST_FLEX_DEG = (
 # In the v8 rig, abd=0 fans fingers wide; pull fingers 2-5 softly together toward these angles at rest.
 REST_ABD_DEG = {'L': (-14.0, 0.0, 7.0, 6.0), 'R': (14.0, 0.0, -7.0, -6.0)}
 FOLD = 0.5               # v1 fallback only
+
+# V5 Contextual Multi-Style Rest & Prepared-Hover Archetypes:
+# Instead of always retreating 7.2 cm off the keyboard on every pause, mid-song gaps stay poised over/near
+# the upcoming keys and glide early into position, while starts, tails, and long rests vary cohesively.
+REST_STYLES_V5 = {
+    'poised_hover': {
+        'back_m': 0.012, 'up_m': 0.007, 'arc_m': 0.006,
+        'pitch_deg': 1.2, 'wflex_deg': -1.2, 'roll_deg': 1.8, 'wdev_lead_deg': 1.5,
+        'thumb_flex': (7.5, 11.0, 8.0), 'thumb_abd': 2.5, 'thumb_roll': 6.0,
+        'flex': {2: (11.5, 17.5, 8.5), 3: (12.5, 18.5, 9.0), 4: (14.5, 20.0, 9.5), 5: (17.5, 21.5, 10.0)},
+        'abd_scale': 0.78, 'anticipate': 0.85, 'home_drift': 0.0, 'breath': 0.55,
+    },
+    'key_lip_rest': {
+        'back_m': 0.028, 'up_m': -0.003, 'arc_m': 0.008,
+        'pitch_deg': 3.5, 'wflex_deg': 1.1, 'roll_deg': 3.5, 'wdev_lead_deg': 2.2,
+        'thumb_flex': (8.5, 12.0, 9.0), 'thumb_abd': 2.0, 'thumb_roll': 8.0,
+        'flex': {2: (9.5, 14.5, 6.5), 3: (11.5, 16.5, 7.5), 4: (14.5, 19.0, 8.5), 5: (18.0, 21.5, 9.5)},
+        'abd_scale': 0.90, 'anticipate': 0.65, 'home_drift': 0.0, 'breath': 0.78,
+    },
+    'angled_ready': {
+        'back_m': 0.044, 'up_m': -0.005, 'arc_m': 0.011,
+        'pitch_deg': 4.2, 'wflex_deg': 0.4, 'roll_deg': 4.8, 'wdev_lead_deg': 3.8,
+        'thumb_flex': (9.0, 12.5, 9.5), 'thumb_abd': 2.2, 'thumb_roll': 8.5,
+        'flex': {2: (10.5, 15.5, 7.0), 3: (13.0, 18.5, 8.0), 4: (16.5, 21.0, 9.5), 5: (21.0, 24.0, 10.5)},
+        'abd_scale': 0.95, 'anticipate': 0.74, 'home_drift': 0.06, 'breath': 0.85,
+    },
+    'poised_start': {
+        'back_m': 0.036, 'up_m': 0.002, 'arc_m': 0.009,
+        'pitch_deg': 2.6, 'wflex_deg': -0.6, 'roll_deg': 2.8, 'wdev_lead_deg': 0.0,
+        'thumb_flex': (8.0, 11.5, 8.5), 'thumb_abd': 2.2, 'thumb_roll': 7.0,
+        'flex': {2: (11.0, 17.0, 8.0), 3: (12.5, 18.5, 8.5), 4: (15.0, 20.0, 9.0), 5: (18.5, 22.0, 9.5)},
+        'abd_scale': 0.86, 'anticipate': 0.0, 'home_drift': 0.0, 'breath': 0.75,
+    },
+    'settled_rest': {
+        'back_m': 0.064, 'up_m': -0.008, 'arc_m': 0.014,
+        'pitch_deg': 5.8, 'wflex_deg': 1.8, 'roll_deg': 5.2, 'wdev_lead_deg': 2.0,
+        'thumb_flex': (9.5, 13.0, 10.0), 'thumb_abd': 2.0, 'thumb_roll': 9.2,
+        'flex': {2: (10.5, 15.0, 6.5), 3: (13.0, 17.5, 7.5), 4: (16.5, 20.5, 9.0), 5: (20.5, 23.5, 10.0)},
+        'abd_scale': 1.0, 'anticipate': 0.45, 'home_drift': 0.18, 'breath': 1.0,
+    },
+}
 
 # Subtle sympathetic sway when the opposite hand plays across the keyboard.
 PEER_SIGMA_S = 0.45
@@ -286,6 +330,164 @@ def _peer_sway(peer_x, step):
     return np.column_stack((dx, dy))
 
 
+def _select_rest_style_v5(gap_idx, a, b, first, last, dx_next, side):
+    """Deterministically choose a cohesive pianist rest/hover archetype for one gap."""
+    gap = float(b - a)
+    h = (gap_idx * 37 + (11 if side == 'R' else 3) + int(round(max(0.0, a) * 5.0))) % 3
+    if first:
+        if gap < 3.6:
+            return 'poised_start'
+        return ('poised_start', 'key_lip_rest', 'settled_rest')[h]
+    if last:
+        if gap < 2.6:
+            return 'key_lip_rest'
+        return 'settled_rest'
+    # Mid-song pause: keep hands engaged near/over the upcoming keys instead of always retreating 7 cm!
+    if gap < 2.6:
+        return 'poised_hover'
+    if gap < 5.0:
+        if abs(dx_next) > 0.11:
+            return 'angled_ready' if h != 0 else 'poised_hover'
+        return ('poised_hover', 'key_lip_rest', 'angled_ready')[h]
+    if gap < 7.2:
+        return 'angled_ready' if (abs(dx_next) > 0.08 or h != 1) else 'key_lip_rest'
+    return 'settled_rest'
+
+
+def _apply_rest_v5_side(x, times, busy, step, side, peer_off, solver):
+    """Apply V5 multi-style contextual rest & early prepared hover to one hand in-place -> report dict."""
+    n = len(x)
+    t_start, t_end = times[0], times[-1]
+    edges = [t_start] + [v for span in busy for v in span] + [t_end]
+    sign = 1.0 if side == 'L' else -1.0
+    side_phase = SIDE_PHASE_S.get(side, 0.0)
+    y = x.copy()
+    w_all = np.zeros(n)
+    style_counts = {}
+    soft_frames = 0
+    for g_idx, k in enumerate(range(0, len(edges), 2)):
+        a, b = edges[k], edges[k + 1]
+        first, last = (k == 0), (k == len(edges) - 2)
+        if not busy:
+            first = last = True
+        gap = b - a
+        avail = max(0.0, gap - (0.0 if first else MARGIN_S) - (0.0 if last else MARGIN_S))
+        if (not first and not last and gap < SOFT_GAP_V5_S) or avail < 0.30:
+            continue
+        i_a = int(np.clip(round(((a if first else a + MARGIN_S) - t_start) / step), 0, n - 1))
+        i_b = int(np.clip(round(((b if last else b - MARGIN_S) - t_start) / step), 0, n - 1))
+        if i_b <= i_a + 2:
+            continue
+        dx_next = 0.0 if (first or last) else float(x[i_b, 0] - x[i_a, 0])
+        style_name = _select_rest_style_v5(g_idx, a, b, first, last, dx_next, side)
+        st = REST_STYLES_V5[style_name]
+        # Smooth continuous amplitude ramp on short mid-song pauses (no jump at 1.15s)
+        if first or last:
+            peak = 1.0
+            settle = min(SETTLE_S, avail * 0.45)
+            ret = min(RETURN_S, avail * 0.50)
+        else:
+            u_g = float(smooth((gap - SOFT_GAP_V5_S) / 1.10))
+            peak = 0.45 + 0.55 * u_g
+            settle = min(0.45 + 0.35 * u_g, avail * 0.40)
+            ret = min(0.55 + 0.40 * u_g, avail * 0.45)
+        seg = slice(i_a, i_b + 1)
+        ts = times[seg]
+        ww = _gap_envelope(ts, a, b, first, last, MARGIN_S, MARGIN_S, settle, ret, peak)
+        lag = min(FINGER_LAG_S * 0.85, max(0.0, avail - settle - ret) * 0.35)
+        wf = _gap_envelope(ts, a, b, first, last, MARGIN_S + lag, MARGIN_S, settle, max(0.30, ret - 0.5 * lag), peak)
+        wf = np.where(ww > 0, wf, 0.0)
+        if not (ww > 1e-4).any():
+            continue
+        style_counts[style_name] = style_counts.get(style_name, 0) + 1
+        if style_name != 'settled_rest':
+            soft_frames += int((ww > 1e-4).sum())
+        w_all[seg] = np.maximum(w_all[seg], ww)
+
+        # 1) Early prepared hover: glide smoothly toward upcoming note's X (and subtle Z) early in mid-song gaps,
+        #    so the hand waits poised over the next register rather than retreating and lunging back at the end.
+        seg_y = y[seg].copy()
+        ant = float(st['anticipate'])
+        if (not first) and (not last) and ant > 0.0 and avail > 0.55:
+            t0_g = a + MARGIN_S
+            t1_g = b - MARGIN_S
+            u_travel = smooth((ts - t0_g) / max(0.25, 0.56 * avail))
+            alpha_a = ant * smooth((ts - t0_g) / max(0.18, 0.22 * avail)) * smooth((t1_g - ts) / max(0.16, 0.16 * avail))
+            x_early = x[i_a, 0] + (x[i_b, 0] - x[i_a, 0]) * u_travel
+            seg_y[:, 0] = (1.0 - alpha_a) * seg_y[:, 0] + alpha_a * x_early
+            z_early = x[i_a, 2] + (x[i_b, 2] - x[i_a, 2]) * u_travel
+            seg_y[:, 2] = (1.0 - 0.65 * alpha_a) * seg_y[:, 2] + (0.65 * alpha_a) * z_early
+
+        # 2) Style-specific depth, height, gentle breathing, subtle shoulder drift & peer sympathy
+        br_sc = float(st['breath'])
+        breath = _breath_wave(ts, side_phase + 0.35 * (g_idx % 3)) * br_sc
+        sway = np.sin(2 * np.pi * (ts - 0.7 * side_phase) / SWAY_S) * br_sc
+        seg_y[:, 1] += ww * (st['up_m'] + BREATH_M * breath) + st['arc_m'] * 4.0 * ww * (1.0 - ww)
+        seg_y[:, 2] += ww * (st['back_m'] + BREATH_Z_M * breath)
+        home_x = HOME_DRIFT_X.get(side)
+        if home_x is not None and st['home_drift'] > 0.0:
+            seg_y[:, 0] += (ww * st['home_drift']) * (home_x - seg_y[:, 0])
+        seg_y[:, 0] += ww * SWAY_X_M * sway
+        if peer_off is not None:
+            seg_y[:, 0] += ww * peer_off[seg, 0]
+            seg_y[:, 1] += ww * peer_off[seg, 1]
+
+        # 3) Cohesive wrist & forearm angles (including directional wrist-deviation anticipation toward next notes)
+        seg_y[:, PITCH] += ww * (st['pitch_deg'] + BREATH_PITCH_DEG * breath) * DEG
+        seg_y[:, WFLEX] += wf * (st['wflex_deg'] + BREATH_WFLEX_DEG * breath) * DEG
+        seg_y[:, ROLL] += ww * sign * (st['roll_deg'] + BREATH_ROLL_DEG * breath) * DEG
+        dev_lead = 0.0
+        if (not first) and (not last) and abs(dx_next) > 0.03:
+            dev_lead = float(np.clip(dx_next / 0.16, -1.0, 1.0)) * st['wdev_lead_deg'] * (-sign)
+        seg_y[:, WDEV] = seg_y[:, WDEV] * (1.0 - DEV_RELAX * ww) + ww * dev_lead * DEG
+
+        # 4) Relaxed / poised thumb & cascaded fingers
+        tb = _breath_wave(ts, side_phase - 0.06) * br_sc
+        t_tgt = np.array(st['thumb_flex']) * DEG
+        seg_y[:, FLEX:FLEX + 3] += wf[:, None] * (t_tgt[None] - seg_y[:, FLEX:FLEX + 3])
+        seg_y[:, FLEX + 1] += wf * (BREATH_PIP_DEG * 0.65) * DEG * tb
+        seg_y[:, ABD] += wf * (st['thumb_abd'] * DEG - seg_y[:, ABD])
+        seg_y[:, THUMB_ROLL] += wf * (sign * st['thumb_roll'] * DEG - seg_y[:, THUMB_ROLL])
+        for f, rest_f in st['flex'].items():
+            j = FLEX + 3 * (f - 1)
+            fb = _breath_wave(ts, side_phase + FINGER_PHASE_S * (f - 2)) * br_sc
+            tgt = np.array(rest_f) * DEG
+            seg_y[:, j:j + 3] += wf[:, None] * (tgt[None] - seg_y[:, j:j + 3])
+            seg_y[:, j] += wf * BREATH_DEG * DEG * fb
+            seg_y[:, j + 1] += wf * BREATH_PIP_DEG * DEG * fb
+            abd_tgt = REST_ABD_DEG.get(side, (0.0, 0.0, 0.0, 0.0))[f - 2] * st['abd_scale'] * DEG
+            seg_y[:, ABD + f - 1] += wf * (abd_tgt - seg_y[:, ABD + f - 1])
+        y[seg] = seg_y
+
+    changed = w_all > 1e-4
+    if not changed.any():
+        return dict(frames=0, softFrames=0, tipLiftMaxMm=0.0, styles=style_counts, version=5)
+    lift = np.zeros(n)
+    if solver is not None:
+        y[changed] = np.clip(y[changed], solver.lo + 1e-9, solver.hi - 1e-9)
+        req = np.zeros(int(changed.sum()))
+        for idx, frame_dof in enumerate(y[changed]):
+            worst_need = 0.0
+            for tip in solver.geometry(frame_dof)[1]:
+                y_vals = tip[..., 1]
+                z_vals = tip[..., 2]
+                floor = np.where(z_vals < BLK_KEY_Z_M, BLK_CLEAR_V5_M, TIP_CLEAR_M)
+                worst_need = max(worst_need, float(np.max(floor - y_vals)))
+            req[idx] = max(0.0, worst_need)
+        need = np.zeros(n)
+        need[changed] = req
+        lift = smooth_lift(need, step) * np.minimum(1.0, 3.0 * w_all)
+        y[changed, 1] = np.minimum(y[changed, 1] + lift[changed], solver.hi[1] - 1e-9)
+    x[changed] = y[changed]
+    return dict(
+        frames=int(changed.sum()),
+        softFrames=soft_frames,
+        tipLiftMaxMm=round(float(np.max(lift)) * 1000, 1),
+        styles=style_counts,
+        version=5,
+    )
+
+
 def apply_rest_pose(motion, poses, solvers=None):
     """Blend each hand toward its rest pose where it has nothing to play. -> report dict."""
     t0, step = motion['t0'], motion['step']
@@ -297,13 +499,18 @@ def apply_rest_pose(motion, poses, solvers=None):
         pulled = keep_in_span(x, times, busy, step)
         if solvers is not None:
             x[:, 0] = np.clip(x[:, 0], solvers[side].lo[0] + 1e-9, solvers[side].hi[0] - 1e-9)
+        peer_side = 'R' if side == 'L' else 'L'
+        peer_off = _peer_sway(orig_poses.get(peer_side), step) if (REST_V2 or REST_V5) else None
+        if REST_V5:
+            rep_s = _apply_rest_v5_side(x, times, busy, step, side, peer_off, solvers[side] if solvers is not None else None)
+            rep_s['spanPullMaxCm'] = round(pulled * 100, 1)
+            report[side] = rep_s
+            continue
         w, wf, ps = rest_weights(times, busy)
         changed = w > 1e-4
         if not changed.any():
             report[side] = dict(frames=0, softFrames=0, spanPullMaxCm=round(pulled * 100, 1))
             continue
-        peer_side = 'R' if side == 'L' else 'L'
-        peer_off = _peer_sway(orig_poses.get(peer_side), step) if REST_V2 else None
         new = rest_pose(
             x[changed], w[changed], times[changed], side,
             w_finger=wf[changed], pull_scale=ps[changed],

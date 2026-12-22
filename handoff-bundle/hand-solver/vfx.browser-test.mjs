@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {createCinematicBloom} from './cinematic-bloom.mjs';
-import {createFallingNotes} from './falling-notes.mjs?v=cinema-1';
+import {createFallingNotes} from './falling-notes.mjs?v=fx4';
 import {materials,textures,particles,sabers,palettes} from './studio-catalog.mjs';
 import {EFFECT_KEYS,presetOptions} from './effect-presets.mjs';
 
@@ -45,9 +45,10 @@ export function runVfxChecks(){
     assert(gl.getError()===gl.NO_ERROR,`WebGL error in ${noteStyle}`);
   }
   const isolated={...options,...Object.fromEntries(EFFECT_KEYS.map(key=>[key,false]))};
-  const chord=[{id:'lo',on:.48,off:.97,velocity:.94},{id:'hi',on:.49,off:.98,velocity:.88}];
-  effects.load({notes:chord,contacts:chord.map((n,i)=>({noteId:n.id,keyId:i?'b':'a',hand:i?'R':'L',finger:2,phases:{press:[n.on-.02,n.on],hold:[n.on,n.off],release:[n.off,n.off+.12]}}))});
-  const backgroundLayers=['curlSmoke','aurora','nebula','stars','ambientRings','cascade','dissolve','sparks','fireflies','fountain','arcs','ribbons','spectrum','ripples','comets','pillars','electric','flame','flare'];
+  // A lead-in for the left-hand melody brush, then a two-hand chord for arcs.
+  const chord=[{id:'lead',on:.2,off:.34,velocity:.85},{id:'lo',on:.48,off:.97,velocity:.94},{id:'hi',on:.49,off:.98,velocity:.88}];
+  effects.load({notes:chord,contacts:chord.map((n,i)=>({noteId:n.id,keyId:n.id==='lo'?'a':'b',hand:n.id==='hi'?'R':'L',finger:2,phases:{press:[n.on-.02,n.on],hold:[n.on,n.off],release:[n.off,n.off+.12]}}))});
+  const backgroundLayers=['curlSmoke','aurora','nebula','stars','ambientRings','cascade','dissolve','sparks','fireflies','fountain','wings','orbit','brush','lotus','arcs','ribbons','spectrum','ripples','comets','pillars','electric','flame','flare'];
   const detailCamera=new THREE.OrthographicCamera(-.14,.14,.30,-.04,.01,2);
   detailCamera.position.set(0,1,0);detailCamera.up.set(0,0,-1);detailCamera.lookAt(0,0,0);
   renderer.setSize(256,256);

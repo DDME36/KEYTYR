@@ -1,4 +1,4 @@
-import {PRESETS,presetOptions} from './effect-presets.mjs';
+import {PRESETS,presetOptions} from './effect-presets.mjs?v=fx4';
 export function createCue(start,end,preset,cues=[]){
   if(String(start).trim()===''||String(end).trim()==='')throw Error('กรอกเวลาเริ่มและจบ');
   start=Number(start);end=Number(end);

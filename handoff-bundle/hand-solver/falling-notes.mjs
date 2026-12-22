@@ -7,13 +7,23 @@ import { sampleEffectTimeline } from './effect-timeline.mjs';
 import { createStrikeLine } from './strike-line.mjs?v=cinema-1';
 import { createBlackHole } from './note-blackhole.mjs';
 import { createStageLights } from './note-stage-lights.mjs';
-import { createCurveLayers, TRAIL_RELEASE_SECONDS, IMPACT_SECONDS } from './note-curves.mjs?v=cinema-1';
+import { createCurveLayers, TRAIL_RELEASE_SECONDS, IMPACT_SECONDS } from './note-curves.mjs?v=fx4';
 import { createParticleLayers } from './note-particles.mjs?v=cinema-1';
 
 export const NOTE_COLORS = [0xff5575, 0xffcb52, 0x88ef6e, 0x43b8ff, 0xca7bff, 0x369dff, 0xffb340];
 const LOOKAHEAD = .572;   // m of lane that fallSeconds covers; options.laneLength (set by the stage from the camera) may run longer, at the same speed
 const GLOW_MARGIN = .008;
-const FLASH_DURATION = .32;
+function touchBrightness(options, velocity) {
+  return options.velocity ? 1 - (options.velocityDepth ?? .6)*(1-Math.sqrt(velocity)) : 1;
+}
+// Shared envelope for live MIDI and baked playback.
+function keyPulse(options, elapsed, release, strength) {
+  const life = elapsed / Math.max(.01, options.flashLife ?? .32);
+  const held = options.hold ? .36*(options.holdGain ?? 1)*(1-THREE.MathUtils.clamp(release/.14,0,1)) : 0;
+  const pulse = life < 1 ? (1-life)**2 : 0;
+  const energy = (pulse+held*(1-pulse))*strength;
+  return {energy,flashEnergy:options.flare ? energy : held*strength};
+}
 const BAR_STYLES = {glow:0, flat:1, sketch:2, glass:3, gradient:4, outline:5};
 const vertexShader = `
 varying vec2 vUv;
@@ -85,7 +95,47 @@ export function resolveThemeEnds(options, outL, outR, time = 0) {
   applyColorAdjust(outR, hue, sat);
 }
 
+// One draw per note. A closed rounded cuboid and a separate halo share the material.
+// The shader expands in metres so a long note has the same edge radius as a short one.
+function solidBarGeometry() {
+  const box = new THREE.BoxGeometry(1,1,1,7,5,7);
+  const p = box.attributes.position, n = p.count;
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute([
+    ...p.array, -.5,0,.5, .5,0,.5, .5,0,-.5, -.5,0,-.5
+  ],3));
+  geom.setIndex([...box.index.array, n,n+1,n+2,n,n+2,n+3]);
+  box.dispose();
+  return geom;
+}
+const solidVertex = `
+uniform vec2 size;
+uniform float spatialLift, corner;
+varying vec2 vUv;
+varying vec3 surfaceNormal;
+varying float shell;
+void main(){
+  vec2 bounds = size + 2. * ${GLOW_MARGIN};
+  vec3 p = position;
+  shell = abs(position.y) < .0001 ? 0. : 1.;
+  surfaceNormal = vec3(0.,1.,0.);
+  if(shell > .5){
+    vec3 q = position * vec3(7.,5.,7.);
+    vec3 n = normalize(q - sign(q)*.5);
+    float depth = min(.0055,size.x*.33)*spatialLift;
+    float r = min(min(size.x,size.y)*.48, max(.00025,corner*1.45));
+    vec2 xy = sign(q.xz)*(size*.5-r) + n.xz*r;
+    p.xz = xy/bounds;
+    p.y = depth*(.63*sign(q.y)+.37*n.y);
+    surfaceNormal = n;
+    if(depth < .00001) p = vec3(0.);
+  } else p.y=0.;
+  vUv = vec2(p.x,-p.z)+.5;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+}`;
 const barShader = `
+varying vec3 surfaceNormal;
+varying float shell;
 varying vec2 vUv;
 uniform vec3 uTint;
 uniform int barGradCount;
@@ -96,6 +146,7 @@ uniform int style;
 uniform float corner;
 uniform float velocity;
 uniform float glowGain;
+uniform float spatialLift;
 uniform float coreGain;
 uniform float tailFade;
 uniform bool disintegrate;
@@ -118,9 +169,10 @@ float dzHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
 float dzNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(dzHash(i), dzHash(i + vec2(1, 0)), f.x), mix(dzHash(i + vec2(0, 1)), dzHash(i + vec2(1, 1)), f.x), f.y); }
 void main() {
+  if(shell>.5 && !gl_FrontFacing) discard;
   float margin = ${GLOW_MARGIN};
   vec2 point = (vUv - 0.5) * (size + 2.0 * margin);
-  float radius = min(min(size.x, size.y) * 0.5, corner);
+  float radius = min(min(size.x, size.y) * 0.5, corner * 1.45);
   vec2 edge = abs(point) - size * 0.5 + radius;
   float leadDist = rising ? (size.y * 0.5 - point.y) : (point.y + size.y * 0.5);
   float distanceToBar = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - radius;
@@ -134,7 +186,7 @@ void main() {
   tint = mix(tint, tint * 0.72, lightBg);
   float front = 1.0 - smoothstep(0.0, 0.015, leadDist);
   float edgeLight = smoothstep(-0.0015, 0.0, distanceToBar);
-  float spine = exp(-across * across * 18.0) * body;
+  float spine = (1.0 - smoothstep(.1, 1.0, across)) * body * .40;
   float bloom = neon ? halo * halo * 0.34 * glowGain : 0.0;
   vec3 core = mix(tint * 0.72, tint * 1.16, 0.35 + 0.45 * front) + mix(tint, vec3(1.0), 0.32) * spine * (0.36 * (1.0 - lightBg * 0.6));
   float alpha = max(body, bloom);
@@ -169,13 +221,17 @@ void main() {
     float tube = 1.0 - smoothstep(tubeWidth * .35, tubeWidth + rim, abs(distanceToBar));
     float innerLight = exp(-abs(distanceToBar) / (tubeWidth * 2.1));
     // coreGain controls how much of the inner finish/surface stays visible inside the neon rim (0 = hollow tube, 0.55 = balanced, 1.2 = glowing core)
-    float fillKeep = clamp(0.08 + coreGain * 1.22, 0.05, 1.45);
+    float fillKeep = clamp(0.08 + coreGain * 1.58, 0.05, 1.45);
     core = core * fillKeep + tint * innerLight * (0.44 + 0.32 * glowGain) * (1.0 - lightBg * 0.55);
-    core = mix(core, mix(tint, vec3(1.0), lightBg > 0.5 ? 0.35 : 0.72), tube);
-    alpha = max(alpha, max(tube, halo * halo * (lightBg > 0.5 ? 0.24 : 0.50) * glowGain));
+    core = mix(core, mix(tint, vec3(1.0), lightBg > 0.5 ? 0.28 : 0.46), tube);
+    alpha = max(alpha, max(tube, halo * halo * (lightBg > 0.5 ? 0.20 : 0.34) * glowGain));
   }
   float barGain = mix(0.66, 1.22, clamp(glowGain / 1.2, 0.0, 1.0));
   core *= barGain;
+  // A rolled edge with a narrow off-centre reflection, preserving hollow centres.
+  float xNorm = point.x / max(size.x*.5,.0001);
+  float glint = exp(-55.*(xNorm+.48)*(xNorm+.48));
+  core = mix(core,core*(1.06-.39*min(1.,across*across)) + mix(tint,vec3(1.),.68)*glint*.29, spatialLift*body);
   if (lightBg > 0.5) {
     float crispRim = exp(-abs(distanceToBar) * 1400.0) * body;
     core = mix(core, tint * 0.52, crispRim * 0.35);
@@ -196,6 +252,17 @@ void main() {
     float speck=smoothstep(.62,.86,grain)*low;
     core=mix(core,mix(tint,vec3(1.),.6),.55*low+.4*speck);
     alpha=max(alpha,body*speck);
+  }
+  if (shell > .5) {
+    vec3 N = normalize(surfaceNormal);
+    float wall = 1.-abs(N.y);
+    float roll = pow(max(0., dot(vec3(-.61,.75,.25), vec3(N.x,abs(N.y),N.z))), 16.);
+    core = mix(core, tint*.46, wall*.84) + vec3(1.,.97,.91)*roll*.34;
+    alpha = max(alpha,.93*wall);
+    body = 1.;
+  } else if (spatialLift > .002) {
+    if(distanceToBar <= .0) discard;
+    alpha *= smoothstep(0.,.0015,distanceToBar);
   }
   gl_FragColor = vec4(mix(tint, core, body), alpha * fading * velocity);
   #include <colorspace_fragment>
@@ -232,6 +299,9 @@ export function createFallingNotes(scene, keys, line, height) {
   group.position.set(0, -height, -line);
   tilt.add(group);
   const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const solidBar = solidBarGeometry();
+  solidBar.boundingSphere = new THREE.Sphere(new THREE.Vector3(),.71);
+  const flatBar = plane;
   const colors = NOTE_COLORS.map(c => new THREE.Color(c));
   const atlas=labelAtlas();
   const ramps=Object.fromEntries(Object.entries(palettes).map(([key,stops])=>[key,stops.map(v=>new THREE.Color(v))]));
@@ -244,12 +314,14 @@ export function createFallingNotes(scene, keys, line, height) {
     const m = material(c, barShader, {
       finish:{value:-1},surfaceId:{value:0},outlineMix:{value:.4},textureMix:{value:0},textureSpeed:{value:0},notePitch:{value:60},showLabel:{value:false},letterMap:{value:atlas},videoSurface:{value:null},
       size:{value:new THREE.Vector2()}, style:{value:0}, corner:{value:.004}, neon:{value:true},
-      tail:{value:true}, rising:{value:false}, lightBg:{value:0}, velocity:{value:1}, glowGain:{value:1}, coreGain:{value:.55}, tailFade:{value:.55}, disintegrate:{value:false}, clock:{value:0}, touching:{value:false},
+      tail:{value:true}, rising:{value:false}, lightBg:{value:0}, velocity:{value:1}, glowGain:{value:1}, spatialLift:{value:0},coreGain:{value:.55}, tailFade:{value:.55}, disintegrate:{value:false}, clock:{value:0}, touching:{value:false},
       barGradCount:{value:0},
       barGradC0:{value:new THREE.Color('#4caeff')}, barGradC1:{value:new THREE.Color('#b86bff')}, barGradC2:{value:new THREE.Color('#ffc681')},
       barGradC3:{value:new THREE.Color('#ffffff')}, barGradC4:{value:new THREE.Color('#ffffff')},
       barGradP0:{value:0}, barGradP1:{value:.5}, barGradP2:{value:1}, barGradP3:{value:1}, barGradP4:{value:1},
     }, THREE.AdditiveBlending, 'uTint');
+    m.vertexShader = solidVertex;
+    m.forceSinglePass = true;
     m.userData.isNoteBar = true;
     return m;
   });
@@ -372,6 +444,7 @@ export function createFallingNotes(scene, keys, line, height) {
         u.rising.value = risingFlag;
         u.glowGain.value = options.intensity;
         u.coreGain.value = options.coreGain ?? .55;
+        u.spatialLift.value = options.solidDepth ?? 0;
         u.lightBg.value = options.lightBackdrop ? 1 : 0;
         u.tailFade.value = options.tailFade ?? .55;
         u.disintegrate.value = !!options.dissolve;
@@ -420,7 +493,7 @@ export function createFallingNotes(scene, keys, line, height) {
       const pitch=note?.pitch??(Number(c.keyId.replace(/^Key/,''))||60);
       const dye=new THREE.Color();
       const noteHue=(Math.sin(index*91.7+pitch*12.9)*43758.5453%1+1)%1;   // fixed per note, the same on every run
-      const event = {on, off, index, velocity, holdEnd:c.phases.hold[1], x:key.x, age:0, color:colors[0]};
+      const event = {on, off, index, handIndex, velocity, holdEnd:c.phases.hold[1], x:key.x, age:0, color:colors[0]};
       const bar = new THREE.Mesh(plane, bars[c.finger - 1]);
       const flash = new THREE.Mesh(plane, flashes[c.finger - 1]);
       bar.position.set(key.x, height + .001, 0);
@@ -443,7 +516,12 @@ export function createFallingNotes(scene, keys, line, height) {
       };
       noteGroup.add(bar, flash);
       return {update(time, lit, options) {
-        const {colorMode, intensity, hold} = options;
+        const cw = options.clipWindow;
+        if (cw && (on < cw.start - 0.015 || on > cw.end + 0.015)) {
+          bar.visible = flash.visible = false;
+          return;
+        }
+        const {colorMode, intensity} = options;
         const colorIndex = colorMode === 'hands' ? 5 + handIndex : c.finger - 1;
         const lane=options.laneLength??LOOKAHEAD, speed=LOOKAHEAD/(options.fallSeconds??2.6);
         const elapsed=time-on;
@@ -463,36 +541,32 @@ export function createFallingNotes(scene, keys, line, height) {
         // with the black hole, a rising note is torn off its key when the finger lets go and pulled in (below)
         bar.visible = length > 0 && !(rise && options.blackhole);
         if (bar.visible) {
+          bar.geometry = options.solidDepth > .002 ? solidBar : flatBar;
           bar.material = bars[colorIndex];
-          barBrightness = options.velocity ? .40 + .60 * Math.sqrt(velocity) : 1;
+          barBrightness = touchBrightness(options, velocity);
           bar.scale.set(width + 2 * GLOW_MARGIN, 1, length + 2 * GLOW_MARGIN);
           bar.position.z = line - (near + far) * .5;
           bar.rotation.y = 0;
         }
-        event.age = elapsed;
         if (elapsed < 0) { flash.visible = false; return; }
         event.age = elapsed;
         event.color = dye;
         if (time <= event.holdEnd) active.push(event);
         if (time < event.holdEnd + TRAIL_RELEASE_SECONDS) trails.push(event);
         if (elapsed < IMPACT_SECONDS) recent.push(event);
-        const life = elapsed / FLASH_DURATION;
-        const held = hold && elapsed >= 0 ? .36 * (1 - THREE.MathUtils.clamp((time - c.phases.hold[1]) / .14, 0, 1)) : 0;
-        const pulse = elapsed >= 0 && life < 1 ? (1 - life) ** 2 : 0;
-        const energy = (pulse + held*(1-pulse)) * strength;
-        const flashEnergy=options.flare ? energy : held*strength;
+        const {energy,flashEnergy} = keyPulse(options, elapsed, time - c.phases.hold[1], strength);
         flash.visible = intensity > 0 && flashEnergy > 0;
         if (flash.visible) {
           flash.material = flashes[colorIndex];
           flashStrength = Math.min(1.1, flashEnergy * intensity * 0.78);
         }
         if(options.reflections && energy>0){
-          const power=.035*energy*intensity*(options.reflectionLightGain??options.reflectionGain??1);
+          const power=.022*energy*intensity*(options.reflectionLightGain??options.reflectionGain??1);
           const light=lightCursor<lights.length ? lights[lightCursor++] : lights.reduce((a,b)=>a.intensity<=b.intensity?a:b);
           if(power>light.intensity){
             light.intensity=power;
-            light.distance=options.reflectionRange??.25;light.color.copy(dye);
-            light.position.set(key.x,height+.055,line+.04);
+            light.distance=Math.min(.14, options.reflectionRange??.14);light.color.copy(dye);
+            light.position.set(key.x,height+.012,line+.008);
           }
         }
         if (energy > 0) strikeLine.light(key.x, energy, colorIndex, elapsed,dye);
@@ -521,7 +595,7 @@ export function createFallingNotes(scene, keys, line, height) {
       strikeLine.reset(time, options);
       particles.reset();
       blackHole.reset(options);
-      tilt.rotation.x = options.upright ? Math.PI / 2 : 0;
+      tilt.rotation.x = options.laneAngle ?? (options.upright ? Math.PI / 2 : 0);
       active.length = trails.length = recent.length = 0;
       for (const note of notes) note.update(time, lit, options);
       particles.flush();
@@ -552,7 +626,7 @@ export function createFallingNotes(scene, keys, line, height) {
       strikeLine.reset(clock, options);
       particles.reset();
       blackHole.reset(options);
-      tilt.rotation.x = options.upright ? Math.PI / 2 : 0;
+      tilt.rotation.x = options.laneAngle ?? (options.upright ? Math.PI / 2 : 0);
       active.length = trails.length = recent.length = 0;
       const fall = options.fallSeconds ?? 2.6;
       const speed = LOOKAHEAD / fall, lane = options.laneLength ?? LOOKAHEAD;
@@ -566,7 +640,7 @@ export function createFallingNotes(scene, keys, line, height) {
         const far = Math.min(lane, (clock - item.on) * speed);
         const length = Math.max(0, far - near);
         const elapsed = Math.max(0, clock - item.on);
-        const ev = { on: item.on, off: holdEnd, index: item.index, velocity: item.velocity, holdEnd, x: item.x, age: elapsed, color: item.color };
+        const ev = { handIndex:item.handIndex, on: item.on, off: holdEnd, index: item.index, velocity: item.velocity, holdEnd, x: item.x, age: elapsed, color: item.color };
         if (!item.released) {
           lit[item.keyId] = colorIndex + 1;
           keyColors[item.keyId] = item.color;
@@ -575,21 +649,18 @@ export function createFallingNotes(scene, keys, line, height) {
         if (!item.released || clock < item.off + TRAIL_RELEASE_SECONDS) trails.push(ev);
         if (elapsed < IMPACT_SECONDS) recent.push(ev);
         const strength = .56 + .44 * item.velocity;
-        const life = elapsed / FLASH_DURATION;
-        const held = options.hold ? .36 * (1 - THREE.MathUtils.clamp((clock - holdEnd) / .14, 0, 1)) : 0;
-        const pulse = life < 1 ? (1 - life) ** 2 : 0;
-        const energy = (pulse + held * (1 - pulse)) * strength;
-        const flashEnergy = options.flare ? energy : held * strength;
+        const {energy,flashEnergy} = keyPulse(options, elapsed, clock - holdEnd, strength);
         if (slotIdx < LIVE_POOL) {
           const slot = livePool[slotIdx++];
           slot.state.dye.copy(item.color);
           slot.state.pitch = item.pitch;
           slot.state.width = width;
           slot.state.length = length;
-          slot.state.brightness = options.velocity ? .40 + .60 * Math.sqrt(item.velocity) : 1;
+          slot.state.brightness = touchBrightness(options, item.velocity);
           slot.state.touching = !item.released;
           slot.bar.visible = length > 0 && !options.blackhole;
           if (slot.bar.visible) {
+            slot.bar.geometry = options.solidDepth > .002 ? solidBar : flatBar;
             slot.bar.material = bars[colorIndex];
             slot.bar.scale.set(width + 2 * GLOW_MARGIN, 1, length + 2 * GLOW_MARGIN);
             slot.bar.position.set(item.x, height + .001, line - (near + far) * .5);
@@ -630,7 +701,8 @@ export function createFallingNotes(scene, keys, line, height) {
     return lit;
   }
 
-  function sustainAt(time) {
+  function sustainAt(time, clipWindow = null) {
+    if (clipWindow && (time < clipWindow.start - 0.015 || time > clipWindow.end + 0.05)) return false;
     let low = 0, high = pedalTransitions.length;
     while (low < high) {
       const mid = (low + high) >> 1;
@@ -640,5 +712,25 @@ export function createFallingNotes(scene, keys, line, height) {
     return low > 0 && pedalTransitions[low - 1].down;
   }
 
-  return {load, update, updateLive, sustainAt, keyColor:id=>keyColors[id], cameraEnergy:()=>cameraEnergy};
+  // Integrate the CC64 state over 72 ms. Duplicate messages and overlapping
+  // channels cannot retrigger a lift. Seeking gives the same result as playback.
+  function pedalTravel(time, clipWindow=null) {
+    const span=.072;
+    const floor=clipWindow?Math.max(time-span,clipWindow.start-.015):time-span;
+    let cursor=clipWindow?Math.min(time,clipWindow.end+.05):time;
+    if(cursor<=floor) return 0;
+    let lo=0,hi=pedalTransitions.length;
+    while(lo<hi){
+      const m=(lo+hi)>>1;
+      if(pedalTransitions[m].t<=cursor) lo=m+1; else hi=m;
+    }
+    let down=0;
+    while(lo>0 && cursor>floor){
+      const e=pedalTransitions[--lo], start=Math.max(floor,e.t);
+      if(e.down) down+=cursor-start;
+      cursor=start;
+    }
+    return Math.min(1,down/span);
+  }
+  return {load, update, updateLive, sustainAt, pedalTravel, keyColor:id=>keyColors[id], cameraEnergy:()=>cameraEnergy};
 }

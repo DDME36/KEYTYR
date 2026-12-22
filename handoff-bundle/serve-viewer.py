@@ -4,6 +4,7 @@ from functools import lru_cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
+import base64
 import ctypes
 import json
 import os
@@ -24,7 +25,7 @@ STUDIO_UPLOADS = ROOT / 'external' / 'runs' / 'studio-uploads'
 STUDIO_EDITS = ROOT / 'external' / 'runs' / 'studio-edits'
 EXPORT_SETTINGS_FILE = ROOT / 'external' / 'runs' / 'export-settings.json'
 TIMING_FILE = ROOT / 'external' / 'runs' / 'build-timing.json'
-ADDRESS = ('127.0.0.1', 8000)
+ADDRESS = ('127.0.0.1', int(os.environ.get('KEYTYR_STUDIO_PORT', '8000')))
 PREVIEW = '/handoff-bundle/hand-solver/studio-app.html'
 TRANSCRIBE_LOCK = Lock()
 MOTION_ANALYSIS_CACHE = {}
@@ -41,6 +42,23 @@ _DEFAULT_GPU_RATES = {'startup': 19.0, 'plan': 1.6, 'refine': 8.5, 'travel': 0.5
 _BLOCKED_TOP_DIRS = {'.git', '.claude', '.impeccable'}
 EXPORT_PICKER_LOCK = Lock()
 EXPORT_SAVE_LOCK = Lock()
+CYCLES_RENDER_LOCK = Lock()
+CINEMA_JOB_LOCK = Lock()
+CINEMA_JOB = {'state': 'idle'}
+CINEMA_PROC = None
+CYCLES_SCRIPT = ROOT / 'handoff-bundle' / 'hand-solver' / 'render_cycles_cinematic.py'
+
+
+def _find_blender_exe() -> str | None:
+    found = shutil.which('blender')
+    if found:
+        return found
+    base = Path(r'C:\Program Files\Blender Foundation')
+    if base.is_dir():
+        cands = sorted(base.glob('Blender */blender.exe'), reverse=True)
+        if cands:
+            return str(cands[0])
+    return None
 _SAFE_STEM = re.compile(r'^[a-zA-Z0-9._-]+$')
 _ALLOWED_EXPORT_EXTS = {'.mp4', '.webm', '.png', '.mid'}
 _WIN_RESERVED_NAMES = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1, 10)), *(f'LPT{i}' for i in range(1, 10))}
@@ -49,6 +67,10 @@ _EXPORT_CHUNK_BYTES = 1024 * 1024
 
 if str(TASKS_DIR) not in sys.path:
     sys.path.insert(0, str(TASKS_DIR))
+SOLVER_DIR = ROOT / 'handoff-bundle' / 'hand-solver'
+if str(SOLVER_DIR) not in sys.path:
+    sys.path.insert(0, str(SOLVER_DIR))
+import motion_profile  # noqa: E402
 # MIDI export (mido) and the "try this part first" slice (pretty_midi) need .venv-audio. Started from another Python
 # (.venv-gpu has neither), every "Generate hands" press failed with "No module named 'mido'" (2026-11-21), so switch.
 try:
@@ -411,6 +433,8 @@ def _rebake_queue_worker():
                     'title': nxt.get('label') or nxt.get('name') or sr['fixture'],
                     'isTrial': bool(nxt.get('isTrial')),
                     'rangeLabel': nxt.get('rangeLabel') or '',
+                    'handEngine': nxt.get('handEngine') or motion_profile.DEFAULT_ENGINE,
+                    'performanceStyle': nxt.get('performanceStyle') or '',
                     'createdAt': round(nxt['finishedAt'], 1),
                     'noteCount': nxt.get('noteCount'),
                     'durationSec': nxt.get('durationSec'),
@@ -475,6 +499,8 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                         'sizeMB': round(st.st_size / (1024 * 1024), 2),
                         'isTrial': bool(meta.get('isTrial')),
                         'rangeLabel': str(meta.get('rangeLabel') or ''),
+                        'handEngine': str(meta.get('handEngine') or ''),
+                        'performanceStyle': str(meta.get('performanceStyle') or ''),
                         'noteCount': meta.get('noteCount'),
                         'durationSec': meta.get('durationSec'),
                     })
@@ -532,6 +558,12 @@ class ViewerHandler(SimpleHTTPRequestHandler):
 
         if path == '/api/export-target':
             self._send_json(200, _export_target_payload())
+            return
+
+        if path == '/api/render-cycles-status':
+            with CINEMA_JOB_LOCK:
+                snap = dict(CINEMA_JOB)
+            self._send_json(200, snap)
             return
 
         if self._is_blocked_static_path(path):
@@ -687,6 +719,302 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                 self._send_json(400, {'error': str(error)})
             return
 
+        if path == '/api/render-cycles':
+            acquired = CYCLES_RENDER_LOCK.acquire(blocking=False)
+            if not acquired:
+                self._send_json(409, {'error': 'กำลังเรนเดอร์ภาพ Cinematic อยู่แล้ว รอให้เสร็จก่อนนะครับ'})
+                return
+            try:
+                req = self._read_optional_json(16384)
+                blender = _find_blender_exe()
+                if not blender or not CYCLES_SCRIPT.is_file():
+                    self._send_json(500, {'error': 'ไม่พบ Blender Cycles บนเครื่องนี้'})
+                    return
+                fixture = str(req.get('fixture') or '').strip()
+                if not fixture or not _SAFE_STEM.match(fixture):
+                    self._send_json(400, {'error': 'ชื่อเพลงไม่ถูกต้อง'})
+                    return
+                motion_path = (OUT_DIR / f'{fixture}.motion.json').resolve()
+                if motion_path.parent != OUT_DIR.resolve() or not motion_path.is_file():
+                    self._send_json(404, {'error': 'ไม่พบไฟล์ท่ามือของเพลงนี้'})
+                    return
+                t_val = float(req.get('time', 0.0))
+                width = max(320, min(3840, int(req.get('width', 1920))))
+                height = max(320, min(2160, int(req.get('height', 1080))))
+                eng = str(req.get('engine') or 'cycles').lower()
+                if eng not in ('eevee', 'cycles'):
+                    eng = 'cycles'
+                default_spp = 16 if eng == 'eevee' else 96
+                samples = max(4, min(256, int(req.get('samples') or default_spp)))
+                mood = str(req.get('mood') or 'concert-noir')
+                if mood not in ('concert-noir', 'recital', 'warm-recital', 'studio-clean'):
+                    mood = 'concert-noir'
+                dof = float(req.get('dof', 2.8))
+                glow_keys = bool(req.get('glowKeys', True))
+                cam_state = req.get('camState')
+
+                saved = _load_export_dir()
+                target_dir = Path(saved) if saved and Path(saved).is_dir() else _default_downloads_dir()
+                target_dir.mkdir(parents=True, exist_ok=True)
+                stamp = f'{int(max(0, t_val) // 60):02d}m{int(max(0, t_val) % 60):02d}s'
+                base_name = _sanitize_export_filename(f'{fixture}-{eng}-{stamp}.png')
+                with EXPORT_SAVE_LOCK:
+                    out_path = _unique_export_path(target_dir, base_name)
+
+                cmd = [
+                    blender, '--background', '--factory-startup',
+                    '--python', str(CYCLES_SCRIPT), '--',
+                    '--motion', str(motion_path),
+                    '--output', str(out_path),
+                    '--time', f'{t_val:.4f}',
+                    '--engine', eng,
+                    '--mood', mood,
+                    '--width', str(width),
+                    '--height', str(height),
+                    '--samples', str(samples),
+                    '--dof', f'{max(0.0, min(16.0, dof)):.2f}',
+                ]
+                model = req.get("pianoModel", "grand")
+                if model in ("minimal", "frame", "grand"):
+                    cmd.extend(["--piano", model])
+                if req.get("grandLid") is False:
+                    cmd.append("--closed-lid")
+                if not glow_keys:
+                    cmd.append('--no-glow-keys')
+                if isinstance(cam_state, dict) and 'target' in cam_state and 'distance' in cam_state:
+                    cmd.extend(['--camera', 'custom', '--cam-json', json.dumps(cam_state)])
+                else:
+                    cmd.extend(['--camera', 'pianistPov'])
+
+                t0_run = time.perf_counter()
+                proc = subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=240,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                )
+                if proc.returncode != 0 or not out_path.is_file():
+                    err_tail = (proc.stderr or proc.stdout or 'Cycles render failed')[-400:]
+                    self._send_json(500, {'error': f'เรนเดอร์ Cycles ไม่สำเร็จ: {err_tail}'})
+                    return
+                meta_out = {}
+                for line in reversed((proc.stdout or '').splitlines()):
+                    line = line.strip()
+                    if line.startswith('{') and line.endswith('}'):
+                        try:
+                            meta_out = json.loads(line)
+                            break
+                        except Exception:
+                            pass
+                self._send_json(200, {
+                    'ok': True,
+                    'filename': out_path.name,
+                    'path': str(out_path),
+                    'dir': str(target_dir),
+                    'sizeBytes': out_path.stat().st_size,
+                    'backend': meta_out.get('backend', 'OPTIX'),
+                    'elapsedSec': meta_out.get('elapsedSec', round(time.perf_counter() - t0_run, 2)),
+                    'width': width,
+                    'height': height,
+                })
+            except Exception as error:
+                self.log_error('render-cycles failed: %s', error)
+                self._send_json(500, {'error': str(error)})
+            finally:
+                CYCLES_RENDER_LOCK.release()
+            return
+
+        if path == '/api/render-cycles-cancel':
+            global CINEMA_PROC
+            with CINEMA_JOB_LOCK:
+                proc = CINEMA_PROC
+                if CINEMA_JOB.get('state') in ('running', 'encoding'):
+                    CINEMA_JOB['state'] = 'cancelled'
+                    CINEMA_JOB['error'] = ''
+            if proc is not None and proc.poll() is None:
+                _kill_process_tree(proc)
+            self._send_json(200, {'ok': True})
+            return
+
+        if path == '/api/render-cycles-video':
+            with CINEMA_JOB_LOCK:
+                if CINEMA_JOB.get('state') in ('running', 'encoding'):
+                    self._send_json(409, {'error': 'กำลังเรนเดอร์วิดีโอ Cinematic อยู่แล้ว กรุณารอหรือกดยกเลิกก่อน'})
+                    return
+            try:
+                req = self._read_optional_json(120 * 1024 * 1024)
+                blender = _find_blender_exe()
+                if not blender or not CYCLES_SCRIPT.is_file():
+                    self._send_json(500, {'error': 'ไม่พบ Blender บนเครื่องนี้'})
+                    return
+                fixture = str(req.get('fixture') or '').strip()
+                if not fixture or not _SAFE_STEM.match(fixture):
+                    self._send_json(400, {'error': 'ชื่อเพลงไม่ถูกต้อง'})
+                    return
+                motion_path = (OUT_DIR / f'{fixture}.motion.json').resolve()
+                if motion_path.parent != OUT_DIR.resolve() or not motion_path.is_file():
+                    self._send_json(404, {'error': 'ไม่พบไฟล์ท่ามือของเพลงนี้'})
+                    return
+                t_start = float(req.get('start', 0.0))
+                t_end = float(req.get('end', t_start + 5.0))
+                if t_end <= t_start + 0.05:
+                    self._send_json(400, {'error': 'ช่วงเวลาวิดีโอสั้นเกินไป'})
+                    return
+                fps = max(12, min(60, int(req.get('fps', 24))))
+                eng = str(req.get('engine') or 'eevee').lower()
+                if eng not in ('eevee', 'cycles'):
+                    eng = 'eevee'
+                width = max(320, min(3840, int(req.get('width', 1920))))
+                height = max(320, min(2160, int(req.get('height', 1080))))
+                default_spp = 16 if eng == 'eevee' else 20
+                samples = max(4, min(128, int(req.get('samples') or default_spp)))
+                mood = str(req.get('mood') or 'concert-noir')
+                if mood not in ('concert-noir', 'recital', 'warm-recital', 'studio-clean'):
+                    mood = 'concert-noir'
+                dof = float(req.get('dof', 2.8))
+                glow_keys = bool(req.get('glowKeys', True))
+                cam_mode = str(req.get('camera') or 'pianistPov')
+                cam_state = req.get('camState')
+                fov = float(req.get('fov', 56.0))
+                pov_motion = float(req.get('povMotion', 1.0))
+
+                saved = _load_export_dir()
+                target_dir = Path(saved) if saved and Path(saved).is_dir() else _default_downloads_dir()
+                target_dir.mkdir(parents=True, exist_ok=True)
+                stamp = f'{int(max(0, t_start) // 60):02d}m{int(max(0, t_start) % 60):02d}s-{int(round(t_end - t_start))}s'
+                base_name = _sanitize_export_filename(f'{fixture}-{eng}-{stamp}.mp4')
+                with EXPORT_SAVE_LOCK:
+                    out_path = _unique_export_path(target_dir, base_name)
+
+                wav_tmp = None
+                audio_b64 = req.get('audioWavBase64')
+                if isinstance(audio_b64, str) and len(audio_b64) > 40:
+                    raw_wav = base64.b64decode(audio_b64)
+                    fd, wpath = tempfile.mkstemp(prefix='keytyr_cinema_aud_', suffix='.wav')
+                    os.close(fd)
+                    Path(wpath).write_bytes(raw_wav)
+                    wav_tmp = Path(wpath)
+
+                cmd = [
+                    blender, '--background', '--factory-startup',
+                    '--python', str(CYCLES_SCRIPT), '--',
+                    '--motion', str(motion_path),
+                    '--output', str(out_path),
+                    '--start', f'{t_start:.4f}',
+                    '--end', f'{t_end:.4f}',
+                    '--fps', str(fps),
+                    '--engine', eng,
+                    '--mood', mood,
+                    '--width', str(width),
+                    '--height', str(height),
+                    '--samples', str(samples),
+                    '--dof', f'{max(0.0, min(16.0, dof)):.2f}',
+                    '--fov', f'{max(30.0, min(70.0, fov)):.2f}',
+                    '--pov-motion', f'{max(0.0, min(1.5, pov_motion)):.3f}',
+                ]
+                model = req.get('pianoModel', 'grand')
+                if model in ('minimal', 'frame', 'grand'):
+                    cmd.extend(['--piano', model])
+                if req.get('grandLid') is False:
+                    cmd.append('--closed-lid')
+                if not glow_keys:
+                    cmd.append('--no-glow-keys')
+                if wav_tmp is not None:
+                    cmd.extend(['--audio', str(wav_tmp)])
+                if cam_mode in ('pianistPov', 'concert45', 'grand', 'closeup'):
+                    cmd.extend(['--camera', cam_mode])
+                elif isinstance(cam_state, dict) and 'target' in cam_state and 'distance' in cam_state:
+                    cmd.extend(['--camera', 'custom', '--cam-json', json.dumps(cam_state)])
+                else:
+                    cmd.extend(['--camera', 'pianistPov'])
+
+                n_frames = max(1, int(round((t_end - t_start) * fps)))
+                job_id = uuid.uuid4().hex[:10]
+                with CINEMA_JOB_LOCK:
+                    CINEMA_JOB.clear()
+                    CINEMA_JOB.update({
+                        'id': job_id, 'state': 'running', 'engine': eng,
+                        'frame': 0, 'total': n_frames, 'fps': fps,
+                        'width': width, 'height': height, 'samples': samples,
+                        'elapsedSec': 0.0, 'etaSec': None,
+                        'filename': out_path.name, 'path': str(out_path), 'dir': str(target_dir),
+                        'hasAudio': wav_tmp is not None, 'error': '',
+                    })
+
+                def _worker():
+                    global CINEMA_PROC
+                    t0_job = time.perf_counter()
+                    tail_lines = []
+                    try:
+                        proc = subprocess.Popen(
+                            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, encoding='utf-8', errors='replace',
+                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                        )
+                        with CINEMA_JOB_LOCK:
+                            CINEMA_PROC = proc
+                        for line in proc.stdout:
+                            s = line.strip()
+                            if not s:
+                                continue
+                            tail_lines.append(s)
+                            if len(tail_lines) > 25:
+                                tail_lines.pop(0)
+                            if s.startswith('[CINEMA_PROGRESS] '):
+                                try:
+                                    p = json.loads(s[len('[CINEMA_PROGRESS] '):])
+                                    with CINEMA_JOB_LOCK:
+                                        if CINEMA_JOB.get('id') == job_id and CINEMA_JOB.get('state') == 'running':
+                                            CINEMA_JOB['frame'] = int(p.get('frame', 0))
+                                            CINEMA_JOB['total'] = int(p.get('total', n_frames))
+                                            CINEMA_JOB['elapsedSec'] = float(p.get('elapsedSec', 0))
+                                            CINEMA_JOB['etaSec'] = float(p.get('etaSec', 0))
+                                except Exception:
+                                    pass
+                            elif s == '[CINEMA_ENCODING]':
+                                with CINEMA_JOB_LOCK:
+                                    if CINEMA_JOB.get('id') == job_id and CINEMA_JOB.get('state') == 'running':
+                                        CINEMA_JOB['state'] = 'encoding'
+                                        CINEMA_JOB['etaSec'] = 0.0
+                        rc = proc.wait()
+                        with CINEMA_JOB_LOCK:
+                            CINEMA_PROC = None
+                            if CINEMA_JOB.get('id') != job_id:
+                                return
+                            if CINEMA_JOB.get('state') == 'cancelled':
+                                if out_path.exists():
+                                    try:
+                                        out_path.unlink()
+                                    except OSError:
+                                        pass
+                                return
+                            if rc == 0 and out_path.is_file():
+                                CINEMA_JOB['state'] = 'done'
+                                CINEMA_JOB['frame'] = CINEMA_JOB['total']
+                                CINEMA_JOB['sizeBytes'] = out_path.stat().st_size
+                                CINEMA_JOB['elapsedSec'] = round(time.perf_counter() - t0_job, 2)
+                                CINEMA_JOB['etaSec'] = 0.0
+                            else:
+                                CINEMA_JOB['state'] = 'error'
+                                CINEMA_JOB['error'] = ' | '.join(tail_lines[-4:])[-360:] or f'Blender exit {rc}'
+                    except Exception as ex:
+                        with CINEMA_JOB_LOCK:
+                            CINEMA_PROC = None
+                            if CINEMA_JOB.get('id') == job_id:
+                                CINEMA_JOB['state'] = 'error'
+                                CINEMA_JOB['error'] = str(ex)
+                    finally:
+                        if wav_tmp is not None and wav_tmp.exists():
+                            try:
+                                wav_tmp.unlink()
+                            except OSError:
+                                pass
+
+                Thread(target=_worker, daemon=True).start()
+                self._send_json(202, {'ok': True, 'jobId': job_id, 'total': n_frames, 'filename': out_path.name, 'engine': eng})
+            except Exception as error:
+                self.log_error('render-cycles-video failed: %s', error)
+                self._send_json(500, {'error': str(error)})
+            return
+
         if path == '/api/analyze-midi':
             try:
                 size = int(self.headers.get('Content-Length', '0'))
@@ -751,9 +1079,19 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                 if not 2 <= size <= 24 * 1024 * 1024:
                     raise ValueError('Request size invalid')
                 req = json.loads(self.rfile.read(size).decode('utf-8'))
+                req_eng = str(req.get('handEngine') or '').strip().lower()
+                req_sty = str(req.get('performanceStyle') or '').strip().lower()
+                if req_eng and req_eng not in motion_profile.VALID_ENGINES:
+                    raise ValueError(f'Invalid handEngine: {req_eng!r}; expected one of {motion_profile.VALID_ENGINES}')
+                if req_sty and req_sty not in motion_profile.VALID_STYLES:
+                    raise ValueError(f'Invalid performanceStyle: {req_sty!r}; expected one of {motion_profile.VALID_STYLES}')
+                if req_eng == 'v6' and req_sty and req_sty != motion_profile.DEFAULT_STYLE:
+                    raise ValueError(f"Engine 'v6' does not support performanceStyle={req_sty!r}; leave unset or use '{motion_profile.DEFAULT_STYLE}'")
+                effective_eng = req_eng or motion_profile.DEFAULT_ENGINE
                 raw_name = str(req.get('name') or 'studio-edit')
-                base_name = re.sub(r'[^a-zA-Z0-9_-]+', '-', raw_name).strip('-')[:28] or 'studio-edit'
-                job_id = f'studio-{base_name}-{uuid.uuid4().hex[:6]}'
+                base_name = re.sub(r'[^a-zA-Z0-9_-]+', '-', raw_name).strip('-')[:24] or 'studio-edit'
+                eng_slug = re.sub(r'[^a-z0-9]+', '', req_eng) if req_eng else ''
+                job_id = f'studio-{base_name}-{eng_slug}-{uuid.uuid4().hex[:6]}' if eng_slug else f'studio-{base_name}-{uuid.uuid4().hex[:6]}'
                 STUDIO_EDITS.mkdir(parents=True, exist_ok=True)
                 mid_path = STUDIO_EDITS / f'{job_id}.mid'
                 status_path = STUDIO_EDITS / f'{job_id}.status.json'
@@ -776,15 +1114,9 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                 ]
                 if has_range:
                     cmd += ['--start', str(float(req['start'])), '--end', str(float(req['end']))]
-                req_eng = str(req.get('handEngine') or '').strip().lower()
-                req_sty = str(req.get('performanceStyle') or '').strip().lower()
                 if req_eng:
-                    if req_eng not in ('classic', 'v2', 'v3', 'v4', 'v4.1', 'lookahead'):
-                        raise ValueError(f'Invalid handEngine: {req_eng!r}')
                     cmd += ['--hand-engine', req_eng]
                 if req_sty:
-                    if req_sty not in ('soft', 'classical', 'bold'):
-                        raise ValueError(f'Invalid performanceStyle: {req_sty!r}')
                     cmd += ['--style', req_sty]
                 label = str(req.get('label') or req.get('name') or base_name).strip()[:80] or base_name
                 range_label = str(req.get('rangeLabel') or '').strip()[:32]
@@ -799,6 +1131,8 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                     'label': label,
                     'isTrial': is_trial,
                     'rangeLabel': range_label,
+                    'handEngine': effective_eng,
+                    'performanceStyle': req_sty,
                     'noteCount': len(notes),
                     'durationSec': round(duration_s, 1),
                     'estimatedTotalSec': est_sec,
@@ -1006,3 +1340,6 @@ if __name__ == '__main__':
             with REBAKE_COND:
                 proc = REBAKE_ACTIVE_PROC
             _kill_process_tree(proc)
+            with CINEMA_JOB_LOCK:
+                cproc = CINEMA_PROC
+            _kill_process_tree(cproc)

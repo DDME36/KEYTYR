@@ -167,10 +167,14 @@ def _ff_pen_only(pose, solver):
     return ff_pen
 
 
-def press_depth(m, poses, hs, sch, kb):
+def press_depth(m, poses, hs, sch, kb, *, strict_collision=False, ref_poses=None):
     sampled = dict(m, _dofs=poses)
     offsets = note_on_timing(sampled, sch, kb, {s:h.h for s,h in hs.items()}, hs)['perNote']
     kept = []
+    pw_rights = None
+    if strict_collision:
+        import v6_audit
+        pw_rights = v6_audit.build_pairwise_rights(m.get('contacts', ()), sch.times, tight=True)
     for s, solver in hs.items():
         h = solver.h
         all_events = [o for evs_f in sch.finger[s].values() for o in evs_f]
@@ -272,6 +276,35 @@ def press_depth(m, poses, hs, sch, kb):
                 ff_win_before = max((_ff_pen_only(poses[s][kf], solver) for kf in range(a, b)), default=0.0)
                 slip_before = float(held_pad_path(solver, poses[s], sch, e, digit, i_on, j_off)[2]) if j_off > i_on else 0.
 
+                strict_frames = []
+                strict_before = []
+                strict_ref = []
+                if strict_collision:
+                    import v6_audit
+                    nf_s = len(sch.times)
+                    lo_chk = max(0, a - 1)
+                    hi_chk = min(nf_s, b + 1)
+                    strict_frames = list(range(lo_chk, hi_chk))
+                    other_s = other if (other in poses and other in hs) else None
+                    for kf in strict_frames:
+                        t_kf = float(sch.times[kf])
+                        r_kf = pw_rights[s][kf]
+                        ex_b, ff_b, lr_b, ev_b = v6_audit.pairwise_penetration_frame(
+                            poses[s][kf], solver, kb, sch, t_kf, r_kf,
+                            pose_other=poses[other_s][kf] if other_s else None,
+                            solver_other=hs[other_s] if other_s else None,
+                            threshold_mm=2.0,
+                        )
+                        strict_before.append((ex_b, ff_b, lr_b, ev_b))
+                        if ref_poses is not None and s in ref_poses:
+                            ex_r, _, _, ev_r = v6_audit.pairwise_penetration_frame(
+                                ref_poses[s][kf], solver, kb, sch, t_kf, r_kf,
+                                threshold_mm=2.0,
+                            )
+                            strict_ref.append((ex_r, ev_r))
+                        else:
+                            strict_ref.append((ex_b, ev_b))
+
                 times = sch.times[a:b]
                 w = ease((times-start)/max(on-start, .001))*ease((win_end-times)/max(win_end-plateau_end, .001))
                 old = poses[s][a:b, cols].copy()
@@ -292,10 +325,52 @@ def press_depth(m, poses, hs, sch, kb):
                 ff_win_after = max((_ff_pen_only(poses[s][kf], solver) for kf in range(a, b)), default=0.0)
                 slip_after = float(held_pad_path(solver, poses[s], sch, e, digit, i_on, j_off)[2]) if j_off > i_on else 0.
                 ext_limit = ext_before + (.0001 if dy < 0. else .0006)
-                if dy == 0.:
+                if dy == 0. and not strict_collision:
                     ext_limit = max(ext_limit, .0035)
+                elif strict_collision:
+                    ext_limit = ext_before + .0003
+                strict_fail = False
+                if strict_collision:
+                    import v6_audit
+                    other_s = other if (other in poses and other in hs) else None
+                    for idx_k, kf in enumerate(strict_frames):
+                        t_kf = float(sch.times[kf])
+                        r_kf = pw_rights[s][kf]
+                        ex_a, ff_a, lr_a, ev_a = v6_audit.pairwise_penetration_frame(
+                            poses[s][kf], solver, kb, sch, t_kf, r_kf,
+                            pose_other=poses[other_s][kf] if other_s else None,
+                            solver_other=hs[other_s] if other_s else None,
+                            threshold_mm=2.0,
+                        )
+                        ex_b, ff_b, lr_b, ev_b = strict_before[idx_k]
+                        ex_r, ev_r = strict_ref[idx_k]
+                        born_or_worse = any(
+                            (pk not in ev_b) or (pk not in ev_r) or (d_mm > ev_b[pk] + 0.15) or (d_mm > ev_r[pk] + 0.15)
+                            for pk, d_mm in ev_a.items()
+                        )
+                        if (
+                            born_or_worse
+                            or ex_a > ex_b + 0.00025
+                            or ex_a > ex_r + 0.00025
+                            or (ex_a > 0.0018 and ex_a > ex_r + 0.00005)
+                            or ff_a > max(ff_b + 0.0001, 0.0010)
+                            or lr_a > max(lr_b + 0.0001, 0.0015)
+                        ):
+                            strict_fail = True
+                            break
+                    if not strict_fail and i_on > 0 and i_on < len(sch.times):
+                        t_m = 0.5 * (float(sch.times[i_on - 1]) + float(sch.times[i_on]))
+                        r_m = pw_rights[s][i_on - 1] | pw_rights[s][i_on]
+                        ex_ma, _, _, _ = v6_audit.pairwise_penetration_frame(
+                            0.5 * (poses[s][i_on - 1] + poses[s][i_on]), solver, kb, sch, t_m, r_m
+                        )
+                        ref_m_pose = 0.5 * (ref_poses[s][i_on - 1] + ref_poses[s][i_on]) if (ref_poses is not None and s in ref_poses) else 0.5 * (poses[s][i_on - 1] + poses[s][i_on])
+                        ex_mr, _, _, _ = v6_audit.pairwise_penetration_frame(ref_m_pose, solver, kb, sch, t_m, r_m)
+                        if ex_ma > ex_mr + 0.0003:
+                            strict_fail = True
                 if (
-                    moved_h > .00028
+                    strict_fail
+                    or moved_h > .00028
                     or moved_h < -.0012
                     or np.linalg.norm((moved - kb.project(k, moved))[[0, 2]]) > .0008
                     or np.linalg.norm((moved_v0 - pt)[[0, 2]]) > .0008

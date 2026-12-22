@@ -2,23 +2,23 @@ import { palettes, textures, materials } from './studio-catalog.mjs';
 // KEYTYR main page: two modes (Live piano, MIDI file) on one 3D stage, a note editor view, shared settings and presets.
 // Pieces live in their own modules: text (keytyr-i18n), saved settings (keytyr-settings), MIDI input (keytyr-live),
 // export (keytyr-export). This file wires them to the stage engine and the page.
-import { createStageEngine, LIGHTING_MOODS, CAMERA_PRESETS, LIGHT_DEFAULTS } from './stage-engine.mjs?v=v2';
-import { PRESETS, EFFECT_KEYS, DEFAULTS, presetOptions } from './effect-presets.mjs';
-import { createCue } from './effect-timeline.mjs';
-import { createEffectPreview } from './effect-preview.mjs?v=labels-1';
+import { createStageEngine, LIGHTING_MOODS, CAMERA_PRESETS, LIGHT_DEFAULTS } from './stage-engine.mjs?v=fx4';
+import { PRESETS, EFFECT_KEYS, DEFAULTS, presetOptions } from './effect-presets.mjs?v=fx4';
+import { createCue } from './effect-timeline.mjs?v=fx4';
+import { createEffectPreview } from './effect-preview.mjs?v=fx4';
 import { formatNoteName } from './studio-media.mjs?v=labels-1';
 import { SampleBank, PianoTransport, PianoInstrument, normalizeNoteVelocities, compilePerformance } from '../piano-audio/engine.mjs?v=v1';
-import { renderOfflineVideo, offlineVideoSupported } from './keytyr-offline-video.mjs';
+import { renderOfflineVideo, offlineVideoSupported } from './keytyr-offline-video.mjs?v=clip-3';
 import { enhanceSelects, closeAllSelects } from './keytyr-select.mjs';
 import { createPianoRoom } from '../piano-audio/room.mjs?v=tone';
-import { t, applyI18n, setLang, getLang, onLang } from './keytyr-i18n.mjs';
-import { loadSettings, mergeSettings, saveSettings, resetSettings, loadPresets, savePreset, deletePreset, presetFile, importPresetFile } from './keytyr-settings.mjs';
+import { t, applyI18n, setLang, getLang, onLang } from './keytyr-i18n.mjs?v=fx4';
+import { loadSettings, mergeSettings, saveSettings, resetSettings, loadPresets, savePreset, deletePreset, presetFile, importPresetFile } from './keytyr-settings.mjs?v=natural-light1';
 import { createLiveInput, noteName } from './keytyr-live.mjs';
 import { syncQueueClock, queueTimes } from './keytyr-queue-clock.mjs';
 import { createVirtualKeyboard } from './keytyr-vkb.mjs?v=labels-2';
 import { createLiveMidiRecorder } from './keytyr-midi-rec.mjs';
 import { createExporter, download, saveBlob, GREEN } from './keytyr-export.mjs';
-import { buildAutoCamera, buildWristCamera, handsCamera, focusCamera } from './keytyr-camera.mjs?v=wrist-1';
+import { buildAutoCamera, buildWristCamera, buildPianistPovCamera, pianistPovFallback, handsCamera, focusCamera } from './keytyr-camera.mjs?v=natural-light1';
 
 // local server calls (swappable 1:1 with Tauri invoke later)
 // The local server (serve-viewer.py) and the build worker (run-studio-rebake.py) write their messages in Thai; in English
@@ -191,6 +191,8 @@ const Bridge = {
 };
 
 const FX_NAMES = {
+  wings: ['ปีกผีเสื้อ', 'Butterfly wings'], orbit: ['วงโคจรคู่', 'Twin orbits'],
+  brush: ['พู่กันทำนอง', 'Melody brush'], keylight: ['แสงตอบสนองคีย์', 'Key light'],
   neon: ['ขอบนีออน', 'Neon edge'], tail: ['หางแสงตามโน้ต', 'Light tail'], velocity: ['สว่างตามแรงกด', 'Brightness by touch'],
   ribbons: ['ริบบิ้นแสง', 'Light ribbons'], arcs: ['เส้นโค้งระหว่างโน้ต', 'Note arcs'], ripples: ['วงคลื่นที่คีย์', 'Key ripples'],
   lotus: ['กลีบบัวแสง', 'Moon Lotus'], strings: ['สายสั่น', 'Resonant strings'],
@@ -206,6 +208,10 @@ const FX_NAMES = {
   shockwave: ['คลื่นกระแทกคอร์ด', 'Chord shockwave'], constellation: ['กลุ่มดาวตามทำนอง', 'Melody constellation'],
 };
 const FX_DESC = {
+  wings: ['กางปีกตามแรงกดแล้วลอยขึ้น', 'Wings unfold with each strike'],
+  orbit: ['วงแสงหมุนรอบโน้ตที่กดค้าง', 'Two rings spin while a note is held'],
+  brush: ['ลากเส้นตามทำนองแยกมือซ้ายขวา', 'Ink follows the melody of each hand'],
+  keylight: ['แสงวาบตอนกดและเรืองตอนค้าง', 'Strike flashes and sustained glow'],
   neon: ['เรืองแสงตามขอบแท่งโน้ต', 'Glowing rim on bars'],
   tail: ['ปลายแท่งโน้ตค่อย ๆ จาง', 'Soft fade on bar ends'],
   velocity: ['กดแรงสว่าง กดเบานุ่ม', 'Louder notes shine brighter'],
@@ -243,15 +249,21 @@ const FX_DESC = {
 };
 const FX_HEAVY = new Set(['curlSmoke', 'nebula', 'blackhole', 'stageLights', 'cascade']);
 // names that come from the engine's tables, in both languages (they were Thai-only in English mode, user 2026-11-21)
-const VIDEO_CAMS = ['auto', 'hands', 'focusBoth', 'focusLeft', 'focusRight'];
+const VIDEO_CAMS = ['auto', 'hands', 'pianistPov', 'focusBoth', 'focusLeft', 'focusRight'];
 const FOCUS_CAM_SIDES = { focusBoth: 'both', focusLeft: 'left', focusRight: 'right' };
 const CAM_NAMES = {
   auto: ['ตามโน้ต (อัตโนมัติ)', 'Follow notes (auto)'],
   hands: ['ทั้งคีย์บอร์ด (88 คีย์)', 'Full keyboard (88)'],
   top: ['เหนือคีย์ (มุมตรง)', 'Top-down (ortho)'],
+  pianistPov: ['สายตาคนเล่น (POV)', 'Pianist POV'],
   focusBoth: ['สองมือ (ตามมือ)', 'Both hands (track)'],
   focusLeft: ['มือซ้าย', 'Left hand'],
   focusRight: ['มือขวา', 'Right hand'],
+  dorsalDetail: ['หลังมือกลางแป้น', 'Back of hand · centre keys'],
+  fingerDetail: ['ปลายนิ้วกลางแป้น', 'Fingertips · centre keys'],
+  hammerClose: ['หัวค้อน', 'Hammer close-up'],
+  bassCross: ['สายไขว้', 'Cross strings'],
+  action: ['กลไกแกรนด์', 'Grand action'],
   grand: ['เต็มตัวเปียโน', 'Whole piano'],
   concert45: ['คอนเสิร์ต 45°', 'Concert 45°'],
   concert22: ['คอนเสิร์ต (22°)', 'Concert (22°)'],
@@ -261,6 +273,7 @@ const CAM_NAMES = {
 const MOOD_NAMES = { recital: ['ห้องซ้อม', 'Practice room'], 'concert-noir': ['คอนเสิร์ตมืด', 'Concert noir'], 'warm-recital': ['แสงอุ่น', 'Warm recital'],
   'midnight-neon': ['นีออนกลางคืน', 'Midnight neon'], 'studio-clean': ['สตูดิโอสว่าง', 'Clean studio'] };
 const PRESET_NAMES = {
+  butterfly: ['สวนผีเสื้อ', 'Butterfly Garden'], eclipse: ['วงโคจรคู่', 'Twin Orbits'], ink: ['หมึกบนผ้าไหม', 'Silk & Ink'],
   recital: ['ฝึกซ้อม · คีย์ล้วน', 'Practice · plain keys'],
   clean: ['สตูดิโอคลีน', 'Studio'],
   cinema: ['ภาพยนตร์', 'Cinematic'],
@@ -307,6 +320,7 @@ if (!DEV_UI) settings.layers.skeleton = false;   // a debug layer saved on, with
 const state = {
   ready: false, view: 'file', fixtureName: '', fileLabel: '', customExportName: '', uploadId: null, midiAnalysis: null, motion: null,
   time: 0, tMin: 0, tMax: 1, playing: false, liveNotesPlayed: 0, editorFor: null, bgImage: null, audioWaiting: false,
+  clip: { enabled: false, start: 0, end: 0, leadIn: 1.5, leadOut: true, cleanNotes: true },
 };
 // kind: '' stays until replaced, 'busy' shows a spinner, 'ok' fades after 4 s, 'error' after 10 s (or on click)
 let statusTimer = 0;
@@ -373,7 +387,7 @@ function appRename({ value = '', title = t('song.renameTitle') } = {}) {
 }
 
 // ---------- sound ----------
-let audioCtx = null, room = null, bankPromise = null, transport = null, liveInstrument = null, audioFor = null, audioPedal = null, audioAutoLevel = null, recordTap = null;
+let audioCtx = null, room = null, bankPromise = null, transport = null, liveInstrument = null, audioFor = null, audioPedal = null, audioAutoLevel = null, audioClipKey = '', recordTap = null;
 function applySound() {
   const s = settings.sound;
   room?.setMix(s.reverb); room?.setTone(s.tone); room?.setVolume(s.volume);
@@ -406,52 +420,142 @@ async function startAudio() {
     if (req === audioReq) state.audioWaiting = false;
   }
 }
+// Clip export span: turns any baked full-song motion into a clean standalone highlight clip (no re-bake needed)
+function activeClipSpan() {
+  const c = state.clip;
+  if (c?.enabled && state.motion && c.end > c.start + 0.1) {
+    const clipStart = Math.max(state.tMin, Math.min(state.tMax - 0.15, c.start));
+    const clipEnd = Math.max(clipStart + 0.15, Math.min(state.tMax, c.end));
+    const leadIn = Math.max(0, Number(c.leadIn) || 0);
+    const leadOut = c.leadOut ? 1.5 : 0;
+    return {
+      isClip: true, clipStart, clipEnd, leadIn, leadOut,
+      playStart: clipStart - leadIn, playEnd: clipEnd + leadOut,
+      cleanNotes: c.cleanNotes !== false,
+    };
+  }
+  return {
+    isClip: false, clipStart: state.tMin, clipEnd: state.tMax,
+    leadIn: 0, leadOut: 0, playStart: state.tMin, playEnd: state.tMax, cleanNotes: false,
+  };
+}
+function currentAudioClipKey() {
+  const s = activeClipSpan();
+  return s.isClip && s.cleanNotes ? `${s.clipStart.toFixed(3)}:${s.clipEnd.toFixed(3)}` : '';
+}
 // the song's notes for the piano: a note sounds while its finger holds the key (contact hold end), not to the MIDI note-off
-function songAudioInput() {
+function songAudioInput(span = null) {
+  const sp = span || activeClipSpan();
   const lift = new Map((state.motion.contacts || []).map(c => [c.noteId, c.phases.hold[1]]));
-  const rawNotes = state.motion.notes.map(n => ({
+  let rawNotes = state.motion.notes.map(n => ({
     id: n.id, t: n.on, dur: Math.max(0.02, (lift.get(n.id) ?? n.off) - n.on),
     pitch: n.pitch, channel: n.channel ?? 0, vel: Math.min(1, Math.max(0.02, n.velocity ?? 0.7)),
   }));
+  let rawPedals = settings.sound.sustain ? (state.motion.pedals || []).map(p => ({ t: p.t, channel: p.channel ?? 0, value: p.value })) : [];
+  if (sp.isClip && sp.cleanNotes) {
+    rawNotes = rawNotes.filter(n => n.t >= sp.clipStart - 0.015 && n.t <= sp.clipEnd + 0.015);
+    rawPedals = rawPedals.filter(p => p.t >= sp.clipStart - 0.015 && p.t <= sp.clipEnd + 0.02);
+  }
   return {
     notes: settings.sound.autoLevel ? normalizeNoteVelocities(rawNotes) : rawNotes,
-    pedals: settings.sound.sustain ? (state.motion.pedals || []).map(p => ({ t: p.t, channel: p.channel ?? 0, value: p.value })) : [],
+    pedals: rawPedals,
   };
 }
-// the whole song's sound rendered faster than real time (same piano, room, tone and volume as playback), from the song start
+// the song's (or active clip's) sound rendered faster than real time (same piano, room, tone and volume as playback)
 // onProgress(0..1) while it renders; when cancelled() turns true it pauses for good and never resolves
-async function renderSongAudio(rate = 48000, onProgress = null, cancelled = null) {
+async function renderSongAudio(rate = 48000, onProgress = null, cancelled = null, span = null) {
+  const sp = span || activeClipSpan();
   const bank = await ensureAudio();
-  const perf = compilePerformance(songAudioInput());
+  const perf = compilePerformance(songAudioInput(sp));
   await bank.prepare(perf);
-  const start = state.tMin, length = Math.ceil((state.tMax - start + 0.05) * rate);
+  const start = sp.playStart, end = sp.playEnd;
+  const dur = Math.max(0.1, end - start);
+  const length = Math.ceil((dur + 0.05) * rate);
+  const ctx = new OfflineAudioContext(2, length, rate);
+  const offlineRoom = createPianoRoom(ctx);
+  const s = settings.sound;
+  offlineRoom.setMix(s.reverb); offlineRoom.setTone(s.tone); offlineRoom.setVolume(s.volume);
+  if (sp.isClip) {
+    // Click-free concert tail fade over the last 0.40s of the clip outro
+    const vol = Math.max(0, Math.min(1.5, s.volume));
+    const fadeStart = Math.max(0.05, dur - 0.40);
+    offlineRoom.output.gain.cancelScheduledValues(0);
+    offlineRoom.output.gain.setValueAtTime(vol, 0);
+    offlineRoom.output.gain.setValueAtTime(vol, fadeStart);
+    offlineRoom.output.gain.linearRampToValueAtTime(0, dur);
+  }
+  const inst = new PianoInstrument(ctx, bank, offlineRoom.input, { releaseSeconds: 0.42, maxVoices: Infinity });
+  for (const note of perf.notes) {
+    if (note.soundEnd <= start) continue;
+    if (sp.isClip && sp.cleanNotes && (note.t < sp.clipStart - 0.015 || note.t > sp.clipEnd + 0.015)) continue;
+    if (note.t >= start) inst.scheduleNote(note, note.t - start, 1);
+    else inst.scheduleNote(note, 0, 1, start - note.t);   // already sounding when the video starts
+  }
+  for (const e of perf.pedals) {
+    if (e.t >= start && e.t <= end) inst.noise(e.down, e.t - start);
+  }
+  if (!onProgress) return ctx.startRendering();
+  // no progress event: read its clock (it advances while rendering). Scheduled suspend() points made it ~2x slower.
+  const spanSec = length / rate;
+  const timer = setInterval(() => {
+    onProgress(Math.min(1, ctx.currentTime / spanSec));
+    if (cancelled?.()) { clearInterval(timer); ctx.suspend(Math.min(spanSec - 0.01, ctx.currentTime + 0.05)).catch(() => {}); }
+  }, 250);
+  return ctx.startRendering().finally(() => clearInterval(timer));
+}
+function encodeAudioBufferToWavBase64(buf) {
+  const ch = Math.min(2, buf.numberOfChannels), len = buf.length, sr = buf.sampleRate;
+  const dataBytes = len * ch * 2;
+  const out = new ArrayBuffer(44 + dataBytes);
+  const v = new DataView(out);
+  const wStr = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+  wStr(0, 'RIFF'); v.setUint32(4, 36 + dataBytes, true); wStr(8, 'WAVE');
+  wStr(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
+  wStr(36, 'data'); v.setUint32(40, dataBytes, true);
+  const chans = Array.from({ length: ch }, (_, c) => buf.getChannelData(c));
+  let off = 44;
+  for (let i = 0; i < len; i++) {
+    for (let c = 0; c < ch; c++) {
+      const s = Math.max(-1, Math.min(1, chans[c][i]));
+      v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      off += 2;
+    }
+  }
+  const bytes = new Uint8Array(out);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
+async function renderClipAudioWavBase64(tStart, tEnd, rate = 44100) {
+  const bank = await ensureAudio();
+  const perf = compilePerformance(songAudioInput({ isClip: false }));
+  await bank.prepare(perf);
+  const dur = Math.max(0.2, tEnd - tStart);
+  const length = Math.ceil((dur + 0.15) * rate);
   const ctx = new OfflineAudioContext(2, length, rate);
   const offlineRoom = createPianoRoom(ctx);
   const s = settings.sound;
   offlineRoom.setMix(s.reverb); offlineRoom.setTone(s.tone); offlineRoom.setVolume(s.volume);
   const inst = new PianoInstrument(ctx, bank, offlineRoom.input, { releaseSeconds: 0.42, maxVoices: Infinity });
   for (const note of perf.notes) {
-    if (note.soundEnd <= start) continue;
-    if (note.t >= start) inst.scheduleNote(note, note.t - start, 1);
-    else inst.scheduleNote(note, 0, 1, start - note.t);   // already sounding when the video starts
+    if (note.soundEnd <= tStart || note.t >= tEnd + 0.15) continue;
+    if (note.t >= tStart) inst.scheduleNote(note, note.t - tStart, 1);
+    else inst.scheduleNote(note, 0, 1, tStart - note.t);
   }
-  for (const e of perf.pedals) if (e.t >= start) inst.noise(e.down, e.t - start);
-  if (!onProgress) return ctx.startRendering();
-  // no progress event: read its clock (it advances while rendering). Scheduled suspend() points made it ~2x slower.
-  const span = length / rate;
-  const timer = setInterval(() => {
-    onProgress(Math.min(1, ctx.currentTime / span));
-    if (cancelled?.()) { clearInterval(timer); ctx.suspend(Math.min(span - 0.01, ctx.currentTime + 0.05)).catch(() => {}); }
-  }, 250);
-  return ctx.startRendering().finally(() => clearInterval(timer));
+  for (const e of perf.pedals) if (e.t >= tStart && e.t < tEnd + 0.1) inst.noise(e.down, e.t - tStart);
+  const rendered = await ctx.startRendering();
+  return encodeAudioBufferToWavBase64(rendered);
 }
 async function loadAndPlay(stale) {
   const sustain = settings.sound.sustain;
   const autoLevel = !!settings.sound.autoLevel;
-  if (audioFor !== state.motion || audioPedal !== sustain || audioAutoLevel !== autoLevel) {
+  const clipKey = currentAudioClipKey();
+  if (audioFor !== state.motion || audioPedal !== sustain || audioAutoLevel !== autoLevel || audioClipKey !== clipKey) {
     status(t('loading.sound'), 'busy');
     await transport.load(songAudioInput());
-    audioFor = state.motion; audioPedal = sustain; audioAutoLevel = autoLevel;
+    audioFor = state.motion; audioPedal = sustain; audioAutoLevel = autoLevel; audioClipKey = clipKey;
     status('');
   }
   if (stale()) return false;
@@ -470,6 +574,7 @@ async function recordAudioStream() {
 // ---------- stage ----------
 // a user drag/wheel on the stage takes the camera into 'custom' mode without overwriting the last chosen preset
 const engine = await createStageEngine(stageFrame, {
+  naturalLight: settings.performance.naturalLight,
   onCameraChange: (c, fromUser) => {
     if (fromUser) {
       liveCamCur = null;
@@ -483,6 +588,7 @@ const engine = await createStageEngine(stageFrame, {
 });
 let autoCam = null;
 let wristCam = null;
+let povCam = null;
 let videoZoom = 1;
 let liveCamCur = null;
 let lastCameraPreset = settings.camera && settings.camera !== 'custom' ? settings.camera : 'auto';
@@ -509,7 +615,7 @@ function applyVideoCamera(dt = 0) {
     const goalDist = Math.max(0.16, Math.min(5.0, goal.distance * videoZoom));
     if (dt <= 0 || !liveCamCur) {
       liveCamCur = { ...goal, distance: goalDist, target: [...goal.target] };
-      return engine.setCameraState({ ...liveCamCur, overhead: false }, false);
+      return engine.setCameraState({ ...liveCamCur, roll: 0, overhead: false }, false);
     }
     const diff = Math.max(
       Math.abs(goal.target[0] - liveCamCur.target[0]),
@@ -526,37 +632,57 @@ function applyVideoCamera(dt = 0) {
     liveCamCur.pitch += (goal.pitch - liveCamCur.pitch) * a;
     liveCamCur.yaw += (goal.yaw - liveCamCur.yaw) * a;
     liveCamCur.fov += (goal.fov - liveCamCur.fov) * a;
-    return engine.setCameraState({ ...liveCamCur, overhead: false }, false);
+    return engine.setCameraState({ ...liveCamCur, roll: 0, overhead: false }, false);
+  }
+  const sp = activeClipSpan();
+  const camT = sp.isClip ? Math.min(sp.clipEnd, Math.max(sp.clipStart, state.time)) : state.time;
+  if (settings.camera === 'pianistPov') {
+    const povOpts = settings.pov || { motion: 1, fov: 56 };
+    const c = (povCam && state.view === 'file')
+      ? povCam.sample(camT, aspect, up, bm, povOpts)
+      : pianistPovFallback(aspect, up, bm, povOpts);
+    return engine.setCameraState({ ...c, distance: Math.max(0.16, Math.min(5.0, c.distance * videoZoom)), overhead: false }, false);
   }
   const focus = FOCUS_CAM_SIDES[settings.camera];
   if (focus && wristCam && state.view === 'file') {
-    const c = wristCam(state.time, aspect, focus);
+    const c = wristCam(camT, aspect, focus);
+    // Low three-quarter view reveals the arch without following the wrist vertically.
+    if (focus !== 'both' && state.fixtureName?.startsWith('studio-n7-')) {
+      c.pitch = .43;
+      c.yaw = focus === 'left' ? 2.26 : -2.26;
+      c.distance = Math.max(.42, c.distance);
+      c.target[1] = .043;
+    }
     const dist = Math.max(0.16, Math.min(5.0, c.distance * videoZoom));
     const target = [...c.target];
     if (bm > 0 && focus === 'both') target[2] += dist * Math.tan((c.fov * Math.PI / 180) / 2) * (bm * 1.45);
-    return engine.setCameraState({ ...c, target, distance: dist, overhead: false }, false);
+    return engine.setCameraState({ ...c, target, distance: dist, roll: 0, overhead: false }, false);
   }
   if (settings.camera === 'auto' || (focus && !wristCam)) {
     if (autoCam) {
-      const c = autoCam.sample(state.time, aspect, up, bm);
-      return engine.setCameraState({ ...c, distance: Math.max(0.16, Math.min(5.0, c.distance * videoZoom)), overhead: false }, false);
+      const c = autoCam.sample(camT, aspect, up, bm);
+      return engine.setCameraState({ ...c, distance: Math.max(0.16, Math.min(5.0, c.distance * videoZoom)), roll: 0, overhead: false }, false);
     }
   }
   if (settings.camera === 'hands') {
     const c = handsCamera(aspect, up, bm);
-    return engine.setCameraState({ ...c, distance: Math.max(0.16, Math.min(5.0, c.distance * videoZoom)), overhead: false }, false);
+    return engine.setCameraState({ ...c, distance: Math.max(0.16, Math.min(5.0, c.distance * videoZoom)), roll: 0, overhead: false }, false);
   }
   return false;
 }
 
 const fmt = s => { const v = Math.abs(s), m = Math.floor(v / 60); return `${s < 0 ? '-' : ''}${String(m).padStart(2, '0')}:${(v % 60).toFixed(1).padStart(4, '0')}`; };
 function updateTime(info = null) {
+  if (showJointAngles) updateJointAngles();
   $('timecode').textContent = `${fmt(state.time - state.tMin)} / ${fmt(state.tMax - state.tMin)}`;
   $('scrubber').value = state.time;
   if (info && typeof info.pedalDown === 'boolean') $('pedal-glow').classList.toggle('active', info.pedalDown && engine.getEffects().pedal);
 }
 function seekTo(time) {
-  state.time = Math.min(Math.max(time, state.tMin), state.tMax);
+  const sp = activeClipSpan();
+  const lo = Math.min(state.tMin, sp.playStart);
+  const hi = Math.max(state.tMax, sp.playEnd);
+  state.time = Math.min(Math.max(time, lo), hi);
   applyVideoCamera();
   const info = engine.seek(state.time);
   updateTime(info);
@@ -642,15 +768,17 @@ function undoVisual() {
 $('btn-fx-undo')?.addEventListener('click', undoVisual);
 function applyLayers() {
   const live = state.view === 'live';
-  const showGrandCase = settings.camera === 'grand' && settings.layers.keys && !['water', 'nocturne', 'pencil'].includes(settings.layers.keyFinish);
+  const caseCamera = settings.camera === 'custom' ? lastCameraPreset : settings.camera;
+  const showGrandCase = settings.layers.pianoModel !== 'minimal' && settings.layers.keys;
   const applying = engine.setLayers({
-    ...settings.layers, pianoCase: showGrandCase,
+    ...settings.layers, pianoCase: showGrandCase, povArmSolid: caseCamera === 'pianistPov',
     hands: settings.layers.hands && !live,
     songNotes: !live,
     alphaBg: settings.background.mode === 'transparent',
   });
   stageFrame.classList.toggle('alpha-preview', settings.background.mode === 'transparent');
   syncLayerControls();
+  syncHandReview();
   return applying?.catch(error => status(error.message, 'error'));
 }
 let backdropSpec = null;
@@ -740,15 +868,16 @@ function applyEffects() {
 }
 // note layout: flat or standing, falling onto the keys or rising out of them
 function syncLayoutControls() {
-  document.querySelectorAll('[data-upright]').forEach(b => b.classList.toggle('active', (b.dataset.upright === '1') === !!settings.noteLayout.upright));
+  document.querySelectorAll('[data-upright]').forEach(b => b.classList.toggle('active', (b.dataset.upright === (settings.noteLayout.followCamera ? 'auto' : settings.noteLayout.upright ? '1' : '0'))));
   document.querySelectorAll('[data-rise]').forEach(b => b.classList.toggle('active', (b.dataset.rise === '1') === !!settings.noteLayout.rise));
 }
 document.querySelectorAll('[data-upright]').forEach(b => {
   b.onclick = () => {
     pushUndo();
+    settings.noteLayout.followCamera = b.dataset.upright === 'auto';
     settings.noteLayout.upright = b.dataset.upright === '1';
     persist();
-    engine.setEffects({ upright: settings.noteLayout.upright });
+    engine.setEffects({ ...settings.noteLayout });
     if (settings.noteLayout.upright && settings.camera === 'top') setCameraPreset('hands');
     else if (VIDEO_CAMS.includes(settings.camera)) { applyVideoCamera(); engine.draw(); syncCameraSliders(); }
     syncLayoutControls();
@@ -820,20 +949,29 @@ function applyAll() {
   applyEffects();
   applyBackground();
   setCameraPreset(settings.camera, false);
+  setCameraLocked(!!settings.cameraLocked, false, false);
   setAspect(settings.export.aspect, false);
   applySound();
   syncSoundControls();
   $('exp-audio').checked = settings.export.audio;
   syncExportControls();
+  syncClipUi();
   syncCameraSlotUi();
   syncCameraButtons();
-  engine.setLowPower(settings.performance.lowPower);
+  applyPerformance();
+}
+function applyPerformance() {
+  const { lowPower, naturalLight } = settings.performance;
+  engine.setLowPower(lowPower, naturalLight);
+  $('opt-natural').checked = naturalLight;
+  document.querySelector('[data-light="dof"]').disabled = naturalLight || lowPower;
   $('opt-lowpower').checked = settings.performance.lowPower;
 }
-$('opt-lowpower').onchange = () => { settings.performance.lowPower = $('opt-lowpower').checked; engine.setLowPower(settings.performance.lowPower); persist(); };
+$('opt-natural').onchange = () => { settings.performance.naturalLight = $('opt-natural').checked; applyPerformance(); persist(); };
+$('opt-lowpower').onchange = () => { settings.performance.lowPower = $('opt-lowpower').checked; applyPerformance(); persist(); };
 
 // ---------- effects tab ----------
-let previewCtrl = null, previewMode = 'iso', previewHovered = null, previewTimer = 0;
+let previewCtrl = null, previewMode = 'iso', previewHovered = null;
 let fxFilter = 'all', fxSearchQuery = '';
 const fxOpenCats = new Set([0]);
 const DEFAULT_CUSTOM_STOPS = [
@@ -944,7 +1082,7 @@ function ensurePreview() {
 }
 
 const CURATED_PALETTES = ['aurora', 'amethyst gold', 'dynamic blue', 'ember', 'jazz club', 'retro arcade', 'rose gold', 'sunset', 'forest light'];
-const FEATURED_PRESETS = ['recital', 'clean', 'cinema', 'concert', 'cathedral', 'nocturne'];
+const FEATURED_PRESETS = ['recital', 'clean', 'butterfly', 'eclipse', 'ink', 'lotus', 'cinema', 'concert'];
 const presetHost = $('preset-grid');
 const presetMoreHost = $('preset-grid-more');
 const allPresetIds = [...FEATURED_PRESETS.filter(id => id in PRESETS), ...Object.keys(PRESETS).filter(id => !FEATURED_PRESETS.includes(id))];
@@ -1309,11 +1447,14 @@ surfaceSel.onchange = () => {
   changeEffects({ surface: surfaceSel.value, textureMix: surfaceSel.value === 'None' ? 0 : (cur > 0.05 ? cur : 0.78) });
 };
 const fxHost = $('fx-list');
+const newEffects = new Set(['wings','orbit','brush','lotus']);
 const FX_SECTIONS = [
-  ['ตัวโน้ตและแสงหลัก', 'Notes & core light', 'neon tail velocity bloom reflections hold pedal'],
-  ['ขอบคีย์และแรงกระแทก', 'Key edge & strikes', 'flare electric flame sparks ripples shockwave fountain fireworks lotus strings pillars'],
-  ['เส้นแสงและบรรยากาศ', 'Trails & atmosphere', 'ribbons arcs constellation spectrum comets curlSmoke motes mist aurora cascade nebula stars ambientRings blackhole'],
-  ['แสงเวทีและลุคภาพ', 'Stage & picture look', 'stageLights film'],
+  ['โน้ตและแสงคีย์', 'Notes & key light', 'keylight neon tail velocity reflections pedal'],
+  ['ทำนองและคอร์ด', 'Melody & chords', 'brush orbit arcs constellation strings spectrum'],
+  ['จังหวะกด', 'Key strikes', 'wings lotus ripples shockwave electric flame pillars'],
+  ['เส้นสายและละออง', 'Trails & particles', 'ribbons comets sparks motes fireworks fountain cascade'],
+  ['ฉากและบรรยากาศ', 'Atmosphere', 'blackhole stars aurora nebula mist curlSmoke ambientRings'],
+  ['เวทีและเลนส์', 'Stage & lens', 'stageLights bloom film'],
 ];
 // Fireflies (motes bursting at the key) and Dissolve (the note sheds light while held) are one card, "Light motes"
 // (user 2026-11-26: the same kind of effect). The engine keeps both options; the card's style choice sets them, so
@@ -1329,9 +1470,36 @@ const MOTE_LINK = { moteCount: 'dissolveCount', moteSize: 'dissolveSize', moteSp
 let moteStyle = 'fireflies';
 const moteStyleOf = fx => fx.fireflies && fx.dissolve ? 'both'
   : fx.dissolve ? (MOTE_STYLES[fx.debrisStyle] ? fx.debrisStyle : 'crystal') : fx.fireflies ? 'fireflies' : moteStyle;
-const fxOn = (fx, key) => key === 'motes' ? !!(fx.fireflies || fx.dissolve) : !!fx[key];
-const fxTurnOn = key => key === 'motes' ? MOTE_STYLES[moteStyle][1] : { [key]: true };
+const keyModes = {
+  both: [['วาบแล้วเรืองค้าง','Flash and hold'], {flare:true, hold:true}],
+  flash: [['วาบตอนกด','Flash on strike'], {flare:true, hold:false}],
+  sustain: [['เรืองตอนค้าง','Glow while held'], {flare:false, hold:true}],
+};
+let keyMode = 'both';
+const fxOn = (fx, key) => key === 'keylight' ? !!(fx.flare || fx.hold) : key === 'motes' ? !!(fx.fireflies || fx.dissolve) : !!fx[key];
+const fxTurnOn = key => key === 'keylight' ? keyModes[keyMode][1] : key === 'motes' ? MOTE_STYLES[moteStyle][1] : { [key]: true };
 const FX_PARAMS = {
+  wings: [
+    ['wingsGain',['ความสว่าง','Brightness'],0,2.5,.05,1.15],
+    ['wingsSize',['ขนาดปีก','Wingspan'],.4,2,.05,1],
+    ['wingsLift',['ระยะลอย','Flight height'],.3,2,.05,1],
+    ['wingsSpeed',['ความถี่กระพือ','Wing beats'],.5,5,.1,2.4],
+    ['wingsWidth',['ความหนาเส้น','Stroke width'],.5,3,.05,1.35,'curveWidth'],
+  ],
+  orbit: [
+    ['orbitGain',['ความสว่าง','Brightness'],0,2.5,.05,1.15],
+    ['orbitSize',['รัศมี','Radius'],.4,2.5,.05,1],
+    ['orbitSpeed',['ความเร็วหมุน','Spin rate'],.1,2.5,.05,.85],
+    ['orbitWidth',['ความหนาวง','Ring width'],.5,3,.05,1.35,'curveWidth'],
+  ],
+  brush: [
+    ['brushGain',['ความสว่าง','Brightness'],0,2.5,.05,1.15],
+    ['brushLife',['ระยะเวลาค้าง','Ink lifetime'],.4,3,.05,1.65],
+    ['brushHeight',['ความโค้ง','Arch height'],.2,2,.05,1],
+    ['brushWidth',['ขนาดพู่กัน','Brush size'],.4,3,.05,1.35,'curveWidth'],
+  ],
+  velocity: [['velocityDepth',['ความต่างเบา–หนัก','Dynamic range'],0,1,.05,.6]],
+  pedal: [['pedalGain',['ความเข้มขอบภาพ','Edge glow'],0,1,.05,1]],
   neon: [
     ['coreGain', ['ความสว่างแกนใน', 'Core fill'], 0, 1.2, 0.05, 0.55],
   ],
@@ -1347,7 +1515,9 @@ const FX_PARAMS = {
     ['reflectionLightGain', ['ความเข้มแสงสะท้อนโน้ต', 'Note-light strength'], 0, 2.2, 0.05, 1],
     ['reflectionRange', ['ระยะกระจายแสง', 'Light spread'], 0.1, 0.6, 0.02, 0.25],
   ],
-  flare: [
+  keylight: [
+    ['flashLife',['ระยะเวลาวาบ','Flash duration'],.08,.8,.02,.32],
+    ['holdGain',['ความสว่างตอนค้าง','Sustain brightness'],0,2.5,.05,1],
     ['lineGain', ['ความสว่างขอบคีย์', 'Impact brightness'], 0, 2.2, 0.05, 0.65],
     ['lineSpread', ['ความกว้างรัศมีขอบ', 'Glow spread'], 0.5, 3.0, 0.05, 1.35],
   ],
@@ -1389,6 +1559,7 @@ const FX_PARAMS = {
     ['arcsWidth', ['ความหนาเส้น', 'Line thickness'], 0.5, 3, 0.05, 1.35, 'curveWidth'],
   ],
   lotus: [
+    ['lotusPetals',['จำนวนกลีบ','Petal count'],3,9,1,5],
     ['lotusGain', ['ความเข้ม', 'Strength'], 0, 2.5, 0.05, 1],
     ['lotusSize', ['ขนาดดอก', 'Flower size'], 0.5, 2.2, 0.05, 1],
     ['lotusWidth', ['ความหนาเส้น', 'Line thickness'], 0.5, 3, 0.05, 1.35, 'curveWidth'],
@@ -1490,12 +1661,12 @@ const FX_STYLE_SELECTS = {
   spectrum: { key: 'waveStyle', def: 'silk', opts: { silk: ['คลื่นนุ่ม', 'Silk'], echo: ['คลื่นซ้อน 3 ชั้น', 'Echo'], pulse: ['ชีพจร', 'Pulse'] } },
 };
 const fxExpandedKeys = new Set();
-const FX_SEC_KEYS = new Set(['trailLife', 'constellationReach']);
+const FX_SEC_KEYS = new Set(['trailLife', 'constellationReach','brushLife','flashLife']);
 const FX_RAW_PCT_KEYS = new Set(['filmBars', 'bloomThreshold', 'blackholeTint', 'beamFollow']);
 const fxParamText = (inp, val) => {
   const k = inp.dataset.param;
   const en = getLang() === 'en';
-  if (FX_SEC_KEYS.has(k)) return `${val.toFixed(1)}${en ? 's' : ' วิ'}`;
+  if (FX_SEC_KEYS.has(k)) return `${val.toFixed(Number(inp.step)<.1 ? 2 : 1)}${en ? 's' : ' วิ'}`;
   if (k === 'pillarsThreshold') {
     const pct = Math.round(val / 127 * 100);
     const word = val <= 45 ? (en ? 'Soft' : 'เบา') : val <= 80 ? (en ? 'Med' : 'กลาง') : (en ? 'Hard' : 'แรง');
@@ -1517,7 +1688,7 @@ function buildEffectList() {
     det.dataset.catIdx = String(idx);
     det.open = fxFilter === 'all' ? fxOpenCats.has(idx) : true;
     det.addEventListener('toggle', () => {
-      if (fxFilter !== 'all') return;
+      if (fxFilter !== 'all' || fxSearchQuery) return;
       if (det.open) fxOpenCats.add(idx); else fxOpenCats.delete(idx);
     });
     const sum = document.createElement('summary');
@@ -1540,9 +1711,11 @@ function buildEffectList() {
         const checked = e.target.checked;
         if (checked && params) fxExpandedKeys.add(key);
         else if (!checked) fxExpandedKeys.delete(key);
-        changeEffects(key === 'motes' ? (checked ? fxTurnOn(key) : { fireflies: false, dissolve: false }) : { [key]: checked });
+        const off = key === 'motes' ? {fireflies:false,dissolve:false} :
+          key === 'keylight' ? {flare:false,hold:false} : {[key]:false};
+        changeEffects(checked ? fxTurnOn(key) : off);
       };
-      hoverPreview(rowMain, mode => isolatedEffect(key, mode), () => fxName(key));
+      hoverPreview(row, mode => isolatedEffect(key, mode), () => fxName(key));
       row.append(rowMain);
       if (params) {
         const tuneBtn = document.createElement('button');
@@ -1564,16 +1737,26 @@ function buildEffectList() {
           else fxExpandedKeys.add(key);
           const open = fxExpandedKeys.has(key);
           panel.hidden = !open;
+          if (e.pointerType === 'touch' || matchMedia('(hover: none)').matches) {
+            previewHovered = open ? { row, getOpts: mode => isolatedEffect(key, mode), getName: () => fxName(key) } : null;
+            ensurePreview();
+            previewCtrl?.resetClock();
+          }
           tuneBtn.setAttribute('aria-expanded', String(open));
         };
-        if (key === 'motes') {
+        if (key === 'motes' || key === 'keylight') {
+          const isLight = key === 'keylight';
+          const modes = isLight ? keyModes : MOTE_STYLES;
           const lbl = document.createElement('label');
           lbl.className = 'slider-row';
-          lbl.innerHTML = `<span class="slider-head"><span>${english ? 'Style' : 'รูปแบบ'}</span></span><select class="compact" data-mote-style></select>`;
+          lbl.innerHTML = `<span class="slider-head"><span>${english ? 'Style' : 'รูปแบบ'}</span></span><select class="compact" ${isLight ? 'data-key-mode' : 'data-mote-style'}></select>`;
           const sel = lbl.querySelector('select');
-          for (const [id, [[sth, sen]]] of Object.entries(MOTE_STYLES)) sel.append(new Option(english ? sen : sth, id));
-          sel.value = moteStyle;
-          sel.onchange = () => { moteStyle = sel.value; changeEffects(MOTE_STYLES[moteStyle][1]); };
+          for (const [id, [[sth, sen]]] of Object.entries(modes)) sel.append(new Option(english ? sen : sth, id));
+          sel.value = isLight ? keyMode : moteStyle;
+          sel.onchange = () => {
+            if (isLight) keyMode = sel.value; else moteStyle = sel.value;
+            changeEffects(modes[sel.value][1]);
+          };
           panel.append(lbl);
         }
         if (FX_STYLE_SELECTS[key]) {
@@ -1651,6 +1834,19 @@ function previewBase() {
 }
 function isolatedEffect(key, mode = 'iso') {
   const base = mode === 'mix' ? { ...engine.getEffects() } : previewBase();
+  const actual = engine.getEffects();
+  if (mode === 'iso') {
+    base.intensity = actual.intensity;
+    base.curveGain = actual.curveGain;
+    base.curveWidth = actual.curveWidth;
+  }
+  for (const [param,,,,,def,fallback] of FX_PARAMS[key] || []) {
+    const value = actual[param] ?? actual[fallback] ?? def;
+    base[param] = value;
+    if (key === 'motes') base[MOTE_LINK[param]] = value;
+  }
+  const style = FX_STYLE_SELECTS[key];
+  if (style) base[style.key] = actual[style.key] ?? style.def;
   return { ...base, ...fxTurnOn(key), ...(key === 'bloom' ? { _previewBloomBoost: true } : {}) };
 }
 $('practice-view').onclick = () => {
@@ -1762,6 +1958,11 @@ $('btn-preview-pause').onclick = () => {
     ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>'
     : '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
 };
+$('btn-preview-size').onclick = () => {
+  const card = $('fx-preview-card');
+  if (card.classList.contains('collapsed')) setPreviewCollapsed(false);
+  $('btn-preview-size').setAttribute('aria-pressed', String(card.classList.toggle('large')));
+};
 const PREVIEW_COLLAPSED_KEY = 'keytyr.previewCollapsed';
 function setPreviewCollapsed(collapsed, save = true) {
   const card = $('fx-preview-card');
@@ -1786,12 +1987,13 @@ if ($('btn-preview-collapse')) {
 
 function fxMatchesSearch(key, q) {
   if (!q) return true;
-  const hay = [key, ...(FX_NAMES[key] || []), ...(FX_DESC[key] || [])].join(' ').toLowerCase();
+  const aliases = key === 'keylight' ? ['flare','hold'] : key === 'motes' ? ['fireflies','dissolve'] : [];
+  const hay = [key, ...aliases.flatMap(k=>[k,...FX_NAMES[k]]), ...(FX_PARAMS[key]||[]).flatMap(p=>p[1]), ...(FX_NAMES[key] || []), ...(FX_DESC[key] || [])].join(' ').toLowerCase();
   return hay.includes(q);
 }
 function syncEffectFilterAndCounts(fx) {
   let totalActive = 0;
-  for (const k of EFFECT_KEYS) if (fx[k]) totalActive++;
+  for (const [, , keys] of FX_SECTIONS) for (const key of keys.split(' ')) if (fxOn(fx,key)) totalActive++;
   const hasExtra = (fx.particleProfile && fx.particleProfile !== 'none')
     || (fx.saberStyle && fx.saberStyle !== 'default')
     || !!fx.waterLight || (fx.streaklets || 0) > 0 || (fx.rays || 0) > 0;
@@ -1806,16 +2008,16 @@ function syncEffectFilterAndCounts(fx) {
       const k = row.dataset.fxKey;
       const on = fxOn(fx, k);
       if (on) catOn++;
-      const show = (!q || fxMatchesSearch(k, q)) && (fxFilter !== 'on' || on);
+      const show = (!q || fxMatchesSearch(k, q)) && (fxFilter !== 'on' || on) && (fxFilter !== 'new' || newEffects.has(k));
       row.hidden = !show;
       if (show) catVis++;
     }
     const badge = det.querySelector(`[data-cat-count="${idx}"]`);
     if (badge) { badge.textContent = String(catOn); badge.classList.toggle('zero', catOn === 0); }
-    det.hidden = (fxFilter === 'on' || Boolean(q)) && catVis === 0;
+    det.hidden = (fxFilter !== 'all' || Boolean(q)) && catVis === 0;
     if (!det.hidden) {
       visibleCats++;
-      det.open = (fxFilter === 'on' || Boolean(q)) ? true : fxOpenCats.has(idx);
+      det.open = (fxFilter !== 'all' || Boolean(q)) ? true : fxOpenCats.has(idx);
     }
   }
   const empty = $('fx-empty-active');
@@ -1891,6 +2093,14 @@ function syncEffectControls() {
     const k = opt.dataset.fxKey;
     const on = fxOn(fx, k);
     const moteSel = opt.querySelector('[data-mote-style]');
+    const modeSel = opt.querySelector('[data-key-mode]');
+    if (modeSel) {
+      if (on) keyMode = fx.flare ? (fx.hold ? 'both' : 'flash') : 'sustain';
+      modeSel.value = keyMode;
+      for (const [param, hiddenMode] of [['flashLife', 'sustain'], ['holdGain', 'flash']]) {
+        opt.querySelector('[data-param="'+param+'"]').closest('.slider-row').hidden = keyMode === hiddenMode;
+      }
+    }
     if (moteSel) { if (on) moteStyle = moteStyleOf(fx); moteSel.value = moteStyle; }
     opt.classList.toggle('is-on', on);
     const cb = opt.querySelector('[data-fx]');
@@ -1954,30 +2164,39 @@ function syncEffectControls() {
   $('sl-refl').value = Math.min(2, fx.reflectionGain ?? 1);
   $('out-refl').textContent = `${Math.round(+$('sl-refl').value * 100)}%`;
   $('chk-lit-keys').checked = fx.highlightKeys !== false;
+  $('pedal-glow').style.setProperty('--pedal-gain',fx.pedalGain ?? 1);
   renderEffectTimeline(fx);
   syncEffectFilterAndCounts(fx);
   syncPreviewHeader();
 }
 
 // hover (or keyboard focus) updates the sticky preview card at top without obscuring the 3D stage
+// On touch, keep the solo preview while tuning and dismiss it on the next outside tap.
+document.addEventListener('pointerdown', e => {
+  const row = previewHovered?.row;
+  if (row && !row.contains(e.target) && !$('fx-preview-card')?.contains(e.target)) {
+    previewHovered = null;
+    syncPreviewHeader();
+  }
+}, true);
 function hoverPreview(el, getOpts, getName) {
   const show = () => {
-    clearTimeout(previewTimer);
-    previewTimer = setTimeout(() => {
-      previewHovered = { getOpts, getName };
-      ensurePreview();
-      previewCtrl?.resetClock();
-    }, 90);
+    if (previewHovered?.getName === getName) return;
+    previewHovered = { getOpts, getName };
+    ensurePreview();
+    previewCtrl?.resetClock();
   };
   const hide = () => {
-    clearTimeout(previewTimer);
-    if (previewHovered?.getName === getName) previewHovered = null;
+    if (previewHovered?.getName !== getName) return;
+    previewHovered = null;
     syncPreviewHeader();
   };
-  el.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') show(); });
+  const point = e => { if (e.pointerType !== 'touch') show(); };
+  el.addEventListener('pointerenter', point);
+  el.addEventListener('pointermove', point);
   el.addEventListener('mouseleave', hide);
   el.addEventListener('focusin', () => { if (el.matches(':focus-visible') || el.querySelector(':focus-visible')) show(); });
-  el.addEventListener('focusout', hide);
+  el.addEventListener('focusout', e => { if (!el.contains(e.relatedTarget) && !el.matches(':hover')) hide(); });
 }
 
 // ---------- look tab ----------
@@ -2059,7 +2278,29 @@ $('hand-style').onchange = e => {
   settings.layers.hands = true;
   persist(); applyLayers();
 };
+function choosePianoModel(model) {
+  const l = settings.layers;
+  if (l.pianoModel === 'minimal' && model !== 'minimal') {
+    l.minimalNotes = l.fallingNotes;
+    l.minimalGlow = l.handUnderGlow;
+  }
+  if (model !== l.pianoModel) {
+    l.fallingNotes = model === 'minimal' && l.minimalNotes;
+    l.handUnderGlow = model === 'minimal' && l.minimalGlow;
+  }
+  l.pianoModel = model;
+  l.keys = true;
+  if (model !== 'minimal' && l.keyFinish === 'water') l.keyFinish = 'classic';
+}
+$('piano-model').onchange = e => {
+  choosePianoModel(e.target.value);
+  if (e.target.value === 'grand') setCameraPreset('grand', false);
+  else if (['grand','action','hammerClose','bassCross'].includes(settings.camera)) setCameraPreset('auto', false);
+  persist(); applyLayers();
+};
+$('grand-lid').onchange = e => { settings.layers.grandLid = e.target.checked; persist(); applyLayers(); };
 $('key-finish').onchange = e => {
+  if (e.target.value === 'water') choosePianoModel('minimal');
   settings.layers.keyFinish = e.target.value;
   settings.layers.keys = true;
   persist(); applyLayers();
@@ -2088,6 +2329,10 @@ document.querySelectorAll('[data-recipe]').forEach(b => {
 function syncLayerControls() {
   syncFocusButtons();
   const l = settings.layers;
+  $('piano-model').value = l.pianoModel;
+  $('grand-lid-row').hidden = l.pianoModel !== 'grand';
+  $('grand-lid').checked = l.grandLid;
+  if ($('chk-pov-grand')) $('chk-pov-grand').checked = l.pianoModel === 'grand';
   $('key-finish').value = l.keyFinish;
   $('stage-grand').hidden = l.keyFinish!=='water';
   const hasHands = !!state.motion?.hands;
@@ -2115,9 +2360,15 @@ const CAM_ICONS = {
   auto: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   hands: '<rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 7v5M10 7v5M14 7v5M18 7v5"/>',
   top: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/>',
+  pianistPov: '<path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/>',
   focusBoth: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="9.5" cy="12" r="1.6"/><circle cx="14.5" cy="12" r="1.6"/>',
   focusLeft: '<path d="M4 9V5h4M4 15v4h4"/><circle cx="10" cy="12" r="2.2"/><path d="M16 12h4"/>',
   focusRight: '<path d="M20 9V5h-4M20 15v4h-4"/><circle cx="14" cy="12" r="2.2"/><path d="M4 12h4"/>',
+  dorsalDetail: '<path d="M4 13l4 6q2 3 6 2t5-6V7a1.5 1.5 0 00-3 0v4-7a1.5 1.5 0 00-3 0v7-8a1.5 1.5 0 00-3 0v8-5a1.5 1.5 0 00-3 0v9l-1-2q-2-2-2 0Z"/>',
+  fingerDetail: '<circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M7 10h6M10 7v6"/>',
+  hammerClose: '<path d="M4 19l10-10m-3-3 4-4 7 7-4 4zM2 21h20"/>',
+  bassCross: '<path d="M3 5l18 10M3 9l18 10M3 15L21 5M3 19L21 9"/>',
+  action: '<path d="M4 18L19 7M3 13l10-8M10 19l11-8"/>',
   grand: '<path d="M4 17V7h8a6 6 0 0 1 6 6v4H4z"/><path d="M4 13h14"/>',
   concert45: '<path d="M4 16l8-8 8 8"/><path d="M2 19h20"/>',
   concert22: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/>',
@@ -2125,9 +2376,9 @@ const CAM_ICONS = {
   overlayMatch: '<rect x="3" y="5" width="12" height="10" rx="1.5"/><rect x="9" y="9" width="12" height="10" rx="1.5"/>',
 };
 const CAM_GROUPS = [
-  ['camera.group.main', ['auto', 'hands', 'top']],
+  ['camera.group.main', ['auto', 'hands', 'top', 'pianistPov']],
   ['camera.group.focus', ['focusBoth', 'focusLeft', 'focusRight']],
-  ['camera.group.cinema', ['grand', 'concert45', 'concert22', 'sideCinema', 'overlayMatch']],
+  ['camera.group.cinema', ['fingerDetail', 'dorsalDetail', 'grand', 'action', 'hammerClose', 'bassCross', 'concert45', 'concert22', 'sideCinema', 'overlayMatch']],
 ];
 const camHost = $('cam-grid');
 for (const [labelKey, ids] of CAM_GROUPS) {
@@ -2148,6 +2399,7 @@ for (const [labelKey, ids] of CAM_GROUPS) {
   camHost.appendChild(wrap);
 }
 function syncCameraButtons() {
+  if (state.fixtureName?.startsWith("studio-n7-")) syncHandReview();
   const canTrack = Boolean(wristCam && state.view === 'file');
   document.querySelectorAll('[data-cam]').forEach(b => {
     const id = b.dataset.cam;
@@ -2159,12 +2411,54 @@ function syncCameraButtons() {
     b.setAttribute('aria-pressed', String(active));
   });
   if ($('cam-custom-badge')) $('cam-custom-badge').hidden = settings.camera !== 'custom';
+  if ($('pov-controls')) {
+    $('pov-controls').hidden = settings.camera !== 'pianistPov';
+    syncPovControls();
+  }
   if ($('top-view')) {
     const isTop = settings.camera === 'top';
     $('top-view').classList.toggle('active', isTop);
     $('top-view').setAttribute('aria-pressed', String(isTop));
   }
+  syncCameraLockUi();
 }
+function syncCameraLockUi() {
+  const locked = !!settings.cameraLocked;
+  const btn = $('stage-cam-lock');
+  if (btn) {
+    btn.classList.toggle('active', locked);
+    btn.setAttribute('aria-pressed', String(locked));
+    const icon = $('stage-cam-lock-icon');
+    if (icon) icon.innerHTML = locked
+      ? '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
+      : '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>';
+    const lbl = $('stage-cam-lock-label');
+    if (lbl) lbl.textContent = t(locked ? 'camera.locked' : 'camera.unlocked');
+  }
+  if ($('chk-cam-lock')) $('chk-cam-lock').checked = locked;
+  if ($('chk-pov-grand')) $('chk-pov-grand').checked = settings.layers.pianoModel === 'grand';
+}
+if ($('chk-pov-grand')) $('chk-pov-grand').onchange = () => {
+  const on = $('chk-pov-grand').checked;
+  choosePianoModel(on ? 'grand' : 'minimal');
+  if (on) settings.layers.grandLid = true;
+  persist();
+  applyLayers();
+};
+function setCameraLocked(locked, save = true, announce = false) {
+  settings.cameraLocked = !!locked;
+  engine.setCameraLocked(settings.cameraLocked);
+  syncCameraLockUi();
+  if (save) persist();
+  if (announce) status(t(settings.cameraLocked ? 'camera.lockedToast' : 'camera.unlockedToast'), 'info');
+}
+if ($('stage-cam-lock')) $('stage-cam-lock').onclick = () => {
+  $('stage-cam-lock').blur();
+  setCameraLocked(!settings.cameraLocked, true, true);
+};
+if ($('chk-cam-lock')) $('chk-cam-lock').onchange = () => {
+  setCameraLocked($('chk-cam-lock').checked, true, true);
+};
 function syncCameraSlotUi() {
   for (const [idx, key] of [['1', 's1'], ['2', 's2']]) {
     const saved = settings.cameraSlots?.[key];
@@ -2204,6 +2498,10 @@ for (const [idx, key] of [['1', 's1'], ['2', 's2']]) {
 }
 function defaultCameraStateFor(id) {
   const up = !!settings.noteLayout.upright, bm = safeBottomMargin(), aspect = stageAspect();
+  if (id === 'pianistPov') {
+    const povOpts = settings.pov || { motion: 1, fov: 56 };
+    return (povCam && state.view === 'file') ? povCam.sample(state.time, aspect, up, bm, povOpts) : pianistPovFallback(aspect, up, bm, povOpts);
+  }
   if (id in FOCUS_CAM_SIDES && wristCam) return wristCam(state.time, aspect, FOCUS_CAM_SIDES[id]);
   if (id === 'auto' && autoCam) return autoCam.sample(state.time, aspect, up, bm);
   if (id === 'hands' || id === 'auto') return handsCamera(aspect, up, bm);
@@ -2216,6 +2514,11 @@ function setCameraPreset(id, save = true, keep = false) {
   if (id !== 'custom' && !CAMERA_PRESETS[id] && !VIDEO_CAMS.includes(id)) id = 'top';
   if (id in FOCUS_CAM_SIDES && state.motion && (!wristCam || state.view !== 'file')) id = 'auto';
   const prev = settings.camera;
+  if (['action','hammerClose','bassCross'].includes(id)) {
+    choosePianoModel('grand');
+    settings.layers.grandLid = true;
+    applyLayers();
+  }
   if (id !== 'custom') {
     lastCameraPreset = id;
     videoZoom = 1;
@@ -2227,11 +2530,35 @@ function setCameraPreset(id, save = true, keep = false) {
   syncFocusButtons();
   syncCameraButtons();
   syncCameraSlotUi();
-  if ((prev === 'grand') !== (id === 'grand')) applyLayers();
+  const usesCase = id2 => { const eff = id2 === 'custom' ? lastCameraPreset : id2; return eff === 'grand' || eff === 'pianistPov'; };
+  if (usesCase(prev) !== usesCase(id) || prev === 'pianistPov' || id === 'pianistPov') applyLayers();
   if (VIDEO_CAMS.includes(id)) { applyVideoCamera(); engine.draw(); }
   else if (id !== 'custom' && !keep) engine.setCameraPreset(id);
   syncCameraSliders();
   if (save && id !== 'custom') persist();
+}
+function syncPovControls() {
+  const p = settings.pov || { motion: 1, fov: 56 };
+  if ($('pov-motion')) { $('pov-motion').value = String(p.motion); $('out-pov-motion').textContent = `${Math.round(p.motion * 100)}%`; }
+  if ($('pov-fov')) { $('pov-fov').value = String(p.fov); $('out-pov-fov').textContent = `${Math.round(p.fov)}°`; }
+}
+if ($('pov-motion')) {
+  $('pov-motion').oninput = () => {
+    settings.pov = { ...(settings.pov || { motion: 1, fov: 56 }), motion: +$('pov-motion').value };
+    syncPovControls();
+    persist();
+    if (settings.camera === 'pianistPov') { applyVideoCamera(); engine.draw(); syncCameraSliders(); }
+  };
+  $('pov-motion').ondblclick = () => { $('pov-motion').value = '1'; $('pov-motion').oninput(); };
+}
+if ($('pov-fov')) {
+  $('pov-fov').oninput = () => {
+    settings.pov = { ...(settings.pov || { motion: 1, fov: 56 }), fov: Math.round(+$('pov-fov').value) };
+    syncPovControls();
+    persist();
+    if (settings.camera === 'pianistPov') { applyVideoCamera(); engine.draw(); syncCameraSliders(); }
+  };
+  $('pov-fov').ondblclick = () => { $('pov-fov').value = '56'; $('pov-fov').oninput(); };
 }
 const radDeg = v => `${Math.round(v * 180 / Math.PI)}°`;
 const CAM = [['cam-fov', 'out-fov', 'fov', v => `${Math.round(v)}°`], ['cam-pitch', 'out-pitch', 'pitch', radDeg],
@@ -3229,16 +3556,178 @@ document.querySelectorAll('[data-song-sort]').forEach(b => {
 $('song-search').addEventListener('input', () => renderSongList());
 $('btn-song-search-clear').onclick = () => { $('song-search').value = ''; $('song-search').focus(); renderSongList(); };
 $('songs').addEventListener('toggle', () => { if ($('songs').open) setTimeout(() => $('song-search')?.focus(), 20); });
+let showJointAngles = false;
+function updateJointAngles() {
+  const box = $('n7-angles'), m = state.motion;
+  box.hidden = !showJointAngles || $('n7-review').hidden || state.view!=='file' || !m?.hands;
+  if (box.hidden) return;
+  const i = Math.max(0, Math.min(m.frameCount-1, Math.round((state.time-m.t0)/m.step)));
+  const lines = ['Rig °   MCP  PIP  DIP'];
+  for (const side of ['L','R']) {
+    if ((settings.camera==='focusLeft' && side==='R') || (settings.camera==='focusRight' && side==='L')) continue;
+    const q = m.hands[side].dofs[i];
+    for (let f=2;f<=5;f++) {
+      const k = 13+3*(f-1);
+      const values = q.slice(k,k+3).map(a=>String(Math.round(a*180/Math.PI)).padStart(5)).join('');
+      lines.push(side+f+'    '+values);
+    }
+  }
+  box.textContent = lines.join('\n');
+}
+function syncHandReview() {
+  const panel = $('n7-review');
+  const match = /^studio-n7-(conan|liszt|schubert|mozart)-(v2|v411|flow|arch|place|stay|glide)$/.exec(state.fixtureName);
+  const v5Match = !match && /^v5b-([a-z0-9]+)-([A-Za-z0-9_]+)$/.exec(state.fixtureName);
+  panel.hidden = !(match || v5Match);
+  updateJointAngles();
+  if (v5Match) {
+    const [, song, prof] = v5Match;
+    const id = (s, v) => 'v5b-' + s + '-' + v;
+    const exists = (s, v) => allFixtures.some(f => f.name === id(s, v));
+    async function switchV5(s, v) {
+      const next = id(s, v);
+      if (!exists(s, v) || next === state.fixtureName) return;
+      const resume = state.playing, time = state.time, zoom = videoZoom;
+      const spd = $('speed-select') ? $('speed-select').value : '1';
+      const camPreset = settings.camera;
+      const savedCam = engine.getCameraState ? engine.getCameraState() : null;
+      pause();
+      await loadFixture(next);
+      if (next !== state.fixtureName) return;
+      if ($('speed-select')) {
+        $('speed-select').value = spd;
+        $('speed-select').dispatchEvent(new Event('change'));
+      }
+      videoZoom = zoom;
+      seekTo(s === song ? Math.max(state.tMin, Math.min(state.tMax, time)) : state.tMin + 1);
+      if (camPreset === 'custom' && savedCam) {
+        setCameraPreset('custom', false, true);
+        engine.setCameraState(savedCam, false);
+        engine.draw();
+      } else {
+        setCameraPreset(camPreset, false);
+        applyVideoCamera();
+        engine.draw();
+      }
+      if (resume) await play();
+    }
+    panel.replaceChildren();
+    function v5Group(options, selected, choose) {
+      const row = document.createElement('span');
+      for (const [value, label] of Object.entries(options)) {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.setAttribute('aria-pressed', String(value === selected));
+        b.onclick = async () => {
+          try { await choose(value); } catch (error) { status(error.message, 'error'); }
+        };
+        row.append(b);
+      }
+      panel.append(row);
+    }
+    const songLabels = {
+      mozart:'Mozart', fujii:'Fujii', schubert:'Schubert', liszt:'Liszt',
+      titanic:'Titanic', conan:'Conan', onlymonday:'OnlyMon', bigass:'BigAss',
+      chopin:'Chopin', bach:'Bach', debussy:'Debussy', rachmaninoff:'Rach', brahms:'Brahms', beethoven:'Beeth',
+    };
+    const availSongs = {};
+    for (const [k, lbl] of Object.entries(songLabels)) {
+      if (allFixtures.some(f => f.name.startsWith('v5b-' + k + '-'))) availSongs[k] = lbl;
+    }
+    if (Object.keys(availSongs).length > 1) {
+      v5Group(availSongs, song, s => {
+        const targetProf = exists(s, prof) ? prof : (['G_best','F_clear','B_plan','A_glide'].find(p => exists(s, p)) || prof);
+        return switchV5(s, targetProf);
+      });
+    }
+    const profLabels = {
+      A_glide:'A Glide', B_plan:'B +Slot', C_phrase:'C Phrase', D_depth:'D +Depth',
+      E_memory:'E +Mem', F_clear:'F Full V5', G_best:'G Best V5',
+    };
+    const availProfs = {};
+    for (const [k, lbl] of Object.entries(profLabels)) {
+      if (exists(song, k)) availProfs[k] = lbl;
+    }
+    v5Group(availProfs, prof, v => switchV5(song, v));
+    v5Group({
+      pianistPov:'POV', focusLeft:'Left', focusRight:'Right', focusBoth:'Both',
+      sideCinema:'Side', fingerDetail:'Detail', top:'Top',
+    }, settings.camera, idCam => { setCameraPreset(idCam, false); syncHandReview(); });
+    const curSpd = $('speed-select') ? String(+$('speed-select').value) : '1';
+    v5Group({ '1':'1×', '0.5':'0.5×', '0.25':'0.25×' }, curSpd, spd => {
+      if ($('speed-select')) {
+        $('speed-select').value = spd;
+        $('speed-select').dispatchEvent(new Event('change'));
+      }
+      syncHandReview();
+    });
+    v5Group({ angles:'MCP/PIP/DIP' }, showJointAngles ? 'angles' : '', () => {
+      showJointAngles = !showJointAngles;
+      syncHandReview();
+    });
+    return;
+  }
+  if (!match) return;
+  const [,song,take] = match;
+  const id = (s,v) => 'studio-n7-'+s+'-'+v;
+  const exists = (s,v) => allFixtures.some(f=>f.name===id(s,v));
+  async function switchTake(s,v) {
+    const next = id(s,exists(s,v)?v:(v==='stay'||v==='glide') && exists(s,'place')?'place':'flow');
+    if (next===state.fixtureName) return;
+    const resume = state.playing, time = state.time, zoom = videoZoom;
+    pause();
+    await loadFixture(next);
+    if (next!==state.fixtureName) return;
+    videoZoom = zoom;
+    seekTo(s===song?time:state.tMin+1);
+    if (resume) await play();
+  }
+  panel.replaceChildren();
+  function group(options,selected,choose) {
+    const row = document.createElement('span');
+    for (const [value,label] of Object.entries(options)) {
+      const b = document.createElement('button');
+      b.textContent=label;
+      b.setAttribute('aria-pressed',String(value===selected));
+      b.onclick=async()=>{
+        try { await choose(value); } catch(error) { status(error.message,'error'); }
+      };
+      row.append(b);
+    }
+    panel.append(row);
+  }
+  group({conan:'Conan',liszt:'Liszt',schubert:'Schubert',mozart:'Mozart'},song,s=>switchTake(s,take));
+  const versions = {v2:'V2',v411:'V4.1.1',flow:'Flow',arch:'Arch',place:'Place',stay:'Stay',glide:'Route'};
+  for (const v of Object.keys(versions)) if (!exists(song,v)) delete versions[v];
+  group(versions,take,v=>switchTake(song,v));
+  group(getLang()==='en' ? {focusLeft:'Left',focusBoth:'Both',focusRight:'Right'} :
+    {focusLeft:'ซ้าย',focusBoth:'สองมือ',focusRight:'ขวา'},settings.camera,id=>setCameraPreset(id,false));
+  group({angles:getLang()==='en'?'Angles':'องศา'},showJointAngles?'angles':'',()=>{
+    showJointAngles=!showJointAngles;
+    syncHandReview();
+  });
+  group({natural6:'Natural 6',natural7:'Natural 7'},settings.layers.handStyle,async style=>{
+    settings.layers.handStyle=style;
+    settings.layers.hands=true;
+    await applyLayers();
+  });
+}
 async function applyMotion(m) {
   pause();
   state.motion = m;
+  syncHandReview();
   state.tMin = m.t0 || 0;
   state.tMax = state.tMin + (m.step || 1 / 120) * Math.max(1, (m.frameCount || 1) - 1);
   state.time = state.tMin;
+  state.clip.enabled = false;
+  state.clip.start = Math.max(state.tMin, 0);
+  state.clip.end = state.tMax;
   Object.assign($('scrubber'), { min: state.tMin, max: state.tMax, value: state.time });
   const loaded = await engine.loadMotion(m);
+  syncClipUi();
   autoCam = buildAutoCamera(m, engine.keyX);
   wristCam = m?.hands ? buildWristCamera(m) : null;
+  povCam = buildPianistPovCamera(m, engine.keyX);
   videoZoom = 1;
   if (settings.camera in FOCUS_CAM_SIDES && !wristCam) settings.camera = 'auto';
   syncCameraButtons();
@@ -3782,9 +4271,14 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-function buildPayloadFromAnalysis(an, { name, label, autoFix = true, range = null } = {}) {
+const REQUESTED_HAND_ENGINE = (new URLSearchParams(location.search).get('engine') || '').trim().toLowerCase();
+const REQUESTED_PERF_STYLE = (new URLSearchParams(location.search).get('style') || '').trim().toLowerCase();
+
+function buildPayloadFromAnalysis(an, { name, label, autoFix = true, range = null, handEngine = REQUESTED_HAND_ENGINE, performanceStyle = REQUESTED_PERF_STYLE } = {}) {
   const sw = autoFix ? (an.optimizationPlan?.recommendedSwaps || {}) : {};
   const ct = autoFix ? (an.optimizationPlan?.recommendedCuts || []) : [];
+  const eng = (handEngine || '').trim().toLowerCase();
+  const sty = (performanceStyle || '').trim().toLowerCase();
   return {
     notes: an.notes || [],
     pedals: an.pedals || [],
@@ -3794,6 +4288,8 @@ function buildPayloadFromAnalysis(an, { name, label, autoFix = true, range = nul
     label: label || an.name || 'MIDI',
     isTrial: !!range,
     rangeLabel: range ? rangeText(range) : '',
+    ...(eng ? { handEngine: eng } : {}),
+    ...(sty ? { performanceStyle: sty } : {}),
     ...(range ? { start: range.start, end: range.end } : {}),
   };
 }
@@ -3808,7 +4304,7 @@ async function enqueueCurrentSong(opts = {}) {
   try { return await enqueueCurrentSongNow(opts); }
   finally { enqueueBusy = false; if ($('hud-status').dataset.kind === 'busy') status(''); }
 }
-async function enqueueCurrentSongNow({ range = null, autoFix = true, trialMeta = null } = {}) {
+async function enqueueCurrentSongNow({ range = null, autoFix = true, trialMeta = null, handEngine = REQUESTED_HAND_ENGINE, performanceStyle = REQUESTED_PERF_STYLE } = {}) {
   // take the song as it is at the press: reading its notes takes seconds, and opening another song meanwhile used to
   // pair this song's notes with the other song's name (2026-11-23: Spirited Away and Fujii Kaze came back swapped)
   const { midiAnalysis, fixtureName, fileLabel, motion } = state;
@@ -3821,15 +4317,16 @@ async function enqueueCurrentSongNow({ range = null, autoFix = true, trialMeta =
   }
   if (!an?.notes?.length) throw Error(t('open.failed', { msg: 'no notes' }));
   const baseLabel = (fileLabel || an.name || 'MIDI').replace(/\s*\(สร้างใหม่\)\s*|\s*\(new\)\s*/g, '').trim();
-  if (!range) {   // the whole song is already waiting or building: a second press must not queue it again
+  const reqEng = (handEngine || '').trim().toLowerCase() || 'v2';
+  if (!range) {   // the whole song is already waiting or building under the same engine: a second press must not queue it again
     const snap = await Bridge.getBuildQueue().catch(() => lastQueueData);
-    if ((snap?.jobs || []).some(j => (j.status === 'queued' || j.status === 'running') && j.label === baseLabel && !j.isTrial)) {
+    if ((snap?.jobs || []).some(j => (j.status === 'queued' || j.status === 'running') && j.label === baseLabel && !j.isTrial && ((j.handEngine || 'v2') === reqEng))) {
       setQueueOpen(true);
       status(t('queue.already', { name: baseLabel }), 'ok');
       return null;
     }
   }
-  const payload = buildPayloadFromAnalysis(an, { name: baseLabel, label: baseLabel, autoFix, range });
+  const payload = buildPayloadFromAnalysis(an, { name: baseLabel, label: baseLabel, autoFix, range, handEngine, performanceStyle });
   const resp = await Bridge.enqueueBuild(payload);
   if (trialMeta) trialMetaByJob.set(resp.jobId, trialMeta);
   if (!pendingAutoLoadJobId && !motion?.hands && state.motion === motion) pendingAutoLoadJobId = resp.jobId;
@@ -3853,7 +4350,7 @@ $('queue-midi-input').onchange = async e => {
     try {
       const an = await Bridge.analyzeMidiBytes(await file.arrayBuffer());
       const label = file.name.replace(/\.midi?$/i, '');
-      await Bridge.enqueueBuild(buildPayloadFromAnalysis(an, { name: label, label, autoFix: true }));
+      await Bridge.enqueueBuild(buildPayloadFromAnalysis(an, { name: label, label, autoFix: true, handEngine: REQUESTED_HAND_ENGINE, performanceStyle: REQUESTED_PERF_STYLE }));
       added++;
     } catch (err) {
       status(t('open.failed', { msg: `${file.name}: ${friendlyError(err)}` }), 'error');
@@ -3887,7 +4384,7 @@ $('build-dialog').addEventListener('close', () => {
   const w = $('midi-studio-iframe').contentWindow;
   if (w?.studioHasEdits?.() && w?.studioRebake) {
     state.pendingTrial = trialMeta;
-    w.studioRebake({ autoFix, label: state.fileLabel, ...(range || {}) });
+    w.studioRebake({ autoFix, label: state.fileLabel, handEngine: REQUESTED_HAND_ENGINE, performanceStyle: REQUESTED_PERF_STYLE, ...(range || {}) });
     return;
   }
   enqueueCurrentSong({ range, autoFix, trialMeta }).catch(e => fail(e));
@@ -3925,7 +4422,12 @@ function updatePlayUi() {
 function pause() { if (!state.playing) return; state.playing = false; stopAudio(); updatePlayUi(); }
 async function play() {
   if (state.playing || !state.motion) return;
-  if (state.time >= state.tMax - 0.005) state.time = state.tMin;
+  const sp = activeClipSpan();
+  if (sp.isClip) {
+    if (state.time < sp.playStart - 0.01 || state.time >= sp.playEnd - 0.01) seekTo(sp.playStart);
+  } else if (state.time >= state.tMax - 0.005) {
+    state.time = state.tMin;
+  }
   state.playing = true; updatePlayUi();
   if (!settings.sound.piano) status(t('sound.off'), 'info');
   try { await startAudio(); }
@@ -3936,6 +4438,172 @@ $('btn-back').onclick = () => { $('btn-back').blur(); seekTo(state.time - 1); };
 $('btn-fwd').onclick = () => { $('btn-fwd').blur(); seekTo(state.time + 1); };
 $('speed-select').onchange = () => { if (state.playing) { stopAudio(); startAudio().catch(() => {}); } };
 $('scrubber').oninput = () => seekTo(+$('scrubber').value);
+
+// ---------- clip range (In / Out + natural hand lead-in / lead-out without re-baking) ----------
+function fmtClipClock(absSec) {
+  return fmt(Math.max(0, absSec - state.tMin));
+}
+function fmtFileStamp(relSec) {
+  const s = Math.max(0, Math.round(relSec));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}m${String(s % 60).padStart(2, '0')}s`;
+}
+function parseClipClock(raw) {
+  const s = String(raw || '').trim();
+  const m = s.match(/^(\d+):(\d+(?:\.\d+)?)$/);
+  const rel = m ? (+m[1] * 60 + +m[2]) : Number(s);
+  if (!Number.isFinite(rel) || rel < 0) return null;
+  return Math.min(state.tMax, Math.max(state.tMin, state.tMin + rel));
+}
+function snapToNearestNote(targetT) {
+  const notes = state.motion?.notes || [];
+  if (!notes.length) return Math.max(state.tMin, targetT);
+  let best = null, bestDist = Infinity;
+  for (const n of notes) {
+    const d = Math.abs(n.on - targetT);
+    if (d < bestDist) { bestDist = d; best = n.on; }
+  }
+  if (best == null) return Math.max(state.tMin, targetT);
+  // If multiple notes form a chord within 25 ms, snap to the earliest onset of that chord minus 20 ms pre-press
+  let chordStart = best;
+  for (const n of notes) {
+    if (n.on <= best && best - n.on <= 0.025 && n.on < chordStart) chordStart = n.on;
+  }
+  return Math.max(state.tMin, chordStart - 0.02);
+}
+function syncClipUi() {
+  const sp = activeClipSpan();
+  const totalSpan = Math.max(0.001, state.tMax - state.tMin);
+  engine.setClipWindow(sp.isClip ? {
+    enabled: true, start: sp.clipStart, end: sp.clipEnd,
+    leadIn: sp.leadIn, leadOut: sp.leadOut, cleanNotes: sp.cleanNotes,
+  } : null);
+  const bar = $('clip-range-bar');
+  if (bar) {
+    bar.hidden = !sp.isClip;
+    if (sp.isClip) {
+      const leftPct = Math.max(0, Math.min(100, ((sp.clipStart - state.tMin) / totalSpan) * 100));
+      const rightPct = Math.max(leftPct, Math.min(100, ((sp.clipEnd - state.tMin) / totalSpan) * 100));
+      bar.style.left = `${leftPct.toFixed(2)}%`;
+      bar.style.width = `${Math.max(0.5, rightPct - leftPct).toFixed(2)}%`;
+    }
+  }
+  $('btn-clip-in')?.classList.toggle('is-set', sp.isClip);
+  $('btn-clip-out')?.classList.toggle('is-set', sp.isClip);
+  const pill = $('clip-pill');
+  if (pill) {
+    pill.hidden = !sp.isClip;
+    if (sp.isClip && $('clip-pill-text')) {
+      const dur = (sp.clipEnd - sp.clipStart).toFixed(1);
+      $('clip-pill-text').textContent = `${fmtClipClock(sp.clipStart)}–${fmtClipClock(sp.clipEnd)} (${dur}s)`;
+    }
+  }
+  document.querySelectorAll('[data-clip-mode]').forEach(b => {
+    b.classList.toggle('active', b.dataset.clipMode === (sp.isClip ? 'range' : 'full'));
+  });
+  if ($('clip-range-body')) $('clip-range-body').hidden = !sp.isClip;
+  if ($('clip-in-input') && document.activeElement !== $('clip-in-input')) {
+    $('clip-in-input').value = fmtClipClock(sp.isClip ? sp.clipStart : state.time);
+  }
+  if ($('clip-out-input') && document.activeElement !== $('clip-out-input')) {
+    $('clip-out-input').value = fmtClipClock(sp.isClip ? sp.clipEnd : Math.min(state.tMax, state.time + 15));
+  }
+  if ($('clip-lead-in')) $('clip-lead-in').value = String(state.clip.leadIn);
+  if ($('clip-lead-out')) $('clip-lead-out').checked = !!state.clip.leadOut;
+  if ($('clip-clean-notes')) $('clip-clean-notes').checked = state.clip.cleanNotes !== false;
+  const outDur = Math.max(0.1, sp.playEnd - sp.playStart);
+  if ($('clip-export-dur')) {
+    $('clip-export-dur').textContent = sp.isClip ? `${outDur.toFixed(1)}s` : `${(state.tMax - state.tMin).toFixed(0)}s`;
+  }
+  if ($('txt-record-song')) {
+    $('txt-record-song').textContent = sp.isClip
+      ? t('export.clipSongBtn', { range: `${fmtClipClock(sp.clipStart)}–${fmtClipClock(sp.clipEnd)}`, dur: outDur.toFixed(1) })
+      : t('export.song');
+  }
+  if (state.ready) syncExportDestUi();
+}
+function setClipRange(patch = {}, { announce = '' } = {}) {
+  if (!state.motion) return;
+  const next = { ...state.clip, ...patch };
+  if (next.enabled) {
+    next.start = Math.max(state.tMin, Math.min(state.tMax - 0.2, Number.isFinite(next.start) ? next.start : state.time));
+    next.end = Math.max(next.start + 0.2, Math.min(state.tMax, Number.isFinite(next.end) ? next.end : Math.min(state.tMax, next.start + 15)));
+  }
+  Object.assign(state.clip, next);
+  if (state.playing) { stopAudio(); startAudio().catch(() => {}); }
+  syncClipUi();
+  applyVideoCamera();
+  engine.draw();
+  if (announce) status(announce, 'ok');
+}
+function setClipInAt(tVal, { snap = false } = {}) {
+  if (!state.motion) return;
+  const chosen = snap ? snapToNearestNote(tVal) : Math.max(state.tMin, Math.min(state.tMax - 0.2, tVal));
+  const curEnd = state.clip.enabled && state.clip.end > chosen + 0.2 ? state.clip.end : Math.min(state.tMax, chosen + 15);
+  setClipRange({ enabled: true, start: chosen, end: curEnd }, {
+    announce: t(snap ? 'export.clipSnapped' : 'export.clipSetInToast', { t: fmtClipClock(chosen) }),
+  });
+}
+function setClipOutAt(tVal) {
+  if (!state.motion) return;
+  const chosen = Math.max(state.tMin + 0.2, Math.min(state.tMax, tVal));
+  const curStart = state.clip.enabled && state.clip.start < chosen - 0.2 ? state.clip.start : Math.max(state.tMin, chosen - 15);
+  setClipRange({ enabled: true, start: curStart, end: chosen }, {
+    announce: t('export.clipSetOutToast', { t: fmtClipClock(chosen) }),
+  });
+}
+function clearClipRange(announce = true) {
+  setClipRange({ enabled: false }, { announce: announce ? t('export.clipCleared') : '' });
+}
+function previewClip() {
+  const sp = activeClipSpan();
+  if (!sp.isClip || !state.motion) return;
+  pause();
+  seekTo(sp.playStart);
+  play();
+}
+$('btn-clip-in')?.addEventListener('click', e => { $('btn-clip-in').blur(); setClipInAt(state.time, { snap: e.shiftKey }); });
+$('btn-clip-out')?.addEventListener('click', () => { $('btn-clip-out').blur(); setClipOutAt(state.time); });
+$('btn-clip-preview')?.addEventListener('click', () => { $('btn-clip-preview').blur(); previewClip(); });
+$('btn-clip-clear')?.addEventListener('click', () => { $('btn-clip-clear').blur(); clearClipRange(true); });
+document.querySelectorAll('[data-clip-mode]').forEach(b => {
+  b.onclick = () => {
+    if (b.dataset.clipMode === 'full') clearClipRange(false);
+    else {
+      const baseIn = state.clip.enabled ? state.clip.start : Math.max(state.tMin, Math.min(state.tMax - 1, state.time));
+      const baseOut = state.clip.enabled && state.clip.end > baseIn + 0.2 ? state.clip.end : Math.min(state.tMax, baseIn + 15);
+      setClipRange({ enabled: true, start: baseIn, end: baseOut });
+    }
+  };
+});
+$('btn-exp-clip-in')?.addEventListener('click', () => setClipInAt(state.time));
+$('btn-exp-clip-snap')?.addEventListener('click', () => {
+  const base = state.clip.enabled ? state.clip.start : state.time;
+  setClipInAt(base, { snap: true });
+  seekTo(state.clip.start);
+});
+$('btn-exp-clip-out')?.addEventListener('click', () => setClipOutAt(state.time));
+$('clip-in-input')?.addEventListener('change', () => {
+  const v = parseClipClock($('clip-in-input').value);
+  if (v != null) setClipInAt(v);
+  else syncClipUi();
+});
+$('clip-out-input')?.addEventListener('change', () => {
+  const v = parseClipClock($('clip-out-input').value);
+  if (v != null) setClipOutAt(v);
+  else syncClipUi();
+});
+document.querySelectorAll('[data-clip-len]').forEach(b => {
+  b.onclick = () => {
+    const len = Number(b.dataset.clipLen) || 15;
+    const baseIn = state.clip.enabled ? state.clip.start : Math.max(state.tMin, state.time);
+    setClipRange({ enabled: true, start: baseIn, end: Math.min(state.tMax, baseIn + len) });
+  };
+});
+$('clip-lead-in')?.addEventListener('change', () => setClipRange({ leadIn: Number($('clip-lead-in').value) || 0 }));
+$('clip-lead-out')?.addEventListener('change', () => setClipRange({ leadOut: $('clip-lead-out').checked }));
+$('clip-clean-notes')?.addEventListener('change', () => setClipRange({ cleanNotes: $('clip-clean-notes').checked }));
+$('btn-exp-clip-preview')?.addEventListener('click', () => { $('export-menu').open = false; previewClip(); });
+$('btn-exp-clip-clear')?.addEventListener('click', () => clearClipRange(true));
 
 // ---------- export ----------
 function syncSafeGuide() {
@@ -3962,6 +4630,7 @@ function setAspect(a, save = true) {
   syncSafeGuide();
   layoutStage();
   syncExportControls();
+  syncClipUi();
   if (save) persist();
 }
 // the video file's own size: the short side is the chosen resolution, the long side follows the aspect (even numbers)
@@ -3989,7 +4658,9 @@ function effectiveExportStem() {
   return sanitizeExportStem(state.customExportName) || defaultExportStem();
 }
 function exportFileBase() {
-  return `${effectiveExportStem()}-${settings.export.aspect.replace(':', 'x')}`;
+  const sp = activeClipSpan();
+  const rangeTag = sp.isClip ? `-${fmtFileStamp(sp.clipStart - state.tMin)}-${fmtFileStamp(sp.clipEnd - state.tMin)}` : '';
+  return `${effectiveExportStem()}${rangeTag}-${settings.export.aspect.replace(':', 'x')}`;
 }
 function expectedVideoExt() {
   try {
@@ -4054,7 +4725,9 @@ function syncExportDestUi() {
   pathEl.title = pathLabel;
   const defStem = defaultExportStem();
   const curStem = effectiveExportStem();
-  const extSuffix = `-${settings.export.aspect.replace(':', 'x')}.${expectedVideoExt()}`;
+  const sp = activeClipSpan();
+  const rangeTag = sp.isClip ? `-${fmtFileStamp(sp.clipStart - state.tMin)}-${fmtFileStamp(sp.clipEnd - state.tMin)}` : '';
+  const extSuffix = `${rangeTag}-${settings.export.aspect.replace(':', 'x')}.${expectedVideoExt()}`;
   const nameInput = $('exp-filename');
   const resetNameBtn = $('btn-exp-name-reset');
   if (nameInput) {
@@ -4266,7 +4939,7 @@ const exporter = createExporter({
   engine,
   fileBase: exportFileBase,
   audioStream: recordAudioStream,
-  playFromStart: () => { seekTo(state.tMin); play(); },
+  playFromStart: () => { const sp = activeClipSpan(); seekTo(sp.playStart); play(); },
   stop: pause,
   finished: () => !state.playing,
   getBackdrop: () => backdropSpec,
@@ -4299,6 +4972,7 @@ async function renderSongOffline(withAudio, isCancelled, label = '') {
   try {
     // the sound first, with its own percentage (it sat ~2 min at 0 % before, user 2026-11-24). Rendering it alongside
     // the frames was tried: the sound ran 2.6x slower and the whole video took longer.
+    const sp = activeClipSpan();
     const stop = () => userCancel || !!isCancelled?.();
     let audio = null;
     if (withAudio && settings.sound.piano) {
@@ -4307,7 +4981,7 @@ async function renderSongOffline(withAudio, isCancelled, label = '') {
         bar.value = p;
         const spent = (performance.now() - started) / 1000, left = p > 0.04 ? spent * (1 - p) / p : 0;
         text.textContent = t('render.soundPct', { snd: Math.floor(p * 100), left: left ? clockMs(left) : '…' });
-      }, stop).then(b => { audio = b; done = true; }, e => { failure = e; done = true; });
+      }, stop, sp).then(b => { audio = b; done = true; }, e => { failure = e; done = true; });
       while (!done) {   // a cancel leaves the sound paused for good, so wait here instead of on it
         if (stop()) return null;
         await new Promise(r => setTimeout(r, 200));
@@ -4317,11 +4991,11 @@ async function renderSongOffline(withAudio, isCancelled, label = '') {
     const framesStarted = performance.now();
     state.exporting = true;
     engine.setExportSize({ w, h });
-    const frames = Math.max(1, Math.ceil((state.tMax - state.tMin) * fps));
+    const frames = Math.max(1, Math.ceil((sp.playEnd - sp.playStart) * fps));
     return await renderOfflineVideo({
       canvas: engine.canvas, w, h, fps, frames, audio,
       drawFrame: i => {
-        state.time = Math.min(state.tMax, state.tMin + i / fps);
+        state.time = Math.min(sp.playEnd, sp.playStart + i / fps);
         applyVideoCamera(1 / fps);
         engine.seek(state.time, 1 / fps);
       },
@@ -4382,6 +5056,179 @@ $('btn-export-png').onclick = async () => {
   catch (e) { status(t('record.failed', { msg: friendlyError(e) }), 'error'); }
   finally { btn.disabled = false; }
 };
+let cinemaPollTimer = 0;
+function syncCinemaUi() {
+  const isStill = $('cinema-range')?.value === 'still';
+  if ($('cinema-video-opts')) $('cinema-video-opts').hidden = isStill;
+}
+$('cinema-range')?.addEventListener('change', syncCinemaUi);
+syncCinemaUi();
+function stopCinemaPoll() {
+  if (cinemaPollTimer) { clearInterval(cinemaPollTimer); cinemaPollTimer = 0; }
+}
+function setCinemaRunningUi(running, pct = 0, text = '') {
+  if ($('btn-export-cycles')) $('btn-export-cycles').disabled = running;
+  if ($('btn-cinema-cancel')) $('btn-cinema-cancel').hidden = !running;
+  if ($('cinema-progress-wrap')) $('cinema-progress-wrap').hidden = !running;
+  if ($('cinema-progress')) $('cinema-progress').value = Math.max(0, Math.min(1, pct));
+  if ($('cinema-progress-text')) $('cinema-progress-text').textContent = text;
+}
+function pollCinemaJob() {
+  stopCinemaPoll();
+  cinemaPollTimer = setInterval(async () => {
+    try {
+      const r = await fetch('/api/render-cycles-status');
+      const d = await r.json();
+      if (d.state === 'running') {
+        const cur = Number(d.frame || 0), tot = Math.max(1, Number(d.total || 1));
+        const pct = Math.min(1, cur / tot);
+        const eta = d.etaSec != null ? clockMs(d.etaSec) : '…';
+        const msg = t('export.cyclesVidProg', { cur, tot, pct: Math.round(pct * 100), eta });
+        setCinemaRunningUi(true, pct, msg);
+        if (!$('hud-status')?.dataset?.kind || $('hud-status').dataset.kind === 'busy') status(msg, 'busy');
+      } else if (d.state === 'encoding') {
+        const msg = t('export.cyclesVidEnc');
+        setCinemaRunningUi(true, 0.99, msg);
+        if (!$('hud-status')?.dataset?.kind || $('hud-status').dataset.kind === 'busy') status(msg, 'busy');
+      } else if (d.state === 'done') {
+        stopCinemaPoll();
+        setCinemaRunningUi(false);
+        const engLabel = d.engine === 'eevee' ? 'EEVEE Raytracing' : 'Cycles OptiX';
+        status(t('export.cyclesDone', { sec: d.elapsedSec, backend: engLabel, name: d.filename }), 'ok');
+        showExportToast({ mode: 'folder', filename: d.filename, dir: d.dir, path: d.path, sizeBytes: d.sizeBytes || 0 });
+      } else if (d.state === 'cancelled') {
+        stopCinemaPoll();
+        setCinemaRunningUi(false);
+        status(t('export.cyclesVidCancel'), 'info');
+      } else if (d.state === 'error') {
+        stopCinemaPoll();
+        setCinemaRunningUi(false);
+        status(t('record.failed', { msg: d.error || 'Render error' }), 'error');
+      } else {
+        stopCinemaPoll();
+        setCinemaRunningUi(false);
+      }
+    } catch {
+      // keep polling briefly if server is busy
+    }
+  }, 1000);
+}
+if ($('btn-cinema-cancel')) $('btn-cinema-cancel').onclick = async () => {
+  try { await fetch('/api/render-cycles-cancel', { method: 'POST' }); } catch {}
+  stopCinemaPoll();
+  setCinemaRunningUi(false);
+  status(t('export.cyclesVidCancel'), 'info');
+};
+if ($('btn-export-cycles')) $('btn-export-cycles').onclick = async () => {
+  if (!state.fixtureName) return;
+  const eng = $('cinema-engine')?.value || 'eevee';
+  const rangeVal = $('cinema-range')?.value || '5';
+  const aspect = settings.export?.aspect || '16:9';
+  const dofSlider = settings.lighting?.dof ?? 0.35;
+  const dofFstop = dofSlider <= 0.01 ? 0 : Math.max(1.8, Math.min(8.0, 2.2 / Math.max(0.28, dofSlider)));
+  const glowKeys = settings.layers.fallingNotes && settings.fx?.highlightKeys !== false;
+
+  if (rangeVal === 'still') {
+    $('export-menu').open = false;
+    const btn = $('btn-export-cycles');
+    btn.disabled = true;
+    status(t('export.cyclesBusy'), 'busy');
+    try {
+      const [width, height] = aspect === '9:16' ? [1080, 1920] : aspect === '1:1' ? [1440, 1440] : [1920, 1080];
+      const res = await fetch('/api/render-cycles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fixture: state.fixtureName,
+          time: state.time,
+          engine: eng,
+          camState: engine.getCameraState(),
+          mood: settings.mood || 'concert-noir',
+          width,
+          height,
+          samples: eng === 'eevee' ? 16 : 96,
+          dof: dofFstop,
+          pianoModel: settings.layers.pianoModel,
+          grandLid: settings.layers.grandLid,
+          glowKeys,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw Error(data.error || `HTTP ${res.status}`);
+      status(t('export.cyclesDone', { sec: data.elapsedSec, backend: data.backend, name: data.filename }), 'ok');
+      showExportToast({ mode: 'folder', filename: data.filename, dir: data.dir, path: data.path, sizeBytes: data.sizeBytes || 0 });
+    } catch (e) {
+      status(t('record.failed', { msg: friendlyError(e) }), 'error');
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
+
+  // Video clip or full song render via background Blender worker + real Salamander piano audio
+  const shortSide = Number($('cinema-res')?.value || 1080);
+  const fps = Number($('cinema-fps')?.value || 24);
+  const even = n => Math.max(2, Math.round(n / 2) * 2);
+  const ratio = aspect === '9:16' ? 9 / 16 : aspect === '1:1' ? 1 : 16 / 9;
+  const width = ratio >= 1 ? even(shortSide * ratio) : shortSide;
+  const height = ratio >= 1 ? shortSide : even(shortSide / ratio);
+  const tStart = rangeVal === 'full' ? state.tMin : Math.max(state.tMin, state.time);
+  const span = rangeVal === 'full' ? Math.max(0.5, state.tMax - state.tMin) : Number(rangeVal);
+  const tEnd = Math.min(state.tMax, tStart + span);
+  if (tEnd <= tStart + 0.1) {
+    status(t('record.failed', { msg: 'Playhead is at the end of the song — seek earlier first' }), 'error');
+    return;
+  }
+
+  pause();
+  setCinemaRunningUi(true, 0.01, t('export.cyclesVidPrep'));
+  status(t('export.cyclesVidPrep'), 'busy');
+  try {
+    let audioWavBase64 = '';
+    if (settings.export.audio && settings.sound.piano && state.motion) {
+      audioWavBase64 = await renderClipAudioWavBase64(tStart, tEnd, 44100);
+    }
+    const camMode = ['pianistPov', 'concert45', 'grand', 'closeup'].includes(settings.camera) ? settings.camera : 'custom';
+    const res = await fetch('/api/render-cycles-video', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fixture: state.fixtureName,
+        start: tStart,
+        end: tEnd,
+        fps,
+        engine: eng,
+        width,
+        height,
+        samples: eng === 'eevee' ? 16 : 20,
+        mood: settings.mood || 'concert-noir',
+        dof: dofFstop,
+        camera: camMode,
+        camState: camMode === 'custom' ? engine.getCameraState() : null,
+        fov: settings.pov?.fov ?? 56,
+        povMotion: settings.pov?.motion ?? 1.0,
+        pianoModel: settings.layers.pianoModel,
+        grandLid: settings.layers.grandLid,
+        glowKeys,
+        audioWavBase64,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw Error(data.error || `HTTP ${res.status}`);
+    setCinemaRunningUi(true, 0.02, t('export.cyclesVidProg', { cur: 0, tot: data.total, pct: 0, eta: '…' }));
+    pollCinemaJob();
+  } catch (e) {
+    setCinemaRunningUi(false);
+    status(t('record.failed', { msg: friendlyError(e) }), 'error');
+  }
+};
+// Resume progress bar if a Blender cinematic job is already running when the page reloads
+fetch('/api/render-cycles-status').then(r => r.json()).then(d => {
+  if (d?.state === 'running' || d?.state === 'encoding') {
+    setCinemaRunningUi(true, (d.frame || 0) / Math.max(1, d.total || 1), t('export.cyclesVidProg', { cur: d.frame || 0, tot: d.total || 1, pct: Math.round(((d.frame || 0) / Math.max(1, d.total || 1)) * 100), eta: '…' }));
+    pollCinemaJob();
+  }
+}).catch(() => {});
 $('btn-record').onclick = async () => {
   $('export-menu').open = false;
   if (exporter.recording) {
@@ -4435,6 +5282,7 @@ function refreshLanguage() {
   if ($('btn-preview-collapse')) setPreviewCollapsed($('fx-preview-card')?.classList.contains('collapsed'), false);
   syncPreviewHeader();
   syncExportControls();
+  syncClipUi();
   renderBuildQueue();
   vkb?.refreshI18n();
   vkb?.setRecordingState(midiRec.getStats());
@@ -4475,11 +5323,14 @@ addEventListener('keydown', e => {
     if (e.code === 'Space') { e.preventDefault(); $('btn-play').click(); }
     else if (e.code === 'ArrowLeft') { e.preventDefault(); seekTo(state.time - (e.shiftKey ? 0.1 : 1)); }
     else if (e.code === 'ArrowRight') { e.preventDefault(); seekTo(state.time + (e.shiftKey ? 0.1 : 1)); }
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyI') { e.preventDefault(); setClipInAt(state.time, { snap: e.shiftKey }); }
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyO') { e.preventDefault(); setClipOutAt(state.time); }
   }
   if (state.view !== 'edit' && !(state.view === 'live' && vkb?.isKeyboardEnabled()) && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.key === '1') setView('live', { animate: true });
     else if (e.key === '2') setView('file', { animate: true });
     else if (e.code === 'KeyT') $('top-view')?.click();
+    else if (e.code === 'KeyL') $('stage-cam-lock')?.click();
     else if (e.code === 'KeyR') $('btn-cam-reset')?.click();
     else if (e.code === 'KeyV') $('btn-visuals')?.click();
     else if (e.code === 'KeyF') $('btn-fullscreen')?.click();
@@ -4523,8 +5374,10 @@ function frame(now) {
   } else if (state.playing && state.motion && state.audioWaiting) {
     engine.tick(dt);   // the song clock waits while the piano sound loads, so hands and sound start together
   } else if (state.playing && state.motion) {
+    const sp = activeClipSpan();
+    const endBound = sp.isClip ? sp.playEnd : state.tMax;
     state.time = transport?.running && audioFor === state.motion ? Math.max(state.time, transport.time - audioLag()) : state.time + dt * +$('speed-select').value;
-    if (state.time >= state.tMax) { state.time = state.tMax; pause(); }
+    if (state.time >= endBound) { state.time = endBound; pause(); }
     applyVideoCamera(dt);
     updateTime(engine.seek(state.time, dt));
   } else {
@@ -4543,13 +5396,35 @@ const ready = (async () => {
   allFixtures = await Bridge.listFixtures();
   renderSongList();
   const params = new URLSearchParams(location.search);
+  const model = params.get('piano');
+  if (['minimal','frame','grand'].includes(model)) {
+    choosePianoModel(model);
+    if (model !== 'minimal') settings.layers.fallingNotes = settings.layers.handUnderGlow = false;
+    if (model === 'grand') settings.layers.grandLid = params.get('lid') !== 'closed';
+  }
   const want = params.get('fixture');
   const first = (want && allFixtures.some(f => f.name === want) && want) || defaultSong();
   // A shared song link can open the same hand as the study, without saving a new default.
+  if (first?.startsWith('studio-n7-') || first?.startsWith('v5b-')) {
+    settings.layers.fallingNotes = settings.layers.handUnderGlow = false;
+    settings.layers.handStyle = 'natural7';
+    settings.layers.hands = true;
+    settings.performance.naturalLight = true;
+  }
   const style = params.get('hand');
   if (style && Array.from($('hand-style').options).some(option => option.value === style)) {
     settings.layers.handStyle = style;
     settings.layers.hands = true;
+  }
+  const fxPreset = params.get('fxPreset');
+  if (fxPreset && Object.hasOwn(PRESETS, fxPreset) && model === 'minimal') {
+    settings.preset = fxPreset;
+    settings.fx = null;
+    settings.layers.fallingNotes = true;
+  }
+  const camParam = params.get('camera');
+  if (camParam && (CAMERA_PRESETS[camParam] || VIDEO_CAMS.includes(camParam))) {
+    settings.camera = camParam;
   }
   applyAll();
   refreshLanguage();
@@ -4594,6 +5469,10 @@ const ready = (async () => {
   const mode = params.get('mode');
   if (mode) { setWelcomeOpen(false); setView(mode); }
   else if (want) setWelcomeOpen(false);   // welcome is up from the first paint (no flash of the half-loaded app on refresh)
+  const camera = params.get('camera');
+  if (camera && (Object.hasOwn(CAMERA_PRESETS, camera) || VIDEO_CAMS.includes(camera))) {
+    setCameraPreset(camera, false);
+  }
   state.ready = true;
   requestAnimationFrame(frame);
 })();
@@ -4606,7 +5485,7 @@ window.pianoStudio = {
     time: state.time, duration: state.tMax - state.tMin, layers: engine.getLayers(), camera: engine.getCameraState(),
     midiConnected: live.connected, liveNotesPlayed: state.liveNotesPlayed, lang: getLang(),
   }),
-  seek: seekTo, play, pause, setView, setMode: setView, choosePreset, setMood, setAspect, setCameraPreset,
+  seek: seekTo, play, pause, setView, setMode: setView, choosePreset, setMood, setAspect, setCameraPreset, setCameraLocked,
   setLang, triggerLiveDemo, stopLiveDemo, toggleLiveDemo, loadFixture, exportPngDataUrl: () => engine.exportPngDataUrl(),
   exportTarget: () => ({ ...exportDest, fsaHandle: undefined }),
   buildQueue: () => lastQueueData,
@@ -4617,4 +5496,9 @@ window.pianoStudio = {
   undoVisual,
   undoDepth: () => fxUndoStack.length,
   setRecordingUi,
+  setClipRange,
+  clearClipRange,
+  previewClip,
+  snapToNearestNote,
+  getClipState: () => ({ ...state.clip, span: activeClipSpan() }),
 };

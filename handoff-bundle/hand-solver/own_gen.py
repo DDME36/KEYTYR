@@ -121,6 +121,17 @@ SPAN_SAFE_V41 = motion_profile.SPAN_SAFE_V41
 SINGLE_PEAK_LEAP_V41 = motion_profile.SINGLE_PEAK_LEAP_V41
 CONTACT_SAFE_PREP_V41 = motion_profile.CONTACT_SAFE_PREP_V41
 UNIFIED_ARTIC_V41 = motion_profile.UNIFIED_ARTIC_V41
+# V5 — Natural Hand Planning (opt-in via KEYTYR_HAND_ENGINE=v5; modular flags for clean ablations).
+PLAY_V5 = motion_profile.PLAY_V5
+PHRASE_PLAN_V5 = motion_profile.PHRASE_PLAN_V5
+ADAPT_DEPTH_V5 = motion_profile.ADAPT_DEPTH_V5
+ARTIC_MEMORY_V5 = motion_profile.ARTIC_MEMORY_V5
+PRED_CLEAR_V5 = motion_profile.PRED_CLEAR_V5
+ANTI_SCISSOR_V5 = motion_profile.ANTI_SCISSOR_V5
+PLAY_V6 = motion_profile.PLAY_V6
+PLANNER_V6 = motion_profile.PLANNER_V6
+ROUTE_V6 = motion_profile.ROUTE_V6
+LOSSES_V6 = motion_profile.LOSSES_V6
 FLAT_PIP = motion_profile.FLAT_PIP
 if FLAT_PIP:
     PLAY_FLEX_DEG = {f: ([a, b - FLAT_PIP, c - FLAT_PIP / 2] if f >= 2 else [a, b, c]) for f, (a, b, c) in PLAY_FLEX_DEG.items()}
@@ -132,10 +143,10 @@ if FLAT_PIP:
 if 'notogether' not in _TOKENS:   # DEFAULT since 2026-11-25 (see gpu_refine.TOGETHER)
     PLAY_ABD_DEG = (
         {'L': [3.0, -13.0, 0.0, 8.5, 8.5], 'R': [3.0, 13.0, 0.0, -8.5, -8.5]}
-        if PLAY_V2 else
+        if (PLAY_V2 or PLAY_V6) else
         {'L': [3.0, -18.0, 0.0, 10.0, 9.0], 'R': [3.0, 18.0, 0.0, -10.0, -9.0]}
     )
-if PLAY_V2 and 'compact' not in _TOKENS and 'shallow' not in _TOKENS:
+if (PLAY_V2 or PLAY_V6) and 'compact' not in _TOKENS and 'shallow' not in _TOKENS:
     # Play white keys 4 mm nearer the front landing zone so middle/ring fingers aren't shoved unnecessarily into black-key slots;
     # choose_spots still glides smoothly deeper whenever a black key is in the musical neighbourhood.
     WHITE_IN_M = {1: 0.026, 2: 0.040, 3: 0.042, 4: 0.040, 5: 0.031}
@@ -225,7 +236,7 @@ def spot(kb, k, f, world_z=None):
     z_loc = world_z - o[2]
     if f >= 2 and kb.two[k] and z_loc < lo[2] - 0.004:
         lo2, hi2 = kb.region2_lo[k], kb.region2_hi[k]
-        max_slot_in = 0.015 if PLAY_V2 else 0.028
+        max_slot_in = 0.015 if (PLAY_V2 or PLAY_V6) else 0.028
         z = np.clip(z_loc, max(lo2[2] + 0.004, hi2[2] - max_slot_in), hi2[2] - 0.004)
         return o + R @ np.array([0.5 * (lo2[0] + hi2[0]), lo2[1], z])
     z = np.clip(z_loc, lo[2] + 0.004, hi[2] - 0.004)
@@ -241,8 +252,8 @@ def choose_spots(sch, kb, side, off):
     t = np.array([e['on'] for e, _ in ev])
     base = np.array([spot(kb, e['key'], f) for e, f in ev])
     need = base[:, 2] - np.array([off[f - 1, 2] for _, f in ev])                      # wrist depth each strike asks for
-    w_blk = 1.65 if PLAY_V2 else 2.0
-    win_s = 0.52 if PLAY_V2 else SPOT_WIN_S
+    w_blk = 1.65 if (PLAY_V2 or PLAY_V6) else 2.0
+    win_s = 0.52 if (PLAY_V2 or PLAY_V6) else SPOT_WIN_S
     w = np.array([w_blk if is_black(e['key']) else 1.0 for e, _ in ev])                # black keys have little freedom
     a = np.exp(-((t[:, None] - t[None]) / win_s) ** 2) * w[None]
     hand = (a @ need) / a.sum(1)                                                      # where the hand is in depth around then
@@ -299,7 +310,7 @@ def early_release(notes, kb, offs, pedal_down=None, *, baked_sustain=False):
                 for n in gp:
                     if min(n['release'], n['end']) > nxt_on - want_ch:
                         n['release'] = max(n['start'] + 0.045, nxt_on - want_ch); count += 1
-            elif PLAY_V2:
+            elif PLAY_V2 or PLAY_V6:
                 # Lift a sustained block chord cleanly together before a following single note so one lingering
                 # outer/black/slot finger doesn't anchor the hand and whip (only when sustained; audio unchanged).
                 gp_start = min(n['start'] for n in gp)
@@ -324,7 +335,7 @@ def early_release(notes, kb, offs, pedal_down=None, *, baked_sustain=False):
                     break
                 dx = abs(need_x(m) - need_x(n))
                 pedalled = pedal_down is not None and pedal_down(max(n['start'] + 0.12, m['start'] - pianist_travel_s(dx)), hold, n.get('channel', 0))
-                if PLAY_V2 and m['start'] - n['start'] >= 0.14 and m['finger'] != n['finger']:
+                if (PLAY_V2 or PLAY_V6) and m['start'] - n['start'] >= 0.14 and m['finger'] != n['finger']:
                     latest = max(n['start'] + (0.14 if is_slot_n else 0.16), m['start'] - 0.095)
                     if latest < hold and has_sustain(latest, hold, n.get('channel', 0),
                                                      pedal_down=pedal_down, baked_sustain=baked_sustain):
@@ -384,7 +395,7 @@ def early_release(notes, kb, offs, pedal_down=None, *, baked_sustain=False):
                         hold_n = min(n['release'], n['end'])
                         count += 1
                     break
-        if PLAY_V2:
+        if PLAY_V2 or PLAY_V6:
             # Sync chord-mate releases before a far leap (>120 mm) so one closer finger doesn't drag behind (e.g. Fujii L 135.64s).
             for gp, gn in zip(cgroups, cgroups[1:]):
                 if len(gp) < 2:
@@ -583,8 +594,24 @@ def compute_weight_transfer(times, groups):
         dt_next = (float(groups[k + 1]['t']) - t_b) if k + 1 < len(groups) else max(dt, 0.28)
         sig_pre = float(np.clip(0.34 * dt, 0.036, 0.125)) if v4_wx else float(np.clip(0.32 * dt, 0.036, 0.115))
         sig_post = float(np.clip(0.34 * dt_next, 0.036, 0.130)) if v4_wx else float(np.clip(0.30 * dt_next, 0.036, 0.115))
-        env = _c2_asym_gaussian(t_arr, t_b, sig_pre, sig_post)
-        roll_env = _c2_asym_gaussian(t_arr, t_b + 0.032, sig_pre, sig_post)
+        lead, lag = 0., .032
+        if v4_wx and motion_profile.FLOW_N7:
+            # Lead the wrist into connected runs. When direction reverses rapidly,
+            # let the digits do more of the return instead of rocking the forearm.
+            speed = float(S_((.32-dt)/.22))
+            following = groups[k+1] if k+1<len(groups) else None
+            turn = 0.
+            if following and dt_next<.34 and following['t']-gb.get('max_off', t_b)<.09:
+                turn = float(S_((.34-dt_next)/.23))*float(S_(-d_dir*(following['x']-gb['x'])/.045))
+            ease = chord_sc*(1.-.45*turn)
+            lead = min(.042, .18*dt)*ease
+            lag = .032*(1.-.75*speed)-.5*lead
+            sig_pre *= 1.+.42*ease
+            sig_post *= 1.+.26*ease
+            amp *= 1.-.42*turn-.12*speed
+            leg_w *= 1.-.38*turn
+        env = _c2_asym_gaussian(t_arr, t_b-lead, sig_pre, sig_post)
+        roll_env = _c2_asym_gaussian(t_arr, t_b+lag, sig_pre, sig_post)
         if v4_wx:
             wide_hop_damp = (1.0 - 0.28 * float(S_((abs(dx) - 0.135) / 0.055))) if SPAN_SAFE_V41 else 1.0
             roll += (-d_dir * 8.8 * rs * DEG * amp * wide_hop_damp) * roll_env
@@ -1209,7 +1236,7 @@ def separate(wL, wR, extL, extR):
     return wL, wR, round(float(v.max()) * 1000, 1)
 
 
-def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, vel):
+def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, vel, v5_plan=None):
     """Step 4: -> tips (nf,5,3) pad-centre targets, weight (nf,5), largest planned pad miss at a strike (m). off: (5,3)
     comfortable pad-centre offsets from the wrist (our home pose); pad_c: (5,) pad-centre height above the pad's lowest point."""
     nf = len(times)
@@ -1394,6 +1421,16 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
                     clear_y = black_top + pad_c[f - 1] + 0.0065
                     exit_y = sp[1] + pad_c[f - 1] - TRAVEL_M + (clear_y - (sp[1] + pad_c[f - 1] - TRAVEL_M)) * r_up
                     p[:, 1] = np.where(times > e['off'], np.maximum(p[:, 1], exit_y), p[:, 1])
+            # V5 Phase 5 Predictive Clearance: apply smooth pre-slot approach lift above black-key crown
+            if v5_plan and v5_plan.get('clear_plan'):
+                ov_e = v5_plan['clear_plan']['tip_overrides'].get(e['id'])
+                if ov_e and ov_e.get('pre_lift_extra_m', 0.0) > 0.0:
+                    pre_m = (times >= e['touch'] - 0.16) & (times < e['touch'] - 0.025)
+                    if pre_m.any():
+                        u_c = (times[pre_m] - (e['touch'] - 0.16)) / 0.135
+                        bell_c = np.sin(np.pi * np.clip(u_c, 0.0, 1.0)) ** 0.7
+                        floor_c = black_top + pad_c[f - 1] + 0.0045 + ov_e['pre_lift_extra_m'] * bell_c
+                        p[pre_m, 1] = np.maximum(p[pre_m, 1], floor_c)
             A.append(a_e); W_list.append(w_e); Pk.append(p)
         # a later note of the same finger takes over cleanly from all earlier notes (partition of unity, no multi-note leak)
         rem = np.ones(nf)
@@ -1504,7 +1541,7 @@ def pad_centres(th, X):
     return th.fit_targets(X)[0]
 
 
-def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None, extra_waves=None):
+def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None, extra_waves=None, v5_slice=None, v6_slice=None):
     """GPU fit of one chunk of DOF frames to the wrist and pad-centre targets with expressive forearm rotation & wrist cushion."""
     from scipy.ndimage import gaussian_filter1d
     T = lambda a: torch.as_tensor(np.asarray(a), dtype=torch.float32, device=dev)
@@ -1590,6 +1627,53 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         hs.home[7] + (sgn * (dev_rot_deg * DEG) * f_rot + dev_pos_k * (wrist[:, 0] - np.median(wrist[:, 0])) - np.clip(0.14 * vx_lag, -6.5 * DEG, 6.5 * DEG)) * dev_gate,
         -15.0 * DEG, 15.0 * DEG,
     )
+    # V5/V6 Stage-1 seeding: align initial DOF manifold with Phrase Plan (roll/dev) & Finger Articulation/Memory
+    v5_dip_free = False
+    v5_ratio_t = th.ratio
+    v5_dip_bias_t = None
+    if v6_slice is not None:
+        import hand_anatomy as ha
+        play_h6 = ha.make_play_home(hs)
+        home_frame[:, 5] = np.clip(play_h6[5] + v6_slice.wrist_roll, hs.lo[5], hs.hi[5])
+        home_frame[:, 6] = np.clip(play_h6[6] + v6_slice.wrist_flex, hs.lo[6], hs.hi[6])
+        home_frame[:, 7] = np.clip(play_h6[7] + v6_slice.wrist_dev, -16.0 * DEG, 16.0 * DEG)
+        r_flat = th.ratio.reshape(-1)
+        for fk_i in range(4):
+            col_m = 16 + 3 * fk_i
+            home_frame[:, col_m] = v6_slice.mcp_tgt[:, fk_i + 1] * DEG
+            home_frame[:, col_m + 1] = v6_slice.pip_tgt[:, fk_i + 1] * DEG
+            home_frame[:, col_m + 2] = (
+                float(r_flat[fk_i + 1].item()) * v6_slice.pip_tgt[:, fk_i + 1] + v6_slice.dip_bias[:, fk_i + 1]
+            ) * DEG
+        v5_dip_free = True
+        v5_dip_bias_t = T(v6_slice.dip_bias * DEG)
+    elif v5_slice is not None:
+        if v5_slice.get('arm_roll') is not None:
+            home_frame[:, 5] = hs.home[5] + np.clip(v5_slice['arm_roll'], -24.0 * DEG, 24.0 * DEG)
+        if v5_slice.get('wrist_dev') is not None:
+            home_frame[:, 7] = np.clip(hs.home[7] + v5_slice['wrist_dev'], -15.0 * DEG, 15.0 * DEG)
+        fctx = v5_slice.get('finger_ctx')
+        if fctx is not None:
+            sw = fctx['strike_w']
+            mw = fctx['mem_w']
+            for fk_i in range(4):
+                col_m = 16 + 3 * fk_i
+                tgt_m = (1.0 - sw[:, fk_i]) * fctx['mem_mcp_deg'][:, fk_i] + sw[:, fk_i] * fctx['strike_mcp_deg'][:, fk_i]
+                tgt_p = (1.0 - sw[:, fk_i]) * fctx['mem_pip_deg'][:, fk_i] + sw[:, fk_i] * fctx['strike_pip_deg'][:, fk_i]
+                tgt_d = (1.0 - sw[:, fk_i]) * fctx['mem_dip_deg'][:, fk_i] + sw[:, fk_i] * fctx['strike_dip_deg'][:, fk_i]
+                blend_f = np.clip(np.maximum(sw[:, fk_i], mw[:, fk_i]), 0.0, 1.0)
+                home_frame[:, col_m] = home_frame[:, col_m] + blend_f * (tgt_m * DEG - home_frame[:, col_m])
+                home_frame[:, col_m + 1] = home_frame[:, col_m + 1] + blend_f * (tgt_p * DEG - home_frame[:, col_m + 1])
+                home_frame[:, col_m + 2] = home_frame[:, col_m + 2] + blend_f * (tgt_d * DEG - home_frame[:, col_m + 2])
+            # Contextual thumb seeding (including anticipatory thumb-under preparation)
+            tw_v5 = np.clip(fctx['th_w'], 0.0, 1.0)
+            home_frame[:, 13] = home_frame[:, 13] + tw_v5 * (fctx['th_cmc_deg'] * DEG - home_frame[:, 13])
+            home_frame[:, 14] = home_frame[:, 14] + tw_v5 * (fctx['th_mcp_deg'] * DEG - home_frame[:, 14])
+            home_frame[:, 15] = home_frame[:, 15] + tw_v5 * (fctx['th_ip_deg'] * DEG - home_frame[:, 15])
+            home_frame[:, 28] = home_frame[:, 28] + tw_v5 * (fctx['th_roll_deg'] * DEG - home_frame[:, 28])
+            v5_dip_free = True
+            v5_ratio_t = T(fctx['dip_ratio'])
+            v5_dip_bias_t = T(fctx['dip_bias_deg'] * DEG)
     X0 = home_frame.copy(); X0[:, :3] = wrist
     Z = torch.nn.Parameter(T(X0 / scale))
     lo_np, hi_np = hs.lo.copy(), hs.hi.copy()
@@ -1642,9 +1726,10 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
             opt = torch.optim.Adam([Z], lr=LR)
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, ITERS, eta_min=LR * 0.05)
 
+    pair_min_s1 = T([-13.5, -7.2, -8.2])[None, :] if (ANTI_SCISSOR_V5 or v6_slice is not None) else None
     def _fit_step():
         opt.zero_grad(set_to_none=False)
-        X = g.full_x(Z, st, th.ratio)
+        X = g.full_x(Z, st, v5_ratio_t, dip_free=v5_dip_free, dip_bias=v5_dip_bias_t)
         tip_c, R2_g, palm_axis_g = th.fit_targets(X)
         e_t = (((tip_c * 1000 - tt).pow(2).sum(-1)) * ww).sum() / n
         e_w = ((Z[:, :3] - tw).pow(2) * w_xyz).sum() / n
@@ -1653,6 +1738,8 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         d_abd = sgn * (Z[:, 10:13] - Z[:, 9:12])
         lig = (0.8 * torch.relu(-1.0 - d_abd).pow(2).sum() + 0.25 * torch.relu(d_abd - 9.0).pow(2).sum()
                + 0.04 * d_abd.pow(2).sum() + 0.08 * Z[:, 10].pow(2).sum()) / n
+        if pair_min_s1 is not None:
+            lig = lig + 6.0 * torch.relu(pair_min_s1 - d_abd).pow(2).sum() / n
         abd_lim = (0.6 * torch.relu(Z[:, 9:12].abs() - 10.0).pow(2).sum() + 0.4 * torch.relu(Z[:, 12].abs() - 14.0).pow(2).sum()) / n
         thumb_splay_s1 = (
             0.35 * (1.0 - w_act_t[:, 0]) * torch.relu(-4.0 - Z[:, 13]).pow(2)
@@ -1706,20 +1793,37 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
             else:
                 _fit_step()
     with torch.no_grad():
-        X = g.full_x(Z, st, th.ratio)
+        X = g.full_x(Z, st, v5_ratio_t, dip_free=v5_dip_free, dip_bias=v5_dip_bias_t)
         err = (pad_centres(th, X) * 1000 - tt).norm(dim=-1)
         on = ww > 0.9 * W_ON
         e_on = float(err[on].median()) if on.any() else 0.0
     return X.double().cpu().numpy(), round(e_on, 2), round(float(err[~on].median()), 2)
 
 
-def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None, chunk=None, overlap=120, extra_waves=None):
+def _slice_v5(v5_plan, a, b):
+    if not v5_plan or not v5_plan.get('active'):
+        return None
+    out = {}
+    for k in ('arm_roll', 'wrist_dev'):
+        if v5_plan.get(k) is not None:
+            out[k] = v5_plan[k][a:b]
+    fctx = v5_plan.get('finger_ctx')
+    if fctx is not None:
+        out['finger_ctx'] = {
+            k: (v[a:b] if isinstance(v, np.ndarray) else v)
+            for k, v in fctx.items()
+        }
+    return out
+
+
+def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None, chunk=None, overlap=120, extra_waves=None, v5_plan=None, v6_plan=None):
     """GPU fit of all DOF frames, chunked for long songs so 8 GB VRAM never overflows."""
     if chunk is None:
         chunk = 8000 if (dev.type == 'cuda' and torch.cuda.get_device_properties(0).total_memory >= 7.5 * (1024 ** 3)) else 4500
     nf = len(wrist)
     if nf <= chunk + 2 * overlap:
-        return _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=wflex_wave, cross_roll_wave=cross_roll_wave, extra_waves=extra_waves)
+        v6_sl = v6_plan.slice(0, nf) if (v6_plan is not None and v6_plan.active) else None
+        return _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=wflex_wave, cross_roll_wave=cross_roll_wave, extra_waves=extra_waves, v5_slice=_slice_v5(v5_plan, 0, nf), v6_slice=v6_sl)
     step = chunk - overlap
     out = np.zeros((nf, 29), float); wsum = np.zeros(nf); e_ons, e_rests = [], []
     for a in range(0, nf - overlap, step):
@@ -1732,7 +1836,8 @@ def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None,
         wf_c = wflex_wave[a:b] if wflex_wave is not None else None
         cr_c = cross_roll_wave[a:b] if cross_roll_wave is not None else None
         ew_c = {k: (v[a:b] if v is not None else None) for k, v in extra_waves.items()} if extra_waves else None
-        Xc, eo, er = _fit_chunk(th, hs, wrist[a:b], tips[a:b], weight[a:b], dev, wflex_wave=wf_c, cross_roll_wave=cr_c, extra_waves=ew_c)
+        v6_sl = v6_plan.slice(a, b) if (v6_plan is not None and v6_plan.active) else None
+        Xc, eo, er = _fit_chunk(th, hs, wrist[a:b], tips[a:b], weight[a:b], dev, wflex_wave=wf_c, cross_roll_wave=cr_c, extra_waves=ew_c, v5_slice=_slice_v5(v5_plan, a, b), v6_slice=v6_sl)
         out[a:b] += w[:, None] * Xc; wsum[a:b] += w; e_ons.append(eo); e_rests.append(er)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -1815,44 +1920,152 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
     sn, sch = schedule()
     vel = {n['id']: n['velocity'] for n in sn}
     W, WF = {}, {}
-    for s in 'LR':
-        H[s]['hs'].s = sch
-        H[s]['rest_y'], wy = rest_height(kb, H[s]['off'], H[s]['pad_c'])
-        H[s]['wy'] = wy
-        H[s]['SP'] = choose_spots(sch, kb, s, H[s]['off'])
-        W[s], WF[s], stats[s] = plan_wrist(sch, kb, s, H[s]['off'], wy, times, H[s]['SP'], vel=vel)
-    W['L'], W['R'], stats['handsPushMm'] = separate(W['L'], W['R'], H['L']['ext'], H['R']['ext'])
-    for s in 'LR':
-        tips, weight, worst = choreograph(sch, kb, s, H[s]['off'], H[s]['pad_c'], times, W[s], H[s]['rest_y'], H[s]['wy'], H[s]['SP'], vel)
-        assert np.isfinite(W[s]).all() and np.isfinite(tips).all()
-        assert worst < 0.002, (s, worst)                   # self-check: the plan puts every pressing pad over its key
-        cr_wave = _crossing_roll_wave(sch, s, times) if BIOMECH else None
-        extra_waves = None
-        if PLAY_V2:
-            from hand_expression import organic_wave
-            ph_map, dynamic, seed = _build_phrase(sch, s, vel)
-            if ROTATE_V2:
-                rot_w = _rotation_roll_wave(sch, s, times, H[s]['SP'], ph_map, seed)
-                cr_lim1 = 23.0 * DEG if WEIGHT_XFER_V4 else 14.5 * DEG
-                cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + rot_w, -cr_lim1, cr_lim1)
-            if WEIGHT_TRANSFER_V3:
-                _, _, _, wt_roll = compute_weight_transfer(times, _strike_group_summary(sch, s, H[s]['SP'], ph_map))
-                cr_lim2 = 24.5 * DEG if WEIGHT_XFER_V4 else 15.5 * DEG
-                cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + wt_roll, -cr_lim2, cr_lim2)
-            roll_drift = None
-            if VARY_V2:
-                drift_w = (3.0 * DEG) * organic_wave(times, seed + 71.0, freqs=(0.11, 0.21))
-                if CONTACT_AWARE_V3:
-                    roll_drift = drift_w
+    V5_PLANS = {}
+    V6_PLANS = {}
+    if PLANNER_V6:
+        import v6_planner
+        for s in 'LR':
+            H[s]['hs'].s = sch
+            H[s]['rest_y'], wy = rest_height(kb, H[s]['off'], H[s]['pad_c'])
+            H[s]['wy'] = wy
+
+        def _refinger_v6_cb(side_cb, t_lo_cb, t_hi_cb, bad_evs, reason):
+            nonlocal sn, sch, vel
+            # Map schedule IDs back to notes indices and forbid current finger assignments on the infeasible set
+            id_to_idx = {}
+            for k_i, n_i in enumerate(notes):
+                if n_i['start'] < t_end - 0.05 and n_i['hand'] in ('L', 'R') and n_i['finger']:
+                    id_to_idx[f'h{k_i:05d}'] = k_i
+            forb = {}
+            for ev in bad_evs:
+                idx_n = id_to_idx.get(ev['id'])
+                if idx_n is not None:
+                    forb.setdefault(ev['id'], set()).add(int(notes[idx_n]['finger']))
+            if not forb:
+                return False, None
+            # Build temporary id-tagged view matching schedule IDs
+            tagged = []
+            for k_i, n_i in enumerate(notes):
+                if n_i['start'] < t_end - 0.05 and n_i['hand'] == side_cb and n_i['finger']:
+                    tagged.append(dict(n_i, id=f'h{k_i:05d}'))
+            saved_f = [n_i['finger'] for n_i in notes]
+            upd, chg = fingering.refinger_window(tagged, side_cb, t_lo_cb, t_hi_cb, forb)
+            if not chg:
+                return False, None
+            for nid, f_new in upd.items():
+                idx_n = id_to_idx.get(nid)
+                if idx_n is not None:
+                    notes[idx_n]['finger'] = f_new
+            cache['fsig'] = np.array([n['finger'] or 0 for n in notes])
+            sn, sch = schedule()
+            vel = {n['id']: n['velocity'] for n in sn}
+            for s_u in 'LR':
+                H[s_u]['hs'].s = sch
+
+            def _rollback():
+                nonlocal sn, sch, vel
+                for k_r, f_old in enumerate(saved_f):
+                    notes[k_r]['finger'] = f_old
+                cache['fsig'] = np.array([n['finger'] or 0 for n in notes])
+                sn, sch = schedule()
+                vel = {n['id']: n['velocity'] for n in sn}
+                for s_u in 'LR':
+                    H[s_u]['hs'].s = sch
+
+            return True, _rollback
+
+        V6_PLANS = v6_planner.plan_v6(
+            sch, kb, H, times, vel,
+            use_route=ROUTE_V6,
+            refinger_cb=_refinger_v6_cb if motion_profile.FINGERING_V6 else None,
+        )
+        stats['handsPushMm'] = V6_PLANS['R'].stats.get('handsPushMm', 0.0)
+        for s in 'LR':
+            vp6 = V6_PLANS[s]
+            W[s] = vp6.wrist_xyz.copy()
+            H[s]['SP'] = vp6.spots
+            stats[s] = {'groups': vp6.stats.get('segments', 0), 'v6': vp6.stats}
+            assert np.isfinite(vp6.wrist_xyz).all() and np.isfinite(vp6.tips).all()
+            cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], vp6.wrist_xyz, vp6.tips, vp6.weight, dev, v6_plan=vp6)
+            # Post-_fit_chunk black-key homotopy re-verification BEFORE GPU iter 0 (Orchestrator Section 3.2)
+            # Uses ONE batched refit pass (instead of N per-violation CUDA Graph recaptures!) for 10x speedup & zero patch seams.
+            hom_repairs = 0
+            if vp6.active and ROUTE_V6:
+                viols, p_tips, p_wt = v6_planner.verify_fitted_homotopy(H[s]['hs'], cache[s], vp6, kb, sch, times)
+                if viols:
+                    vp6.tips = p_tips
+                    vp6.weight = p_wt
+                    hom_repairs = len(viols)
+                    cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], vp6.wrist_xyz, vp6.tips, vp6.weight, dev, v6_plan=vp6)
+            vp6.stats['homotopyRepairs'] = hom_repairs
+            stats[s].update(tipOffSpotAtStrikeMaxMm=vp6.stats.get('tipOffSpotAtStrikeMaxMm', 0.0), fitTipErrOnKeyMm=e_on, fitTipErrRestMm=e_rest, homotopyRepairs=hom_repairs)
+        d['_v6_plan'] = V6_PLANS
+    else:
+        for s in 'LR':
+            H[s]['hs'].s = sch
+            H[s]['rest_y'], wy = rest_height(kb, H[s]['off'], H[s]['pad_c'])
+            H[s]['wy'] = wy
+            base_sp = choose_spots(sch, kb, s, H[s]['off'])
+            if PLAY_V5:
+                import natural_plan
+                vp = natural_plan.plan_hand_v5(
+                    sch, kb, s, H[s]['off'], H[s]['pad_c'], wy, times, vel,
+                    use_phrase=PHRASE_PLAN_V5,
+                    use_depth=ADAPT_DEPTH_V5,
+                    use_memory=ARTIC_MEMORY_V5,
+                    use_clear=PRED_CLEAR_V5,
+                    base_spots=base_sp,
+                )
+                V5_PLANS[s] = vp
+                H[s]['SP'] = vp['spots'] if (vp['active'] and ADAPT_DEPTH_V5) else base_sp
+                if vp['active'] and PHRASE_PLAN_V5 and vp['wrist_xyz'] is not None:
+                    W[s] = vp['wrist_xyz'].copy()
+                    WF[s] = vp['wrist_flex'].copy()
+                    stats[s] = {'groups': vp['stats']['groups'], 'v5': vp['stats']}
                 else:
-                    cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + drift_w, -15.5 * DEG, 15.5 * DEG)
-            extra_waves = {
-                'pitch': (2.0 * DEG) * organic_wave(times, seed + 83.0, freqs=(0.09, 0.17)) if VARY_V2 else None,
-                'pip_bias': _touch_pip_bias(sch, s, times, ph_map, dynamic, seed) if TOUCH_V2 else None,
-                'roll_drift': roll_drift,
-            }
-        cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], W[s], tips, weight, dev, wflex_wave=WF[s], cross_roll_wave=cr_wave, extra_waves=extra_waves)
-        stats[s].update(tipOffSpotAtStrikeMaxMm=round(worst * 1000, 2), fitTipErrOnKeyMm=e_on, fitTipErrRestMm=e_rest)
+                    W[s], WF[s], stats[s] = plan_wrist(sch, kb, s, H[s]['off'], wy, times, H[s]['SP'], vel=vel)
+                    if vp['active']:
+                        stats[s]['v5'] = vp['stats']
+            else:
+                H[s]['SP'] = base_sp
+                W[s], WF[s], stats[s] = plan_wrist(sch, kb, s, H[s]['off'], wy, times, H[s]['SP'], vel=vel)
+        W['L'], W['R'], stats['handsPushMm'] = separate(W['L'], W['R'], H['L']['ext'], H['R']['ext'])
+        for s in 'LR':
+            vp_s = V5_PLANS.get(s) if PLAY_V5 else None
+            if vp_s and vp_s.get('active') and vp_s.get('wrist_xyz') is not None:
+                vp_s['wrist_xyz'] = W[s].copy()
+            tips, weight, worst = choreograph(sch, kb, s, H[s]['off'], H[s]['pad_c'], times, W[s], H[s]['rest_y'], H[s]['wy'], H[s]['SP'], vel, v5_plan=vp_s)
+            assert np.isfinite(W[s]).all() and np.isfinite(tips).all()
+            assert worst < 0.002, (s, worst)                   # self-check: the plan puts every pressing pad over its key
+            cr_wave = _crossing_roll_wave(sch, s, times) if BIOMECH else None
+            extra_waves = None
+            if PLAY_V2 and not (vp_s and vp_s.get('active') and PHRASE_PLAN_V5):
+                from hand_expression import organic_wave
+                ph_map, dynamic, seed = _build_phrase(sch, s, vel)
+                if ROTATE_V2:
+                    rot_w = _rotation_roll_wave(sch, s, times, H[s]['SP'], ph_map, seed)
+                    cr_lim1 = 23.0 * DEG if WEIGHT_XFER_V4 else 14.5 * DEG
+                    cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + rot_w, -cr_lim1, cr_lim1)
+                if WEIGHT_TRANSFER_V3:
+                    _, _, _, wt_roll = compute_weight_transfer(times, _strike_group_summary(sch, s, H[s]['SP'], ph_map))
+                    cr_lim2 = 24.5 * DEG if WEIGHT_XFER_V4 else 15.5 * DEG
+                    cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + wt_roll, -cr_lim2, cr_lim2)
+                roll_drift = None
+                if VARY_V2:
+                    drift_w = (3.0 * DEG) * organic_wave(times, seed + 71.0, freqs=(0.11, 0.21))
+                    if CONTACT_AWARE_V3:
+                        roll_drift = drift_w
+                    else:
+                        cr_wave = np.clip((cr_wave if cr_wave is not None else 0.0) + drift_w, -15.5 * DEG, 15.5 * DEG)
+                extra_waves = {
+                    'pitch': (2.0 * DEG) * organic_wave(times, seed + 83.0, freqs=(0.09, 0.17)) if VARY_V2 else None,
+                    'pip_bias': _touch_pip_bias(sch, s, times, ph_map, dynamic, seed) if TOUCH_V2 else None,
+                    'roll_drift': roll_drift,
+                }
+            cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], W[s], tips, weight, dev, wflex_wave=WF[s], cross_roll_wave=cr_wave, extra_waves=extra_waves, v5_plan=vp_s)
+            stats[s].update(tipOffSpotAtStrikeMaxMm=round(worst * 1000, 2), fitTipErrOnKeyMm=e_on, fitTipErrRestMm=e_rest)
+        if PLAY_V5 and V5_PLANS:
+            d['_v5_plan'] = V5_PLANS
     cache_tag = f'{name}-{motion_profile.ENGINE}-{motion_profile.PERFORMANCE_STYLE}'
     if not write_output:
         cache_tag = f'{cache_tag}-{os.getpid()}'

@@ -1,15 +1,17 @@
-"""Natural 6, a separate performance skin. Run from any directory with NumPy.
+"""Natural 6, a separate performance skin. Run from any directory with NumPy and Pillow.
 
 Rebuild both finger surfaces on an adaptively refined cage. Positions, angles
 and dimensions are in bind space and millimetres until the GLB is written.
 """
 from pathlib import Path
 import hashlib
+import io
 import json
 import runpy
 import struct
 
 import numpy as np
+from PIL import Image
 
 shared = runpy.run_path(str(Path(__file__).with_name('build-natural5.py')))
 ROOT, read_glb, Surface, unit, bell, ramp, read_morph, replace = (
@@ -73,6 +75,58 @@ def smooth_field(surface, field, passes):
                         for c in v.T],axis=1)/surface.count[:,None]
         v += .52*(avg-v)
     return v[surface.weld]
+
+
+def seam_pigment(doc, raw, material, surface, uv):
+    """Sample the GLB's own albedo into one colour per physical skin vertex.
+
+    At a UV cut, two copies of a vertex can sample very different colours.
+    Fade to their common neighbourhood only along the cuts. Store the colour
+    and confidence in the mesh, leaving the original texture intact.
+    """
+    tex = material['pbrMetallicRoughness']['baseColorTexture']['index']
+    image = doc['images'][doc['textures'][tex]['source']]
+    view = doc['bufferViews'][image['bufferView']]
+    offset = view.get('byteOffset', 0)
+    with Image.open(io.BytesIO(raw[offset:offset+view['byteLength']])) as atlas:
+        w, h = atlas.size
+        x, y = np.clip(uv*[w,h], 0, [w-1,h-1]).astype(int).T
+        rgb = np.asarray(atlas)[y,x,:3]
+    weld = surface.weld
+    copies = np.bincount(weld)
+    summed = np.stack([np.bincount(weld, c) for c in rgb.T], axis=1)
+    mean = (summed / copies[:,None])[weld]
+    pigment = smooth_field(surface, mean, 2)
+    cut = (copies[weld,None] > 1).astype(float)
+    coverage = ramp((smooth_field(surface, cut, 5)-.018)/.24)
+    coverage[cut > 0] = 1
+    return np.rint(np.hstack((pigment, 255*coverage))).astype('u1')
+
+
+def blend_knuckles(p, frames, hand):
+    """Blend the dorsal arch into each proximal phalanx in its own bone frame.
+
+    Heights in mm above the joint axis at the palm and finger ends of the
+    transition. Keep the transverse arch, especially at the little finger.
+    """
+    profiles = {'2': (12.1, 8.9, 10.8), '3': (16.1, 9.2, 11.1),
+                '4': (13.3, 8.5, 10.5), '5': (7.9, 7.0, 9.1)}
+    delta = np.zeros_like(p)
+    for digit, (palm, shaft, width) in profiles.items():
+        joint = frames[hand['fingers'][digit]['jointNames'][0]]
+        x,t,z = ((p-joint[:3,3])@joint[:3,:3]).T
+        across = x/width
+        # A continuous slope rather than a separate dome above each hinge.
+        height = palm + (shaft-palm)*ramp((t+15.)/31.) - 3.6*across**2
+        if digit == '5':
+            # Roll the outside of the hand down into the little finger.
+            outward = np.sign(joint[0,3]-frames[hand['wrist']][0,3])
+            height -= 2.1*outward*across*ramp((17.-t)/18.)
+        weight = ramp((t+25.)/14.)*ramp((21.-t)/12.)
+        weight *= ramp((1.13-abs(across))/.62)*ramp((z-1.)/5.)
+        # Preserve the natural hollows and leave the sides of the web free.
+        delta += joint[:3,2]*(.92*weight*np.minimum(height-z,.45))[:,None]
+    return delta
 
 
 def anatomy(p, n, frames, hand, weights, side):
@@ -147,20 +201,14 @@ def anatomy(p, n, frames, hand, weights, side):
             w = along*owner
             change += (.92*w*h)[:,None]*(xx[:,None]*transverse+y[:,None]*up)
             denom += along
-            # Two off-centre shoulders support each bending joint. Keep the
-            # ridge low between them and round the root of the phalanx.
             inside = ramp((1.68-r)/.7)
             head = inside*bell(t+1,[11,6,4.2][j])
             crown = ramp((n@up+.08)/.74)*head
             sides = (n@transverse)**2*head
-            if j == 0:
-                crown *= ramp((z+2)/5)
             lateral = bell(x-.47*radius,4.3)+.77*bell(x+.49*radius,4.8)
-            sculpt += n*(crown*([-.85,-.38,-.17][j]+.32*lateral)
-                         + sides*[.11,.26,.13][j])[:,None]
             name = names[j].split('_',2)[2]+'_FlexCorrective'
-            morphs[name] = n*(crown*(.51*lateral-.22)+sides*[.25,.33,.16][j])[:,None]
             if j == 0:
+                morphs[name] = n*(sides*.17)[:,None]
                 # Broad, shallow tendon sheaths and a soft valley either side.
                 root3 = wrist + (origin-wrist)*np.array([.31,0.,0.])
                 line = origin-root3
@@ -171,7 +219,12 @@ def anatomy(p, n, frames, hand, weights, side):
                 sculpt[:,1] -= .26*cord
                 morphs[name][:,1] -= .42*cord
                 fan[:,1] += .56*cord
+            else:
+                sculpt += n*(crown*([0,-.50,-.24][j]+.23*lateral)
+                             + sides*[0,.23,.12][j])[:,None]
+                morphs[name] = n*(crown*(.32*lateral-.23)+sides*[0,.27,.14][j])[:,None]
         sculpt += change/np.maximum(denom,1.)[:,None]
+    sculpt += blend_knuckles(p+sculpt,frames,hand)
     return sculpt,morphs
 
 
@@ -244,7 +297,8 @@ def bake(doc, access, raw, buffers, rig, skin):
     put(prim['indices'],faces.ravel(),'<u2')
     put(attr['JOINTS_0'],ji,'u1')
     put(attr['WEIGHTS_0'],sw,'<f4')
-    put(attr['TEXCOORD_0'],extend(access(attr['TEXCOORD_0'])),'<f4')
+    uv = extend(access(attr['TEXCOORD_0']))
+    put(attr['TEXCOORD_0'],uv,'<f4')
     weights = {name:(sw*(ji==i)).sum(1) for i,name in enumerate(names)}
     surf = Surface(p,faces)
     safe = ramp((pad_distance(p,frames,hand)-12.1)/6.6)
@@ -282,10 +336,19 @@ def bake(doc, access, raw, buffers, rig, skin):
         old = extend(read_morph(doc,access,raw,idx))*1000
         extra = changes.get(key)
         if extra is not None:
+            # Natural 5 already moves the skin outwards in flexion. Preserve
+            # the side bulge and tendon travel, attenuate only dorsal lift.
+            target_spec = next(t for t in spec['targets'] if t['name']==key)
+            joint = frames[target_spec['jointName']]
+            up = joint[:3,2]
+            x,t,z = ((p-joint[:3,3])@joint[:3,:3]).T
+            mcp = '_MCP_' in key and 'Thumb' not in key
+            cap = ramp((z-1.)/6.) * bell(x,15 if mcp else 9) * bell(t,22 if mcp else 10)
+            extra -= up*((.86 if mcp else .19)*cap*np.maximum(old@up,0.))[:,None]
             change = smooth_field(surf,extra,3)*safe[:,None]
             change[np.linalg.norm(change,axis=1)<.003] = 0
             old += change
-            next(t for t in spec['targets'] if t['name']==key)['maxBindDeltaM'] = float(np.linalg.norm(old,axis=1).max()/1000)
+            target_spec['maxBindDeltaM'] = float(np.linalg.norm(old,axis=1).max()/1000)
         dn = surf.normals(shaped+old)-smooth_n
         dn[np.linalg.norm(dn,axis=1)<.00025] = 0
         for typ,data in [('POSITION',old/1000),('NORMAL',dn)]:
@@ -308,10 +371,15 @@ def bake(doc, access, raw, buffers, rig, skin):
     for key,data in [('_TISSUE',tissue),('_PLATE',plate*255),('_CREASE',crease*255)]:
         put(attr[key],np.rint(data).clip(0,255),'u1')
     mat = doc['materials'][prim['material']]
+    view = len(doc['bufferViews'])
+    doc['bufferViews'].append(dict(buffer=0, target=34962))
+    attr['_PIGMENT'] = len(doc['accessors'])
+    doc['accessors'].append(dict(bufferView=view, componentType=5121, type='VEC4', normalized=True))
+    put(attr['_PIGMENT'],seam_pigment(doc,raw,mat,surf,uv),'u1')
     mat['name'] = 'Natural 6 / '+side
-    mat['extensions']['KHR_materials_sheen']['sheenColorFactor'] = [.18,.12,.093]
-    mat['extensions']['KHR_materials_specular']['specularFactor'] = .84
-    mat['normalTexture']['scale'] = 1.12
+    mat['extensions']['KHR_materials_sheen']['sheenColorFactor'] = [.095,.053,.046]
+    mat['extensions']['KHR_materials_specular']['specularFactor'] = .69
+    mat['normalTexture']['scale'] = .82
     mat['occlusionTexture']['strength'] = .78
     spec['vertexCount'] = len(p)
     author = shaped[:,[0,2,1]] * [1,-1,1] / 1000
@@ -329,7 +397,7 @@ def main():
     rig['sourceHashes'][source.name] = hashlib.sha256(data).hexdigest()
     rig['appearance'] = 'natural6'
     rig['surfaceChange'].update(recalibrationRequired=False,invalidateMotionCache=False,
-        details='Natural 6: sectional fingers, palm arch, adaptive skin, palm and thumb splay.')
+        details='Natural 6: blended metacarpal caps, flexion lift control, palm arch and thumb splay.')
     buffers = {}
     for skin in doc['skins']:
         bake(doc,access,raw,buffers,rig,skin)

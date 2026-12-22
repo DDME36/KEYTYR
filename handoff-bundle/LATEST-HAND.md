@@ -3,7 +3,8 @@
 ## 2026-12-14 · Natural 6 เป็นรุ่นเลือกเพิ่ม
 
 - เลือกในเมนูแบบมือหรือเปิด `hand-workshop/index.html?model=natural6` ค่าเริ่มต้นยังเป็น Natural 4
-- สร้างด้วย `python handoff-bundle/build-natural6.py` จาก Natural 5 (สร้างผิวส่วนนิ้วใหม่บน cage ที่แบ่งละเอียดแบบปรับตัวและรักษาแนวต่อ UV) ได้ `hands-natural6.glb` (~21 MB) และ `hands-natural6.rig.json`
+- สร้างด้วย `python handoff-bundle/build-natural6.py` จาก Natural 5 ใช้ NumPy และ Pillow เพื่ออ่านสีจาก GLB ได้ `hands-natural6.glb` (~21 MB) และ `hands-natural6.rig.json`
+- โหนกโคนนิ้วทั้งสี่ลดความสูงทั้งในท่าพักและตอนงอ เก็บจุดสัมผัสเดิมไว้ แอตทริบิวต์ `_PIGMENT` เก็บสีผิวร่วมและน้ำหนักการเกลี่ยตรงรอยต่อ UV ส่วนเฉดเล็บและการตอบสนองเมื่อกดอยู่ใน `hand-workshop/correctives.mjs`
 - ใช้โครงกระดูกและระบบแผนที่/shader ร่วมกับ Natural 5 ตรวจใน Studio ด้วย `await (await import('./natural5.browser-test.mjs')).checkNatural6()`
 
 ## 2026-12-13 · Natural 5 เป็นรุ่นเลือกเพิ่ม

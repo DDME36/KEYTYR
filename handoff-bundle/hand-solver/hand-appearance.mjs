@@ -1,4 +1,4 @@
-import { createPadContact } from './natural2-contact.mjs';
+import { createPadContact } from './natural2-contact.mjs?v=n7lab';
 import { pencilGeometry, pencilMaterial, pencilOutline, pencilPhase } from './pencil-hands.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from '../character-viewer/vendor/utils/BufferGeometryUtils.js';
@@ -7,7 +7,7 @@ import { performanceGeometry, performanceMaterial, lastStrikeAge } from './perfo
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export function naturalRigForStyle(style) {
-  return ['natural2', 'natural3', 'natural4', 'natural5', 'natural6'].includes(style) ? style : 'v8';
+  return ['natural2', 'natural3', 'natural4', 'natural5', 'natural6', 'natural7'].includes(style) ? style : 'v8';
 }
 
 const up = v(0, 1, 0);

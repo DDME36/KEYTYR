@@ -9,19 +9,21 @@ export const DEFAULT_SETTINGS = Object.freeze({
   fx: null,                          // the full effect options after the user's own changes (null = the preset as is)
   mood: 'recital',
   exposure: 1.08,
-  lighting: { shadowOn: true, shadow: 1, contact: 0.6, soft: 0.4, angle: -36, height: 68, key: 1, rim: 1, fill: 1, ambient: 1 },   // stage-engine LIGHT_DEFAULTS
+  lighting: { shadowOn: true, shadow: 1, contact: 0.90, soft: 0.26, angle: -30, height: 64, key: 1, rim: 1, fill: 1, ambient: 1, sss: 1, dof: 0.35, lightRev: 3 },   // stage-engine LIGHT_DEFAULTS
   // handDefault: the default hand revision this save has seen (4 = Natural 4 became the default, user 2026-11-25)
-  layers: { hands: true, handStyle: 'natural4', handDefault: 4, keyFinish: 'classic', pianoCase: false, keys: true, fallingNotes: true, skeleton: false, handUnderGlow: true, handLightGain: 1 },
+  layers: { hands: true, handStyle: 'natural4', handDefault: 4, keyFinish: 'classic', pianoModel: 'minimal', grandLid: true, minimalNotes: true, minimalGlow: true, pianoCase: false, keys: true, fallingNotes: true, skeleton: false, handUnderGlow: true, handLightGain: 1 },
   background: { mode: 'theme', color: '#1b2230', imageAdjust: { brightness: 0.55, blur: 4, saturation: 0.85, tintStrength: 0.25, tintColor: '#0a101a' } },   // theme | transparent | green | blue | color | image (image is not kept)
   camera: 'auto',                    // follows the notes, hands on the bottom edge (keytyr-camera.mjs)
+  cameraLocked: false,               // when true, stage drag/wheel won't kick out of the active camera preset
+  pov: { motion: 1, fov: 56 },       // Pianist POV: head/body motion scale (0..1.5) & vertical FOV (44..64)
   cameraSlots: { s1: null, s2: null },   // user-saved camera viewpoints
-  noteLayout: { upright: false, rise: false },   // kept apart from effect presets: a preset never flips the notes
+  noteLayout: { followCamera: true, upright: false, rise: false },   // kept apart from effect presets: a preset never flips the notes
   noteLabels: { barLabels: false, keyLabels: 'off', format: 'sharp', liveKeycaps3d: true },
   sound: { piano: true, sustain: false, autoLevel: true, reverb: 0.35, tone: 0, volume: 1 },
   export: { aspect: '16:9', audio: true, quality: '1080', fps: 60, safeGuide: true },   // quality: screen | 1080 | 1440 | 2160 (short side)
   songSort: 'newest',                // newest | name
   guideSeen: false,                  // the first-run guide opens once, after the first mode choice on the welcome screen
-  performance: { lowPower: false },  // slower PCs: lighter live picture (stage-engine setLowPower); videos stay full quality
+  performance: { lowPower: false, naturalLight: true },  // slower PCs: lighter live picture (stage-engine setLowPower); videos stay full quality
 });
 
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -55,6 +57,14 @@ export function mergeSettings(saved) {
       if (v === null || isObj(v)) out[k] = v;
     } else if (typeof v === typeof d) out[k] = v;
   }
+  // Migrate untouched pre-spotlight lighting defaults once so existing browser saves receive the overhead concert spotlight
+  if (isObj(saved?.lighting) && (saved.lighting.lightRev ?? 0) < 3) {
+    if (saved.lighting.contact === 0.6 || saved.lighting.contact === 0.85) out.lighting.contact = DEFAULT_SETTINGS.lighting.contact;
+    if (saved.lighting.soft === 0.4 || saved.lighting.soft === 0.30) out.lighting.soft = DEFAULT_SETTINGS.lighting.soft;
+    if (saved.lighting.angle === -36 || saved.lighting.angle === -16) out.lighting.angle = DEFAULT_SETTINGS.lighting.angle;
+    if (saved.lighting.height === 68 || saved.lighting.height === 76) out.lighting.height = DEFAULT_SETTINGS.lighting.height;
+    out.lighting.lightRev = 3;
+  }
   out.background.imageAdjust = {
     ...DEFAULT_SETTINGS.background.imageAdjust,
     ...(isObj(saved?.background?.imageAdjust) ? saved.background.imageAdjust : {}),
@@ -62,23 +72,29 @@ export function mergeSettings(saved) {
   if (out.background.mode === 'image') out.background.mode = 'theme';     // the picture itself is not stored
   if (out.preset === 'river') out.preset = DEFAULT_SETTINGS.preset;
   out.fx = restoreEffects(out.fx);
-  if (!['natural', 'natural2', 'natural3', 'natural4', 'natural5', 'natural6', 'bones', 'anime', 'orrery', 'tide', 'marionette', 'pencil'].includes(out.layers.handStyle)) out.layers.handStyle = DEFAULT_SETTINGS.layers.handStyle;
+  if (!['natural', 'natural2', 'natural3', 'natural4', 'natural5', 'natural6', 'natural7', 'bones', 'anime', 'orrery', 'tide', 'marionette', 'pencil'].includes(out.layers.handStyle)) out.layers.handStyle = DEFAULT_SETTINGS.layers.handStyle;
   // only Natural 2 and Natural 4 are offered as realistic hands (user 2026-11-26); older realistic choices move to Natural 4
   // Natural 5 and 6 are optional. Keep the migration and existing default unchanged.
   if (['natural', 'natural3'].includes(out.layers.handStyle)) out.layers.handStyle = 'natural4';
   if (['typewriter', 'glasswing'].includes(out.layers.keyFinish)) out.layers.keyFinish = 'nocturne';
+  if (out.noteLayout.upright) out.noteLayout.followCamera = false;
+  if (!['minimal','frame','grand'].includes(out.layers.pianoModel)) out.layers.pianoModel='minimal';
   if (!['classic', 'porcelain', 'walnut', 'nocturne', 'water', 'pencil'].includes(out.layers.keyFinish)) out.layers.keyFinish = DEFAULT_SETTINGS.layers.keyFinish;
   if (!['off', 'c', 'white', 'all'].includes(out.noteLabels.keyLabels)) out.noteLabels.keyLabels = DEFAULT_SETTINGS.noteLabels.keyLabels;
   if (!['sharp', 'flat', 'letter', 'solfege'].includes(out.noteLabels.format)) out.noteLabels.format = DEFAULT_SETTINGS.noteLabels.format;
   if (!['fill', '16:9', '9:16', '1:1'].includes(out.export.aspect)) out.export.aspect = DEFAULT_SETTINGS.export.aspect;
   if (out.camera === 'closeup') out.camera = 'focusBoth';
   else if (out.camera === 'vertical916' || out.camera === 'custom') out.camera = 'auto';
+  out.pov = {
+    motion: Number.isFinite(out.pov?.motion) ? Math.max(0, Math.min(1.5, out.pov.motion)) : DEFAULT_SETTINGS.pov.motion,
+    fov: Number.isFinite(out.pov?.fov) ? Math.max(44, Math.min(64, Math.round(out.pov.fov))) : DEFAULT_SETTINGS.pov.fov,
+  };
   const cleanSlots = { s1: null, s2: null };
   for (const k of ['s1', 's2']) {
     const s = saved?.cameraSlots?.[k];
     if (isObj(s) && Array.isArray(s.target) && s.target.length === 3 && s.target.every(Number.isFinite) &&
         Number.isFinite(s.distance) && Number.isFinite(s.yaw) && Number.isFinite(s.pitch) && Number.isFinite(s.fov)) {
-      cleanSlots[k] = { target: s.target.slice(0, 3), distance: s.distance, yaw: s.yaw, pitch: s.pitch, fov: s.fov, overhead: !!s.overhead };
+      cleanSlots[k] = { target: s.target.slice(0, 3), distance: s.distance, yaw: s.yaw, pitch: s.pitch, fov: s.fov, roll: Number.isFinite(s.roll) ? s.roll : 0, overhead: !!s.overhead };
     }
   }
   out.cameraSlots = cleanSlots;
@@ -95,6 +111,7 @@ export const loadSettings = () => mergeSettings(read(SETTINGS_KEY, {}));
     mergeSettings({layers:{handStyle:'natural3', handDefault:4}}).layers.handStyle === 'natural4' &&
     mergeSettings({layers:{handStyle:'natural2'}}).layers.handStyle === 'natural2' &&
     mergeSettings({layers:{handStyle:'natural5'}}).layers.handStyle === 'natural5' &&
+    mergeSettings({layers:{handStyle:'natural7'}}).layers.handStyle === 'natural7' &&
     mergeSettings({layers:{handStyle:'natural6'}}).layers.handStyle === 'natural6' &&
     mergeSettings({layers:{handStyle:'anime'}}).layers.handStyle === 'anime', 'settings: preserve supported hands and migrate old choices');
 }

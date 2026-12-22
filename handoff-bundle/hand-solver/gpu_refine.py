@@ -221,11 +221,25 @@ class TorchHand:
         return sph, tips, sub
 
 
-def full_x(Z, scale, ratio):
-    """Optimised variables (mm/deg) -> DOFs (m/rad) with DIP = ratio * PIP."""
+def full_x(Z, scale, ratio, dip_free=False, dip_bias=None):
+    """Optimised variables (mm/deg) -> DOFs (m/rad) with DIP = ratio * PIP (or bounded independent DIP in V5)."""
     X = Z * scale
     f5 = X[:, 13:28].view(-1, 5, 3)
-    f5_out = torch.stack([f5[:, :, 0], f5[:, :, 1], f5[:, :, 1] * ratio], dim=2).reshape(-1, 15)
+    distal = f5[:, :, 1] * ratio
+    if dip_bias is not None:
+        distal = distal + dip_bias
+    if dip_free:
+        # V5 Phase 4: thumb IP stays tendon-coupled; fingers 2-5 gain bounded independent DIP articulation
+        # (±14 deg smooth tanh around contextual equilibrium, strictly inside anatomical [-2, 51.5] deg).
+        diff = f5[:, 1:, 2] - distal[:, 1:]
+        d25 = torch.clamp(distal[:, 1:] + 0.244 * torch.tanh(diff / 0.28), min=-0.035, max=0.90)
+        distal = torch.cat([distal[:, :1], d25], dim=1)
+    elif ratio.ndim == 2:
+        # Retain thumb coupling. Other distal joints can yield within a bounded
+        # residual around the contact-dependent tendon target.
+        diff = f5[:, 1:, 2] - distal[:, 1:]
+        distal = torch.cat([distal[:, :1], distal[:, 1:] + .085*torch.tanh(diff/.17)], dim=1)
+    f5_out = torch.stack([f5[:, :, 0], f5[:, :, 1], distal], dim=2).reshape(-1, 15)
     return torch.cat([X[:, :13], f5_out, X[:, 28:]], 1)
 
 
@@ -305,6 +319,18 @@ PLAY_V41 = motion_profile.PLAY_V41
 SPAN_SAFE_V41 = motion_profile.SPAN_SAFE_V41
 CONTACT_SAFE_PREP_V41 = motion_profile.CONTACT_SAFE_PREP_V41
 UNIFIED_ARTIC_V41 = motion_profile.UNIFIED_ARTIC_V41
+ANCHOR_SLIP_V411 = motion_profile.ANCHOR_SLIP_V411
+# V5 — Natural Hand Planning modular flags (off unless KEYTYR_HAND_ENGINE=v5 or playv5).
+PLAY_V5 = motion_profile.PLAY_V5
+PHRASE_PLAN_V5 = motion_profile.PHRASE_PLAN_V5
+ADAPT_DEPTH_V5 = motion_profile.ADAPT_DEPTH_V5
+ARTIC_MEMORY_V5 = motion_profile.ARTIC_MEMORY_V5
+PRED_CLEAR_V5 = motion_profile.PRED_CLEAR_V5
+ANTI_SCISSOR_V5 = motion_profile.ANTI_SCISSOR_V5
+OCTAVE_LOCK_V5 = motion_profile.OCTAVE_LOCK_V5
+SOFT_BK_GRAZE_V5 = motion_profile.SOFT_BK_GRAZE_V5
+PLAY_V6 = motion_profile.PLAY_V6
+LOSSES_V6 = motion_profile.LOSSES_V6
 #  'elbowik' (tried 2026-11-26, removed): the elbow-model forearm target (arm_model.py) as a stronger refine cost.
 #  Forearms turned the right way, but spirit within 0.947 -> 0.912 and skim x1.8 (tasks/variant-bench-ek.json); the
 #  forearm angle is now a post pass that keeps the hand exactly (forearm_pass.py, token 'armangle').
@@ -484,10 +510,86 @@ def _arm_sink(sch, side, times):
     return sink
 
 
-def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anatomical=False, hold_lock=False, preserve_source=False, changed_notes=None, calm_arm=False, articulate=False, natural_hand=False):
+def slot_restrike_mm(gap_s):
+    """Air clearance above the rising key, with full lift when there is time."""
+    u = float(np.clip((gap_s - .025) / .070, 0., 1.))
+    return 1.25 + (RESTRIKE_LIFT_MM - 1.25)*u*u*(3.-2.*u)
+
+
+def slot_windows(times, fingers):
+    """Gate only the free approach and exit around D, G and A, including thumbs."""
+    weight = np.zeros((len(times),5))
+    for f in range(1,6):
+        for e in fingers[f]:
+            if (e['key']+21)%12 not in (2,7,9):
+                continue
+            for t in (e['touch'],e['off']):
+                lo,hi = times.searchsorted([t-.105,t+.105])
+                u = np.clip(1.-np.abs(times[lo:hi]-t)/.105,0.,1.)
+                weight[lo:hi,f-1] = np.maximum(weight[lo:hi,f-1],u*u*(3.-2.*u))
+    return weight
+
+
+def compact_position(times, events, source):
+    """Soft lateral anchor only where the assigned fingers fit one hand position."""
+    from scipy.ndimage import gaussian_filter1d
+    n = len(times)
+    fps = 1 / (times[1]-times[0])
+    xs = source[:, 0]*1000
+    goal, weight = xs.copy(), np.zeros(n)
+    curl = np.zeros((n, 4))
+    reuse = np.zeros_like(curl)
+    load = np.zeros((n, 5))
+    strikes = []
+    for f in range(1, 6):
+        prev = None
+        for e in events[f]:
+            t, off = e['on'], e['off']
+            i = np.searchsorted(times, t)
+            if i >= n or off < times[0]:
+                continue
+            strikes.append((t, off, f, e['key'], xs[i]))
+            if f > 1:
+                a,b = np.searchsorted(times, [e['touch']-.04, off+.08])
+                u = times[a:b]
+                load[a:b,f-1] = np.maximum(load[a:b,f-1],
+                    np.clip((u-e['touch']+.02)/max(.045,t-e['touch']+.02),0,1)*np.clip((off+.07-u)/.07,0,1))
+                if prev and .05 < e['touch']-prev['off'] < 1.3 and abs(e['key']-prev['key']) <= 4:
+                    j = np.searchsorted(times, prev['off'])
+                    u = np.linspace(0,1,i-j,endpoint=False)
+                    curl[j:i,f-2] = np.clip(np.degrees((1-u)*source[j,14+3*(f-1)]+u*source[i,14+3*(f-1)]),15,39)
+                    reuse[j:i,f-2] = 1
+            prev = e
+    strikes.sort()
+    t0 = np.array([e[0] for e in strikes])
+    for i,t in enumerate(times):
+        a,b = t0.searchsorted([t-.42,t+.52])
+        region = strikes[a:b]
+        if len(region)<3 or len({e[2] for e in region})<2:
+            continue
+        pitches = [e[3] for e in region]
+        centers = [e[4] for e in region]
+        if np.ptp(pitches)>10 or np.ptp(centers)>68:
+            continue
+        if any(np.ptp([e[3] for e in region if e[2]==f])>3 for f in {e[2] for e in region}):
+            continue
+        goal[i] = np.median(centers)
+        weight[i] = 1
+    def blur(x, seconds):
+        return gaussian_filter1d(x, seconds*fps, axis=0, mode='nearest')
+    w = blur(weight,.12)
+    r = blur(reuse,.045)
+    ratio = RATIO[None,:] - .105*blur(load,.034)
+    return w, blur(weight*goal,.12)/np.maximum(w,.001), r, blur(reuse*curl,.045)/np.maximum(r,.001), ratio
+
+
+def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anatomical=False, hold_lock=False, preserve_source=False, changed_notes=None, calm_arm=False, articulate=False, natural_hand=False, v5_plan=None, v6_plan=None):
     """hss/Xs: {'L','R'} HandSolver and initial DOF frames (nf, 29). Returns refined {'L','R'} DOF frames (numpy)."""
     dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     c0 = time.perf_counter()
+    use_v6_losses = bool(LOSSES_V6 and isinstance(v6_plan, dict) and not preserve_source)
+    if use_v6_losses and dev.type == 'cuda':
+        torch.cuda.reset_peak_memory_stats(dev)
     sides = [s for s in ('L', 'R') if s in Xs]
     Xs = {s: Xs[s].copy() for s in sides}
     nf = len(times)
@@ -534,7 +636,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             wh1 = torch.einsum('nkij,nkj->nki', R_abs, he1)
             k_lo = torch.minimum(wc0 - wh0, wc1 - wh1)
             k_hi = torch.maximum(wc0 + wh0, wc1 + wh1)
-        return dict(valid=T(valid, torch.bool), R=R_t, o=o_t,
+        slot_black = T(np.isin((kidx+21)%12,(1,3,6,8,10)),torch.bool) if (motion_profile.CLEAR_N7 or PRED_CLEAR_V5 or SOFT_BK_GRAZE_V5 or use_v6_losses) else None
+        return dict(valid=T(valid, torch.bool), R=R_t, o=o_t, slot_black=slot_black,
                     pc=pc_t, ph=ph_t, pt=pt_t, k_lo=k_lo, k_hi=k_hi,
                     sk_s=T(sk_s, torch.bool), sk_t=T(ownk, torch.bool), K=K)
 
@@ -556,6 +659,32 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             skip_f = torch.cat([d['sk_s'], d['sk_t'].repeat_interleave(n_sub_pts, 1)], 1) | ~d['valid'][:, None, :]
             marg_f = d['marg'][:, :, None]
             marg_m = torch.minimum(d['marg'][:-1], d['marg'][1:])[:, :, None]
+        if motion_profile.CLEAR_N7 and 'slot_gate' in d and hold_lock:
+            # Extra skin allowance for the selected finger only. Never change
+            # compression of an assigned black key, even across half-frames.
+            gate = d['slot_gate']
+            pf = d['slot_digits']
+            by_point = gate[:,pf.clamp_min(0)]*(pf>=0)[None,:]
+            extra = 1.65*by_point[:,:,None]*d['slot_black'][:,None,:]
+            marg_f = marg_f + extra.masked_fill(own_t_full,0.)
+            marg_m = marg_m + torch.minimum(extra[:-1],extra[1:]).masked_fill(own_t_full[:-1]|own_t_full[1:],0.)
+        if PRED_CLEAR_V5 and 'v5_corridor' in d and hold_lock and d['slot_black'] is not None:
+            # Phase 5 Predictive Multi-Phalanx Clearance: add smooth predictive margin across ALL finger
+            # phalanges (proximal, middle, distal spheres + distal tip sub-cloud) against non-own black keys
+            # at both 60 Hz frames and 120 Hz swept mid-frames. Never weakens collider geometry.
+            cg = d['v5_corridor']
+            pf = d['slot_digits']
+            n_sph_v5 = len(hss[s].sph_f)
+            # Per-phalanx margin scaling: tip sub-cloud 1.45 mm, distal spheres 1.35 mm, middle/proximal spheres 1.10 mm
+            sph_j_t = T(hss[s].sph_j, torch.long)
+            pt_w = torch.cat([
+                torch.where(sph_j_t >= 2, 1.35, torch.where(sph_j_t >= 0, 1.10, 0.0)),
+                torch.full((len(pf) - n_sph_v5,), 1.45, dtype=torch.float32, device=dev),
+            ])
+            by_pt = cg[:, pf.clamp_min(0)] * (pf >= 0).float()[None, :] * pt_w[None, :]
+            extra_v5 = by_pt[:, :, None] * d['slot_black'][:, None, :]
+            marg_f = marg_f + extra_v5.masked_fill(own_t_full, 0.0)
+            marg_m = marg_m + torch.minimum(extra_v5[:-1], extra_v5[1:]).masked_fill(own_t_full[:-1] | own_t_full[1:], 0.0)
         d['skip_f'] = skip_f
         d['skip_m'] = skip_f[:-1] | skip_f[1:]
         d['marg_f'] = marg_f
@@ -653,6 +782,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                                     picked = [min(tight_cand, key=lambda idx: abs(times[idx] - (nxt['touch'] - 0.020)))] if tight_cand else []
                                 if same_key:
                                     ref_k, tgt_mm = nxt['key'], RESTRIKE_LIFT_MM
+                                    if motion_profile.ROUTE_N7 and not preserve_source and (ref_k+21)%12 in (2,7,9):
+                                        tgt_mm = slot_restrike_mm(nxt['touch']-prev['off'])
                                 else:
                                     ref_k = prev['key'] if rest_top_y[prev['key']] >= rest_top_y[nxt['key']] else nxt['key']
                                     tgt_mm = 6.0
@@ -713,7 +844,15 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 evs_f = sch.finger[s][f]
                 for ie, e in enumerate(evs_f):
                     avail = e['touch'] - last_end
-                    begin = max(last_end, e['touch'] - lift_win_s)
+                    # V5.1: If the same finger returns to the same/adjacent key within 0.85s, keep gentle lateral
+                    # poise earlier so it doesn't drift across a black key into the wrong slot and whip back!
+                    near_reuse = (
+                        ANTI_SCISSOR_V5 and not preserve_source and f >= 2 and ie > 0
+                        and abs(e['key'] - evs_f[ie - 1]['key']) <= 2
+                        and avail <= 0.85
+                    )
+                    eff_win_s = max(lift_win_s, 0.44) if near_reuse else lift_win_s
+                    begin = max(last_end, e['touch'] - eff_win_s)
                     last_end = max(last_end, e['end'])
                     tgt_mm = 7.5
                     stac = acc_ = lyr = chord_w_e = 0.0
@@ -775,7 +914,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                         if kp != e['key']:
                             ka, kb_ = sorted((kp, e['key']))
                             crosses_blk = any((kk + 9) % 12 in (1, 3, 6, 8, 10) for kk in range(ka + 1, kb_))
-                    for i in range(max(0, int(np.ceil((e['touch'] - lift_win_s - times[0]) * fps))), nf):
+                    for i in range(max(0, int(np.ceil((e['touch'] - eff_win_s - times[0]) * fps))), nf):
                         if times[i] >= e['touch']:
                             break
                         pre.append((i, f - 1, e['key']))
@@ -783,7 +922,12 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                             pre_is_restrike.append(any(a_rs - 1e-6 <= times[i] <= b_rs + 1e-6 for a_rs, b_rs in rs_intervals_by_f[f - 1]))
                         if anatomical:
                             u = np.clip((times[i]-begin)/max(e['touch']-begin,1e-5),0,1)
-                            prep_weights.append(u*u*(3-2*u) if own[s][i,f-1]<0 else 0.)
+                            if near_reuse and (e['touch'] - times[i]) > lift_win_s:
+                                # Gentle early lateral poise keeping the finger on the right side of neighboring black keys
+                                pw_i = 0.28 * (u * u * (3 - 2 * u)) if own[s][i, f - 1] < 0 else 0.0
+                            else:
+                                pw_i = u*u*(3-2*u) if own[s][i,f-1]<0 else 0.
+                            prep_weights.append(pw_i)
                         if PLAY_V2 and not preserve_source:
                             tau = e['touch'] - times[i]
                             lo_t, hi_t = (0.035, 0.21) if (ANTICIPATION_V4 and CONTACT_SAFE_PREP_V41) else ((0.025, 0.22) if ANTICIPATION_V4 else (0.035, 0.19))
@@ -861,6 +1005,20 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             k_lo = np.where(own_pos, own[s], 999).min(axis=1)
             wide_raw = (own_pos.sum(axis=1) >= 2) & ((k_hi - k_lo) >= 10)
             wide_mask = maximum_filter1d(wide_raw.astype(float), size=9, mode='nearest') > 0.5
+            oct_lock_raw = wide_mask.astype(np.float32)
+            if OCTAVE_LOCK_V5:
+                # Also lock inner-finger octave bridge during rapid broken octaves / wide outer-finger leaps (>=10 st within 0.30s)
+                ev_all_s = sorted(((e['on'], e['key'], ff_) for ff_ in range(1, 6) for e in sch.finger[s][ff_]), key=lambda x: x[0])
+                for ia in range(len(ev_all_s) - 1):
+                    ta_e, ka_e, fa_e = ev_all_s[ia]
+                    tb_e, kb_e, fb_e = ev_all_s[ia + 1]
+                    if 0.0 <= tb_e - ta_e <= 0.30 and abs(kb_e - ka_e) >= 10:
+                        if (fa_e == 1 and fb_e in (4, 5)) or (fb_e == 1 and fa_e in (4, 5)):
+                            i_a = max(0, int(np.floor((ta_e - 0.04 - times[0]) * fps)))
+                            i_b = min(nf, int(np.ceil((tb_e + 0.06 - times[0]) * fps)) + 1)
+                            oct_lock_raw[i_a:i_b] = np.maximum(oct_lock_raw[i_a:i_b], 0.88)
+            oct_lock_arr = np.clip(gaussian_filter1d(oct_lock_raw, 3.5, mode='nearest') * 1.15, 0.0, 1.0).astype(np.float32)
+            fan_src = np.maximum(wide_mask.astype(float), (oct_lock_raw > 0.5).astype(float)) if OCTAVE_LOCK_V5 else wide_mask.astype(float)
             pinky_wide_w = np.where((sf == 4) & wide_mask[si], 2.4, 1.0)
             thumb_w = 3.5 if (hold_lock and natural_hand) else W['thumb_contact']
             w_samples = samples[:, 3] * np.where(sf == 0, thumb_w, pinky_wide_w)
@@ -870,7 +1028,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                            same=same, i0=T(i0, torch.long), hold=T(samples[:, 3] >= 1.0), lo=T(hs.lo / scale), hi=T(hs.hi / scale),
                            is_blk_s=T(is_blk_s, torch.bool), is_two_s=T((~is_blk_s) & kb.two[sk], torch.bool), front_w=T(front_w),
                            wide_f=T(wide_mask.astype(np.float32), torch.float32),
-                           fan_f=T(np.clip(gaussian_filter1d(wide_mask.astype(float), 6.0, mode='nearest') * 1.25, 0.0, 1.0).astype(np.float32), torch.float32))
+                           oct_lock=T(oct_lock_arr, torch.float32),
+                           fan_f=T(np.clip(gaussian_filter1d(fan_src, 6.0, mode='nearest') * 1.25, 0.0, 1.0).astype(np.float32), torch.float32))
             ch_mask = np.zeros(nf, bool)
             if changed_set:
                 for _uid, (nid_, _on, _off, ev_t0, ev_t1, _fi) in ev_meta.items():
@@ -1083,6 +1242,66 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             Rp, op = kb.frames(pre[:, 2], ang_all[pre[:, 0], pre[:, 2]])
             data[s].update(pi=T(pre[:, 0], torch.long), pf_=T(pre[:, 1], torch.long), Rp=T(Rp), op=T(op), top_p=T(kb.region_lo[pre[:, 2], 1]),
                            nt=T((sf > 0) & (samples[:, 3] > 0.5)))     # contact samples of fingers 2-5 while held
+            if motion_profile.ROUTE_N7 and not preserve_source:
+                black = np.flatnonzero(np.isin((np.arange(88)+21)%12, (1,3,6,8,10)))
+                data[s]['slot_gate'] = T(slot_windows(times, sch.finger[s]))
+                data[s]['black_top'] = float(np.median(kb.rest_pos[black,1]+kb.region_lo[black,1]))
+                data[s]['black_front'] = float(np.median(kb.rest_pos[black,2]+kb.prim_c[black,0,2]+kb.prim_h[black,0,2]))
+            if motion_profile.STAY_N7 and not preserve_source:
+                # Let an idle finger keep its curl between nearby assignments.
+                # Use detached endpoints so a rest preference cannot tug a contact.
+                bridge = []
+                for f in range(2,6):
+                    lane = sch.finger[s][f]
+                    for prev, nxt in zip(lane, lane[1:]):
+                        dt = nxt['touch'] - prev['off']
+                        if not .1 < dt < 1.3 or abs(nxt['key']-prev['key']) > 4:
+                            continue
+                        a = round((prev['off']-times[0])*fps)
+                        b = round((nxt['touch']-times[0])*fps)
+                        if a < 0 or b >= nf or np.ptp(Xs[s][a:b+1,0]) > .12:
+                            continue
+                        for j in range(a+1,b):
+                            if own[s][j,f-1] < 0:
+                                edge = min(j-a,b-j)/(.075*fps)
+                                bridge.append((a,b,j,14+3*(f-1),min(1.,edge)**2))
+                if bridge:
+                    spans = np.asarray(bridge)
+                    data[s]['curl_span'] = tuple(T(x,torch.long) for x in spans[:,:4].T) + (T(spans[:,4]),)
+            if motion_profile.PLACE_N7 and not preserve_source:
+                weight, goal, reuse, curl, ratio = compact_position(times, sch.finger[s], Xs[s])
+                data[s].update(anchor_w=T(weight), anchor_x=T(goal), reuse=T(reuse), next_curl=T(curl))
+                th[s].ratio = T(ratio)
+            if motion_profile.ARCH_N7 and not preserve_source:
+                # Prepare a curved finger, then yield at PIP as the knuckle drives
+                # the key. Reduce the request on held neighbours and wide spans.
+                from scipy.ndimage import gaussian_filter1d
+                busy = gaussian_filter1d(other_own_cnt.astype(float), .038*fps, mode='nearest')
+                arch = np.zeros((nf, 4))
+                lift = np.zeros(nf)
+                for finger in range(2, 6):
+                    previous = -np.inf
+                    for event in sch.finger[s][finger]:
+                        touch, down = event['touch'], event['on']
+                        start = max(previous, touch - .165)
+                        previous = event['off']
+                        if touch - start < .045:
+                            continue
+                        lo, hi = np.searchsorted(times, [start, down + .09])
+                        if hi <= lo:
+                            continue
+                        span = slice(lo, hi)
+                        t = times[span]
+                        strength = np.clip((event.get('velocity') or .6), 0, 1)
+                        peak = touch - .034
+                        sigma = np.where(t < peak, .066, .050)
+                        wave = np.exp(-.5*((t-peak)/sigma)**2)
+                        wave *= np.clip((t-start)/.045, 0, 1)
+                        wave *= np.clip(1.12 - .42*busy[span], .06, 1.)
+                        arch[span, finger-2] = np.maximum(arch[span, finger-2], wave*(.7+.3*strength))
+                        lift[span] = np.maximum(lift[span], wave*(3+4*strength))
+                data[s]['arch'] = T(gaussian_filter1d(arch, .018*fps, axis=0))
+                data[s]['arch_lift'] = T(gaussian_filter1d(lift, .036*fps))
             if PLAY_V2 and not preserve_source and len(pre_lift_tgt):
                 data[s]['pl_tgt'] = T(pre_lift_tgt)
                 data[s]['pl_w'] = T(pre_lift_w)
@@ -1114,13 +1333,62 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     data[s]['rs_tgt'] = torch.zeros(0, dtype=torch.float32, device=dev)
             n_sph = len(hs.sph_f)
             pf = np.concatenate([hs.sph_f, np.repeat(np.arange(5), th[s].tip_sub.shape[1])])   # finger of each checked point
+            if (motion_profile.CLEAR_N7 and 'slot_gate' in data[s]) or PRED_CLEAR_V5:
+                data[s]['slot_digits'] = T(pf,torch.long)
+            # Load V5 plan tensors for side s before prep_key_masks so Phase 5 margins apply immediately
+            vp_s = (v5_plan.get(s) if (isinstance(v5_plan, dict) and s in v5_plan and v5_plan[s].get('active')) else None)
+            if vp_s is not None and not preserve_source:
+                if PHRASE_PLAN_V5 and vp_s.get('wrist_xyz') is not None:
+                    data[s]['v5_wxyz'] = T(vp_s['wrist_xyz'] * 1000.0)
+                    data[s]['v5_wstiff'] = T(vp_s['wrist_stiff'])
+                    data[s]['v5_roll'] = T(np.rad2deg(hss[s].home[5] + vp_s['arm_roll']))
+                    data[s]['v5_wflex'] = T(np.rad2deg(hss[s].home[6] + vp_s['wrist_flex']))
+                    data[s]['v5_wdev'] = T(np.rad2deg(hss[s].home[7] + vp_s['wrist_dev']))
+                if ADAPT_DEPTH_V5 and vp_s.get('spot_bands') and len(si):
+                    sb = vp_s['spot_bands']
+                    z_lo_w = np.array([sb.get(ev_meta[int(u)][0], (-0.11, -0.01))[0] for u in ev], dtype=float)
+                    z_hi_w = np.array([sb.get(ev_meta[int(u)][0], (-0.11, -0.01))[1] for u in ev], dtype=float)
+                    data[s]['v5_z_lo_loc'] = T(z_lo_w - kb.rest_pos[sk, 2])
+                    data[s]['v5_z_hi_loc'] = T(z_hi_w - kb.rest_pos[sk, 2])
+                if ARTIC_MEMORY_V5 and vp_s.get('finger_ctx') is not None:
+                    fc = vp_s['finger_ctx']
+                    data[s].update(
+                        v5_mem_mcp=T(fc['mem_mcp_deg']),
+                        v5_mem_pip=T(fc['mem_pip_deg']),
+                        v5_mem_dip=T(fc['mem_dip_deg']),
+                        v5_mem_w=T(fc['mem_w']),
+                        v5_st_mcp=T(fc['strike_mcp_deg']),
+                        v5_st_pip=T(fc['strike_pip_deg']),
+                        v5_st_dip=T(fc['strike_dip_deg']),
+                        v5_st_w=T(fc['strike_w']),
+                        v5_th_cmc=T(fc['th_cmc_deg']),
+                        v5_th_mcp=T(fc['th_mcp_deg']),
+                        v5_th_ip=T(fc['th_ip_deg']),
+                        v5_th_roll=T(fc['th_roll_deg']),
+                        v5_th_w=T(fc['th_w']),
+                        v5_dip_bias=T(fc['dip_bias_deg'] * DEG),
+                        v5_dip_free=True,
+                    )
+                    th[s].ratio = T(fc['dip_ratio'])
+                if PRED_CLEAR_V5 and vp_s.get('clear_plan') is not None:
+                    cp = vp_s['clear_plan']
+                    data[s].update(
+                        v5_corridor=T(cp['corridor_gate']),
+                        v5_hover_floor=T(cp['hover_floor_mm']),
+                        v5_slot_x=T(cp['slot_center_x']),
+                        v5_slot_xw=T(cp['slot_center_w']),
+                        v5_bk_front=float(cp['bk_front']),
+                        v5_bk_top=float(cp['bk_top']),
+                    )
             pressing = np.where(pf[None] >= 0, own[s][:, np.maximum(pf, 0)] >= 0, False)       # (nf, Q)
+            data[s]['free_pt'] = T((~pressing) & (pf[None] >= 0), torch.bool)
+            data[s]['not_press_25'] = T((own[s][:, 1:5] < 0).astype(np.float32))
             if natural_hand:
                 is_sph = np.arange(len(pf)) < n_sph
                 press_m = np.where(
                     is_sph,
                     np.where(pf == 0, PRESS_MARGIN_MM, -1.5),
-                    np.where(pf == 0, -1.8, -0.2),
+                    np.where(pf == 0, -1.8, 0.0 if use_v6_losses else -0.2),
                 )
                 _xt = {t_.strip() for t_ in os.environ.get('KEYTYR_EXP', '').split(',') if t_.strip()}   # exact tokens so 'restv1'/'norestpose' never trigger 'rest'
                 free_key_marg = 0.3 if 'rest2' in _xt else 0.0 if 'rest' in _xt else IDLE_GAP_MM if IDLE_GAP else KEY_MARGIN_MM
@@ -1136,10 +1404,52 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 Fw[:, [8 + f, 13 + 3 * f, 14 + 3 * f, 15 + 3 * f]] = free[:, f:f + 1]
             Fw[:, 28] = free[:, 0]
             data[s]['Fw'] = T(Fw)
-            free_sig = min(FREE_SIGMA, 3.0) if (PLAY_V2 and not preserve_source) else FREE_SIGMA
-            if free_sig > 0:
-                blur_w = Fw * data[s]['focus_w'].cpu().numpy()[:, None] if (hold_lock and preserve_source) else Fw
-                Xs[s] = Xs[s] + blur_w * (gaussian_filter1d(Xs[s], free_sig, axis=0, mode='nearest') - Xs[s])
+            if not use_v6_losses:
+                free_sig = min(FREE_SIGMA, 3.0) if (PLAY_V2 and not preserve_source) else FREE_SIGMA
+                if free_sig > 0:
+                    blur_w = Fw * data[s]['focus_w'].cpu().numpy()[:, None] if (hold_lock and preserve_source) else Fw
+                    Xs[s] = Xs[s] + blur_w * (gaussian_filter1d(Xs[s], free_sig, axis=0, mode='nearest') - Xs[s])
+            if use_v6_losses:
+                import hand_anatomy as ha
+                import v6_losses as v6l
+                vp6 = v6_plan.get(s)
+                play_h6 = ha.make_play_home(hs)
+                sh_x6 = -0.223 if s == 'L' else 0.153
+                w_xyz6 = vp6.wrist_xyz if (vp6 is not None and vp6.active) else Xs[s][:, :3]
+                wyaw6 = np.clip(-0.58 * np.arctan2(w_xyz6[:, 0] - sh_x6, 0.406), -0.34, 0.34)
+                pip_idx6 = [int(np.flatnonzero((hs.sph_f == f_i) & (hs.sph_j == 1))[0]) for f_i in range(1, 5)]
+                dip_idx6 = [int(np.flatnonzero((hs.sph_f == f_i) & (hs.sph_j == 2))[0]) for f_i in range(1, 5)]
+                bk_ids6 = [k_i for k_i in range(88) if (k_i + 9) % 12 in (1, 3, 6, 8, 10)]
+                bk_front6 = float(max(kb.rest_pos[k_i, 2] + kb.prim_c[k_i, 0, 2] + kb.prim_h[k_i, 0, 2] for k_i in bk_ids6))
+                bk_top6 = float(max(kb.rest_pos[k_i, 1] + kb.prim_c[k_i, 0, 1] + kb.prim_h[k_i, 0, 1] for k_i in bk_ids6))
+                wsm6 = np.ones(29, dtype=np.float32); wsm6[:3] = 3.0; wsm6[3:8] = 3.5; wsm6[8:13] = 2.2
+                data[s].update(
+                    v6_st=v6l.build_v6_static_tensors(dev, s, hand_anatomy=ha),
+                    v6_pip_idx=torch.tensor(pip_idx6, dtype=torch.long, device=dev),
+                    v6_dip_idx=torch.tensor(dip_idx6, dtype=torch.long, device=dev),
+                    v6_not_press_25=T((own[s][:, 1:5] < 0).astype(np.float32)),
+                    v6_busy_th=T((own[s][:, 0] >= 0).astype(np.float32)),
+                    v6_oct_lock=T(vp6.oct_lock if (vp6 is not None and vp6.active) else np.zeros(nf, dtype=np.float32)),
+                    v6_wx=T(w_xyz6[:, 0] * 1000.0),
+                    v6_wy=T(w_xyz6[:, 1] * 1000.0),
+                    v6_wz=T(w_xyz6[:, 2] * 1000.0),
+                    v6_wroll=T(np.rad2deg(play_h6[5] + (vp6.wrist_roll if (vp6 is not None and vp6.active) else 0.0))),
+                    v6_wflex=T(np.rad2deg(play_h6[6] + (vp6.wrist_flex if (vp6 is not None and vp6.active) else 0.0))),
+                    v6_wdev=T(np.rad2deg(play_h6[7] + (vp6.wrist_dev if (vp6 is not None and vp6.active) else 0.0))),
+                    v6_wyaw=T(np.rad2deg(wyaw6)),
+                    v6_wpitch=T(np.full(nf, np.rad2deg(play_h6[4]), dtype=np.float32)),
+                    v6_wrist_stiff=T(vp6.wrist_stiff if (vp6 is not None and vp6.active) else np.ones(nf, dtype=np.float32)),
+                    v6_mcp_tgt=T(vp6.mcp_tgt if (vp6 is not None and vp6.active) else np.tile([4.5, 15.5, 15.5, 16.5, 17.0], (nf, 1))),
+                    v6_pip_tgt=T(vp6.pip_tgt if (vp6 is not None and vp6.active) else np.tile([9.0, 15.5, 16.0, 16.5, 16.0], (nf, 1))),
+                    v6_dip_bias=T(vp6.dip_bias if (vp6 is not None and vp6.active) else np.zeros((nf, 5), dtype=np.float32)),
+                    v6_mem_mask=T(vp6.mem_mask if (vp6 is not None and vp6.active) else np.zeros((nf, 5), dtype=np.float32)),
+                    v6_bk_front=bk_front6,
+                    v6_bk_top=bk_top6,
+                    v6_wsm=T(wsm6)[None, :],
+                    fmarg=FINGER_MARGIN_LOCK_MM if hold_lock else FINGER_MARGIN_MM,
+                    v5_dip_free=True,
+                    v5_dip_bias=T((vp6.dip_bias if (vp6 is not None and vp6.active) else np.zeros((nf, 5), dtype=np.float32)) * DEG),
+                )
             if hold_lock:
                 data[s]['v_dyn'] = torch.zeros(len(si), dtype=torch.long, device=dev)
         if len(sides) == 2 and hold_lock and preserve_source and 'L' in sph_src_by_side and 'R' in sph_src_by_side:
@@ -1160,13 +1470,19 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         Xs_init = Xs[s].copy()
         z0_np = Xs[s].copy()
         air_leap = np.zeros(nf, bool)
-        if calm_arm:
+        if calm_arm and not use_v6_losses:
             arm_sm, wy_sm = calm_ref[s]
             blend = data[s]['focus_w'].cpu().numpy() if (hold_lock and preserve_source) else np.ones(nf)
-            Xs_init[:, 3:8] = Xs[s][:, 3:8] + blend[:, None] * (arm_sm - Xs[s][:, 3:8])
-            Xs_init[:, 1] = Xs[s][:, 1] + blend * (wy_sm - Xs[s][:, 1])
-            z0_np[:, 3:8] = arm_sm
-            z0_np[:, 1] = wy_sm
+            if PHRASE_PLAN_V5 and 'v5_wxyz' in data[s] and not preserve_source:
+                # V5 Phase 2: preserve the C2-smooth phrase-planned wrist height, depth, roll & flexion
+                # instead of overwriting them with calm_ref's heavy low-pass blur!
+                Xs_init[:, 3:5] = Xs[s][:, 3:5] + blend[:, None] * (arm_sm[:, :2] - Xs[s][:, 3:5])
+                z0_np[:, 3:5] = arm_sm[:, :2]
+            else:
+                Xs_init[:, 3:8] = Xs[s][:, 3:8] + blend[:, None] * (arm_sm - Xs[s][:, 3:8])
+                Xs_init[:, 1] = Xs[s][:, 1] + blend * (wy_sm - Xs[s][:, 1])
+                z0_np[:, 3:8] = arm_sm
+                z0_np[:, 1] = wy_sm
             air = (own[s] < 0).all(axis=1)
             i = 0
             while i < nf:
@@ -1190,7 +1506,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                         z0_np[i:j, :3] = interp
                         air_leap[i:j] = True
                 i = j
-        if natural_hand:
+        if natural_hand and not use_v6_losses:
             fw_np = data[s]['Fw'].cpu().numpy()
             foc = (data[s]['focus_w'].cpu().numpy() > 0.5)[:, None] if (hold_lock and preserve_source) else np.ones((nf, 1), bool)
             ch_m = changed_masks[s]
@@ -1379,6 +1695,12 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         dtype=torch.float32, device=dev,
     )[None, :]
     pair_cap_t = torch.tensor([12.5, 12.5, 22.0], dtype=torch.float32, device=dev)[None, :]
+    pair_min_t = torch.tensor([-12.5, -6.8, -7.8], dtype=torch.float32, device=dev)[None, :]
+    pip_idx_t = torch.tensor([12, 21, 30, 39], dtype=torch.long, device=dev)
+    dip_idx_t = torch.tensor([15, 24, 33, 42], dtype=torch.long, device=dev)
+    oct_mcp_t = torch.tensor([10.5, 10.5, 11.5], dtype=torch.float32, device=dev)[None, :]
+    oct_pip_t = torch.tensor([14.0, 14.5, 16.0], dtype=torch.float32, device=dev)[None, :]
+    oct_dip_t = torch.tensor([8.0, 8.5, 9.5], dtype=torch.float32, device=dev)[None, :]
     couple_lim_t = (
         torch.tensor(COUPLE_LIM_V3_DEG, dtype=torch.float32, device=dev)[None, :, :]
         if (INDEPENDENCE_V3 and not preserve_source) else
@@ -1389,7 +1711,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     couple_exp_gain = 3.0 if 'rest2' in exp_toks else 5.0 if 'rest' in exp_toks else 1.0
     holdy_exp_gain = 40.0 if 'holdy2' in exp_toks else 6.0 if 'holdy' in exp_toks else 1.0
     fold_exp = 'fold' in exp_toks
-    blk_floor = 14.5 if 'rest2' in exp_toks else 13.0 if 'rest' in exp_toks else LOW_IDLE_BLK_MM if LOW_IDLE else TOGETHER_FLOOR_MM if TOGETHER else 19.0   # 'rest': may rest on black-key tops (12.5 mm)
+    blk_floor = 13.0 if (SOFT_BK_GRAZE_V5 and not preserve_source) else (14.5 if 'rest2' in exp_toks else 13.0 if 'rest' in exp_toks else LOW_IDLE_BLK_MM if LOW_IDLE else TOGETHER_FLOOR_MM if TOGETHER else 19.0)   # 'rest'/V5 soft graze: idle fingers may drape softly at black-key crown level (12.5 mm)
     c19 = torch.full((nf,), 19.0, dtype=torch.float32, device=dev)
     c0406 = torch.full((nf,), 0.406, dtype=torch.float32, device=dev)
     for s in sides:
@@ -1526,21 +1848,44 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         keep = (amarg - sd * 1000.0) > -buf_mm
         if not keep.any():
             return None
+        a_free_bk = None
+        a_free_pt = None
+        if (SOFT_BK_GRAZE_V5 or use_v6_losses) and (d['slot_black'] is not None) and ('free_pt' in d):
+            a_free_bk = (d['slot_black'][sl][an, ak] & d['free_pt'][sl][an, aq])[keep]
+        if use_v6_losses and ('free_pt' in d):
+            a_free_pt = d['free_pt'][sl][an, aq][keep]
         return (
             an[keep], aq[keep], an[keep] * pts.shape[1] + aq[keep], ao[keep], aR[keep],
             pc[keep, 0], ph[keep, 0], pt[keep, 0],
             pc[keep, 1], ph[keep, 1], pt[keep, 1],
-            arad[keep], amarg[keep],
+            arad[keep], amarg[keep], a_free_bk, a_free_pt,
         )
 
     def key_pen_active(pts, act):
         if act is None:
             return pts.sum() * 0.0
-        an, aq, flat_idx, ao, aR, pc0, ph0, pt0, pc1, ph1, pt1, arad, amarg = act
+        an, aq, flat_idx, ao, aR, pc0, ph0, pt0, pc1, ph1, pt1, arad, amarg, a_free_bk, _a_free_pt = act
         p = pts.reshape(-1, 3)[flat_idx]
         loc = torch.bmm((p - ao).unsqueeze(1), aR).squeeze(1)
         sd = torch.minimum(_box_sd(loc, pc0, ph0, pt0), _box_sd(loc, pc1, ph1, pt1)) - arad
-        return torch.relu(amarg - sd * 1000.0).pow(2).sum()
+        if SOFT_BK_GRAZE_V5 and a_free_bk is not None:
+            # Allow idle fingers to lightly drape/rest on the TOP crown of non-own black keys without
+            # rigid hover-dodging, while keeping 100% strict protection on black-key side walls & solid depth.
+            top_y = pc0[:, 1] + ph0[:, 1]
+            on_top_bk = a_free_bk & ((loc[:, 1] - arad) >= (top_y - 0.0018))
+            eff_marg = torch.where(on_top_bk, torch.full_like(amarg, 0.05), amarg)
+            pen = torch.relu(eff_marg - sd * 1000.0)
+            pen_w = torch.where(on_top_bk, torch.full_like(pen, 0.25), torch.ones_like(pen))
+            solid_lim = torch.where(on_top_bk, torch.full_like(pen, 0.55), torch.full_like(pen, 0.45))
+            solid = torch.relu(-sd * 1000.0 - solid_lim)
+            return (pen_w * pen.pow(2) + 2.4 * solid.pow(2)).sum()
+        pen = torch.relu(amarg - sd * 1000.0)
+        if PRED_CLEAR_V5:
+            # Separate gentle lateral skin grazing (<=0.45 mm) from true solid penetration (>0.45 mm)
+            # while keeping exact unmodified key & finger collider geometry.
+            solid = torch.relu(-sd * 1000.0 - 0.45)
+            return (pen.pow(2) + 2.2 * solid.pow(2)).sum()
+        return pen.pow(2).sum()
 
     def build_finger_active(pts, pairA, pairB, pairR, fmarg, buf_mm=FINGER_BUF_MM):
         if pts.shape[0] == 0 or pairA.numel() == 0:
@@ -1643,7 +1988,27 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 ref_xz = torch.where(hm > 0.5, mean_xz[ev_idx], mean_xz[ev_idx].detach())
                 drift_xz = (pt_xz - ref_xz) * 1000.0
                 drift_mm = (drift_xz.pow(2).sum(-1) + 1e-6).sqrt()
-                L['hold_pin'] = (d['hold_w'] * (2.5 * drift_xz.pow(2).sum(-1) + 6.0 * torch.relu(drift_mm - 0.35).pow(2))).sum() / nf
+                hp_loss = (d['hold_w'] * (2.5 * drift_xz.pow(2).sum(-1) + 6.0 * torch.relu(drift_mm - 0.35).pow(2))).sum() / nf
+                if ANCHOR_SLIP_V411 or PLAY_V5:
+                    # Direct tangential (X, Z) drift from first-hold landing anchor on exact hold frames.
+                    # Forward value uses exact pt[i_first], while backward gradient into i_first is damped
+                    # by inv_m = 1 / max(1, N - 1)^2 via straight-through detach:
+                    #   - N = 2 holds get inv_m = 1.0 (exact symmetric pair, fixing 2-frame slip);
+                    #   - Medium/long holds (N >= 6) smoothly approach detached landing anchor (inv_m -> 0),
+                    #     preventing downstream hold frames from pulling i_first off the key (gap safety).
+                    # Strictly key-plane (X, Z) excess > 0.55 mm preserves pad rolling (Y/pitch), phrasing, & release.
+                    f0_raw = pt[d['i_first']][:, ::2]
+                    inv_m = (1.0 / (d['ev_hold_cnt'][ev_idx] - 1.0).clamp(min=1.0).square())[:, None]
+                    first_xz = f0_raw.detach() + inv_m * (f0_raw - f0_raw.detach())
+                    anc_xz = (pt_xz - first_xz) * 1000.0
+                    anc_mm = (anc_xz.pow(2).sum(-1) + 1e-6).sqrt()
+                    ev_scale = (2.4 / d['ev_hold_cnt'][ev_idx].clamp(min=1.0).sqrt()).clamp(min=0.55, max=2.0)
+                    hp_loss = hp_loss + (
+                        d['is_hold_exact'] * ev_scale * (
+                            1.8 * torch.relu(anc_mm - 0.55).pow(2) + 7.5 * torch.relu(anc_mm - 1.10).pow(2)
+                        )
+                    ).sum() / nf
+                L['hold_pin'] = hp_loss
             else:
                 drift_xz = (pt - pt[d['i_first']])[:, ::2] * 1000
                 drift_mm = (drift_xz.pow(2).sum(-1) + 1e-6).sqrt()
@@ -1690,14 +2055,28 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             tq = th[s].tip_subset(P2, R2, d['pi'], d['pf_'])
             yq = torch.einsum('mva,ma->mv', tq - d['op'][:, None], d['Rp'][:, :, 1]).min(1).values
             h_pre_mm = (yq - d['top_p']) * 1000.0
+            cross_over_w = None
+            if ANTI_SCISSOR_V5 and PRED_CLEAR_V5 and 'v5_bk_top' in d and not preserve_source:
+                # When a preparing finger is laterally offset inside the black-key zone, let it step cleanly
+                # OVER the black-key crown instead of forcing it low and making it U-turn around the front nose!
+                ptip_l = tip_c[d['pi'], d['pf_']]
+                lat_off_mm = (ptip_l[:, 0] - d['op'][:, 0]).abs() * 1000.0
+                in_bk_z = ((d['v5_bk_front'] + 0.014 - ptip_l[:, 2]) / 0.014).clamp(0.0, 1.0)
+                is_f25 = (d['pf_'] >= 1).float()
+                cross_over_w = (is_f25 * in_bk_z * ((lat_off_mm - 7.5) / 8.0).clamp(0.0, 1.0)).detach()
             if W['lift'] != 0.0 or log:
                 lift_cap = d['lift_cap'] if articulate else LIFT_CAP_MM
+                if cross_over_w is not None:
+                    lift_cap = torch.maximum(lift_cap if isinstance(lift_cap, torch.Tensor) else torch.full_like(h_pre_mm, lift_cap), 12.0 + 11.0 * cross_over_w)
                 L['lift'] = torch.relu(h_pre_mm - lift_cap).pow(2).sum() / nf
             else:
                 L['lift'] = c.sum() * 0.0
             if 'pl_w' in d:
                 pl_gain = 2.4 if (ANTICIPATION_V4 and not preserve_source) else 0.35
-                play_lift_pen = pl_gain * (d['pl_w'] * (h_pre_mm - d['pl_tgt']).pow(2)).sum()
+                pl_tgt_eff = d['pl_tgt']
+                if cross_over_w is not None:
+                    pl_tgt_eff = torch.maximum(pl_tgt_eff, 18.0 * cross_over_w)
+                play_lift_pen = pl_gain * (d['pl_w'] * (h_pre_mm - pl_tgt_eff).pow(2)).sum()
         else:
             L['lift'] = c.sum() * 0.0
         if 'rb_w' in d:
@@ -1812,7 +2191,18 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             # Only idle fingers follow this relaxed arch. The contact and preparation
             # masks let a playing finger move independently of its neighbours.
             free = d['free_pip']
-            if FLAT_PIP > 0:
+            if ARTIC_MEMORY_V5 and 'v5_mem_pip' in d and not preserve_source:
+                # Respect contextual shape memory directly on short reuses (mem_w > 0.9) without letting
+                # stretched neighboring fingers drag a poised finger straighter mid-gap!
+                rp_src = d['v5_mem_pip']
+                nb_w = torch.clamp(1.0 - (d['v5_mem_w'] - 0.85) * 4.0, 0.15, 1.0)
+                rest = torch.stack([
+                    rp_src[:, 0],
+                    (1.0 - 0.18 * nb_w[:, 1]) * rp_src[:, 1] + 0.18 * nb_w[:, 1] * pip_curl[:, 2],
+                    (1.0 - 0.32 * nb_w[:, 2]) * rp_src[:, 2] + 0.20 * nb_w[:, 2] * pip_curl[:, 1] + 0.12 * nb_w[:, 2] * pip_curl[:, 3],
+                    (1.0 - 0.18 * nb_w[:, 3]) * rp_src[:, 3] + 0.18 * nb_w[:, 3] * pip_curl[:, 2],
+                ], dim=1)
+            elif FLAT_PIP > 0:
                 rp_src = d['rest_pip']
                 rp0 = rp_src[:, 0].expand(nf)
                 rest = torch.stack([rp0, .8 * rp_src[:, 1] + .2 * pip_curl[:, 2],
@@ -1825,7 +2215,17 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             cp = cp + .8*(free*(pip_curl-rest).square()).sum()
             # Ease the unoccupied pad laterally above its next key before touch.
             if has_pre:
-                aim = d['prepWeight'] * ((tip_c[d['pi'], d['pf_'], 0] - d['op'][:, 0]) * 1000).square()
+                aim_err = ((tip_c[d['pi'], d['pf_'], 0] - d['op'][:, 0]) * 1000).square()
+                if PRED_CLEAR_V5 and 'v5_bk_top' in d:
+                    # Slot-aware lateral aim: don't drag a low finger sideways through black-key walls;
+                    # wait smoothly until tip clears black-key crown before pulling laterally!
+                    ptip = tip_c[d['pi'], d['pf_']]
+                    behind_bk = ((d['v5_bk_front'] + 0.008 - ptip[:, 2]) / 0.010).clamp(0.0, 1.0)
+                    above_bk = ((ptip[:, 1] - (d['v5_bk_top'] + 0.002)) / 0.008).clamp(0.0, 1.0)
+                    aim_floor = 0.35 if ANTI_SCISSOR_V5 else 0.0
+                    aim_gate = (1.0 - behind_bk * (1.0 - above_bk)).clamp(min=aim_floor).detach()
+                    aim_err = aim_err * aim_gate
+                aim = d['prepWeight'] * aim_err
                 if hold_lock and preserve_source:
                     aim = aim * (0.25 + 0.75 * d['focus_w'][d['pi']])
                 L['ready'] = (aim.sum() * (2.6 if (ANTICIPATION_V4 and not preserve_source) else 1.0)) / nf
@@ -1901,29 +2301,39 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             roll_deg = 12.5 if preserve_source else 9.5
             roll_neutral = roll_deg if s == 'L' else -roll_deg
             if not preserve_source:
-                hi_w = d['hand_idle']
-                easy_f = (1.0 - (0.90 if SPAN_SAFE_V41 else 0.65) * d['wide_f']) if PLAY_V2 else 1.0
-                wy_base = (2.40 * easy_f + 0.80 * hi_w) if PHRASING_V4 else ((0.48 * easy_f + 0.24 * hi_w) if PLAY_V2 else (0.14 + 0.24 * hi_w))
-                wy_track = (wy_base * (Zs[:, 1] - Z0[s][:, 1]).pow(2)).sum()
-                if 'sink' in d:   # arm weight: around each strike the wrist is drawn down by the planned sink, firmly
-                    arm_pull_eff = 2.4 if ATTACK_DYN_V4 else ARM_PULL
-                    wy_tgt = (Z0[s][:, 1] - d['sink']).clamp(min=14.0) if ATTACK_DYN_V4 else (Z0[s][:, 1] - d['sink'])
-                    wy_track = ((wy_base + arm_pull_eff * d['sink_w']) * (Zs[:, 1] - wy_tgt).pow(2)).sum()
-                if holdy_exp_gain != 1.0:   # experiment: hold the planned wrist height (hop arcs)
-                    wy_track = wy_track * holdy_exp_gain
-                if PHRASING_V4:
-                    wf_track = ((2.40 * easy_f + 0.80 * hi_w) * (Zs[:, 6] - Z0[s][:, 6]).pow(2)).sum()
-                elif PLAY_V2:
-                    wf_track = ((0.55 * easy_f + 0.25 * hi_w) * (Zs[:, 6] - Z0[s][:, 6]).pow(2)).sum()
+                if PHRASE_PLAN_V5 and 'v5_wxyz' in d:
+                    # V5 Phase 2 replaces legacy wy_track (Z0 - sink) & wf_track & roll_track with its unified
+                    # phrase manifold below so arm_sink never double-stacks or fights the DP wrist plan!
+                    wy_track = Zs.sum() * 0.0
+                    wf_track = Zs.sum() * 0.0
                 else:
-                    wf_track = ((0.22 * hi_w) * (Zs[:, 6] - Z0[s][:, 6]).pow(2)).sum()
+                    hi_w = d['hand_idle']
+                    easy_f = (1.0 - (0.90 if SPAN_SAFE_V41 else 0.65) * d['wide_f']) if PLAY_V2 else 1.0
+                    wy_base = (2.40 * easy_f + 0.80 * hi_w) if PHRASING_V4 else ((0.48 * easy_f + 0.24 * hi_w) if PLAY_V2 else (0.14 + 0.24 * hi_w))
+                    wy_track = (wy_base * (Zs[:, 1] - Z0[s][:, 1]).pow(2)).sum()
+                    if 'sink' in d:   # arm weight: around each strike the wrist is drawn down by the planned sink, firmly
+                        arm_pull_eff = 2.4 if ATTACK_DYN_V4 else ARM_PULL
+                        wy_tgt = (Z0[s][:, 1] - d['sink']).clamp(min=14.0) if ATTACK_DYN_V4 else (Z0[s][:, 1] - d['sink'])
+                        if 'arch_lift' in d:
+                            wy_tgt = wy_tgt + d['arch_lift'] * easy_f
+                        wy_track = ((wy_base + arm_pull_eff * d['sink_w']) * (Zs[:, 1] - wy_tgt).pow(2)).sum()
+                    if holdy_exp_gain != 1.0:   # experiment: hold the planned wrist height (hop arcs)
+                        wy_track = wy_track * holdy_exp_gain
+                    if PHRASING_V4:
+                        wf_track = ((2.40 * easy_f + 0.80 * hi_w) * (Zs[:, 6] - Z0[s][:, 6]).pow(2)).sum()
+                    elif PLAY_V2:
+                        wf_track = ((0.55 * easy_f + 0.25 * hi_w) * (Zs[:, 6] - Z0[s][:, 6]).pow(2)).sum()
+                    else:
+                        wf_track = ((0.22 * hi_w) * (Zs[:, 6] - Z0[s][:, 6]).pow(2)).sum()
             else:
                 wy_track = 0.25 * (Zs[:, 1] - Z0[s][:, 1]).pow(2).sum()
                 wf_track = Zs.sum() * 0.0
             wf_flat_w = 0.25 if preserve_source else (0.004 if PHRASING_V4 else (0.02 if PLAY_V2 else 0.05))
             roll_flat_w = 0.10 if (preserve_source or not PLAY_V2) else (0.006 if WEIGHT_XFER_V4 else 0.03)
             roll_track = (
-                ((0.45 + 3.15 * (1.0 - 0.88 * d['wide_f'])) * (Zs[:, 5] - Z0[s][:, 5]).pow(2)).sum()
+                Zs.sum() * 0.0
+                if (PHRASE_PLAN_V5 and 'v5_wxyz' in d and not preserve_source)
+                else ((0.45 + 3.15 * (1.0 - 0.88 * d['wide_f'])) * (Zs[:, 5] - Z0[s][:, 5]).pow(2)).sum()
                 if (WEIGHT_XFER_V4 and SPAN_SAFE_V41 and not preserve_source)
                 else ((1.20 + 2.40 * (1.0 - 0.55 * d['wide_f'])) * (Zs[:, 5] - Z0[s][:, 5]).pow(2)).sum()
                 if (WEIGHT_XFER_V4 and not preserve_source)
@@ -1962,6 +2372,35 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 hand_idle_h = d['hand_idle']
                 idle_acc_m = (hand_idle_h[1:-1] * hand_idle_h[:-2] * hand_idle_h[2:])[:, None]
                 idle_calm = 4.0 * (idle_acc_m * acc[:, :8].pow(2)).sum() + 1.5 * (d['Fw'][1:-1, 8:] * acc[:, 8:].pow(2)).sum()
+            if 'anchor_w' in d:
+                w = d['anchor_w'] * (1-d['wide_f'])
+                posture_cost = posture_cost + (.95*w*(Zs[:,0]-d['anchor_x']).square()).sum()
+                vel_cost = vel_cost + 13*(w[1:]*w[:-1]*torch.diff(Zs[:,0]).square()).sum()
+            if PHRASE_PLAN_V5 and 'v5_wxyz' in d and not preserve_source:
+                # Phase 2 Phrase-Level Hand Planning manifold: carry DP-planned wrist X/Y/Z, roll, flex & dev
+                # directly into Stage 1C. Relax lateral/depth pull smoothly while any finger holds a key
+                # so V5 never tugs a pinned pad off its key (preserving low holdSlip while keeping vertical phrasing alive!).
+                easy_v5 = 1.0 - 0.85 * d['wide_f']
+                hold_rel = 1.0 - 0.75 * (1.0 - d['hand_idle'])
+                st_v5 = d['v5_wstiff']
+                wxyz_t = d['v5_wxyz']
+                wx_w = 1.55 * st_v5[:, 0] * easy_v5 * hold_rel
+                wy_w = 2.65 * st_v5[:, 1] * easy_v5 * (1.0 - 0.50 * d['near_strike'])
+                wz_w = 1.85 * st_v5[:, 2] * easy_v5 * hold_rel
+                posture_cost = posture_cost + (
+                    (wx_w * (Zs[:, 0] - wxyz_t[:, 0]).square()).sum()
+                    + (wy_w * (Zs[:, 1] - wxyz_t[:, 1]).square()).sum()
+                    + (wz_w * (Zs[:, 2] - wxyz_t[:, 2]).square()).sum()
+                    + (1.80 * easy_v5 * (Zs[:, 5] - d['v5_roll']).square()).sum()
+                    + (1.90 * easy_v5 * (Zs[:, 6] - d['v5_wflex']).square()).sum()
+                    + (1.10 * easy_v5 * (Zs[:, 7] - d['v5_wdev']).square()).sum()
+                )
+                # Suppress twitchy lateral chasing inside high-confidence compact zones & fore-aft Z pumping
+                comp_w = torch.relu(st_v5[:, 0] - 0.90) * easy_v5 * (0.45 + 0.55 * hold_rel)
+                vel_cost = vel_cost + (
+                    16.0 * (comp_w[1:] * comp_w[:-1] * torch.diff(Zs[:, 0]).square()).sum()
+                    + 2.4 * (easy_v5[1:] * easy_v5[:-1] * hold_rel[1:] * torch.diff(Zs[:, 2]).square()).sum()
+                )
             L['arm_calm'] = (vel_cost + posture_cost + idle_calm) / nf
         if natural_hand:
             non_cross = d['non_cross']
@@ -1978,6 +2417,9 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             else:
                 knuckle_hyper = knuckle_hyper + 1.5 * torch.relu(mcp_25 - 48.0).pow(2).sum()
             straight_poker = (1.5 if preserve_source else 2.5) * torch.relu((8.0 if preserve_source else 12.0 - max(0.0, FLAT_PIP - 6.0)) - pip_25).pow(2).sum()
+            if 'arch' in d:
+                a = d['arch'] * (1 - .92*d['wide_f'][:, None])
+                straight_poker = straight_poker + (2.6*a*torch.relu(15.0 + 18.0*a - pip_25).square()).sum()
             abd_inner_cap = 10.0 + 3.5 * d['wide_f'][:, None]
             abd_pinky_cap = 14.0 + 6.0 * d['wide_f']
             scissor_guard = (
@@ -1987,6 +2429,37 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             if SPLAY_CAP_V2 and not preserve_source:
                 # Strong pairwise bone-angle guard (compensating for v8's 16.3/9.4/10.6 deg built-in fan).
                 scissor_guard = scissor_guard + 12.0 * torch.relu(d_abd - pair_cap_t).pow(2).sum()
+            if ANTI_SCISSOR_V5 and not preserve_source:
+                # Prevent anatomical scissor crossings (e.g. index jumping over middle during 3-over-1 scale crossovers):
+                # 1) Strong lower-bound guard on d_abd relative to v8's built-in 16.3/9.4/10.6 deg zero-pose fan.
+                scissor_guard = (
+                    scissor_guard
+                    + 45.0 * torch.relu(pair_min_t - d_abd).pow(2).sum()
+                    + 120.0 * torch.relu((pair_min_t - 2.0) - d_abd).pow(2).sum()
+                )
+                # 2) Rotation-invariant 3D palm-local lateral ordering (f2 < f3 < f4 < f5 on R; reversed on L) at PIP, DIP & tip.
+                pfwd = torch.nn.functional.normalize(palm_axis[:, ::2], dim=-1)
+                pright_x, pright_z = -pfwd[:, 1], pfwd[:, 0]
+                pip_25_pos = sph.index_select(1, pip_idx_t)
+                dip_25_pos = sph.index_select(1, dip_idx_t)
+                for pts_ord, min_gap_mm, w_ord in (
+                    (pip_25_pos, 13.0, 22.0),
+                    (dip_25_pos, 11.5, 28.0),
+                    (tip_c[:, 1:5, :], 10.5, 34.0),
+                ):
+                    rel_o = pts_ord - pw[:, None, :]
+                    lat_mm = (rel_o[..., 0] * pright_x[:, None] + rel_o[..., 2] * pright_z[:, None]) * 1000.0
+                    d_lat = sgn_s * (lat_mm[:, 1:] - lat_mm[:, :-1])
+                    scissor_guard = scissor_guard + w_ord * torch.relu(min_gap_mm - d_lat).pow(2).sum()
+                # 3) Keep idle fingers in a natural curved arch (neither stiff straight stick < 7 deg nor diving > 26 deg),
+                #    and prevent mid-air approaching fingers from curling violently back (> 38 deg) to U-turn around black keys.
+                oct_rel = (1.0 - 0.55 * d['oct_lock'][:, None]) if OCTAVE_LOCK_V5 else 1.0
+                knuckle_hyper = (
+                    knuckle_hyper
+                    + 3.6 * (free_mcp * oct_rel * torch.relu(7.0 - mcp_25).pow(2)).sum()
+                    + 9.0 * (free_mcp * torch.relu(mcp_25 - 26.0).pow(2)).sum()
+                    + 18.0 * (d['not_press_25'] * torch.relu(mcp_25 - 38.0).pow(2)).sum()
+                )
             id_sc = 1.0 if preserve_source else (0.44 if (REBOUND_V4 or ANTICIPATION_V4) else (0.72 if PLAY_V2 else 0.45))
             over_blk = torch.clamp(((-0.036 if PLAY_V2 else -0.042) - tip_c[:, 1:5, 2]) / (0.026 if PLAY_V2 else 0.024), 0.0, 1.0).detach()
             rm_base = d['rest_mcp']
@@ -2002,36 +2475,140 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 c_lo, c_pip_hi = (-6.0, 24.0) if PLAY_V2 else (-8.0, 25.0)
                 rest_mcp_eff = rest_mcp_eff + ((mcp_25.detach() - rm_base) @ kt_t.T).clamp(c_lo, 20.0)
                 rest_pip_eff = rest_pip_eff + ((pip_25.detach() - rp_base) @ kt_t.T).clamp(c_lo, c_pip_hi)
+            if 'curl_span' in d:
+                start_i, end_i, mid_i, joint_i, fade = d['curl_span']
+                target = torch.minimum(Zs[start_i,joint_i], Zs[end_i,joint_i]).detach().clamp(0,31)
+                deficit = torch.relu(target-2.5-Zs[mid_i,joint_i])
+                straight_poker = straight_poker + (3.6*fade*(1-.8*d['wide_f'][mid_i])*deficit.square()).sum()
+            if 'reuse' in d:
+                mix = .78*d['reuse']*(1-d['wide_f'][:,None])
+                rest_pip_eff = torch.lerp(rest_pip_eff, d['next_curl'], mix)
+                distal_err = Zs[:,18:28:3] - th[s].ratio[:,1:]*pip_25
+                straight_poker = straight_poker + .38*distal_err.square().sum()
             dome_stiff = (1.0 - 0.30 * d['stiff'][:, None]) if (STIFFNESS_V3 and not preserve_source) else 1.0
-            idle_dome = id_sc * (2.0 if (TENDON or TOGETHER) else 1.0) * (
-                0.35 * (dome_stiff * free_mcp * (mcp_25 - rest_mcp_eff).pow(2)).sum()
-                + 0.25 * (dome_stiff * free_pip * (pip_25 - rest_pip_eff).pow(2)).sum()
-            )
+            if ARTIC_MEMORY_V5 and 'v5_mem_mcp' in d and not preserve_source:
+                # Phase 4: Replace fixed constant rest-pose pull with contextual inter-note shape memory
+                # + anatomical neighbor tendon coupling + functional MCP/PIP/DIP strike articulation!
+                dip_25 = Zs[:, 18:28:3]
+                mem_m = d['v5_mem_mcp']
+                mem_p = d['v5_mem_pip']
+                mem_d = d['v5_mem_dip']
+                if OCTAVE_LOCK_V5:
+                    # During octaves & wide outer-finger spans, pull inner-finger (2-4) equilibrium smoothly
+                    # toward a firm, slightly open octave canopy instead of deep curled shape memory.
+                    ol_b = (0.85 * d['oct_lock'])[:, None]
+                    mem_m = torch.cat([mem_m[:, :3] * (1.0 - ol_b) + oct_mcp_t * ol_b, mem_m[:, 3:]], dim=1)
+                    mem_p = torch.cat([mem_p[:, :3] * (1.0 - ol_b) + oct_pip_t * ol_b, mem_p[:, 3:]], dim=1)
+                    mem_d = torch.cat([mem_d[:, :3] * (1.0 - ol_b) + oct_dip_t * ol_b, mem_d[:, 3:]], dim=1)
+                if kt_t is not None:
+                    mem_m = mem_m + 0.45 * ((mcp_25.detach() - mem_m) @ kt_t.T).clamp(-6.0, 14.0)
+                    mem_p = mem_p + 0.45 * ((pip_25.detach() - mem_p) @ kt_t.T).clamp(-6.0, 16.0)
+                mw_v5 = d['v5_mem_w']
+                idle_dome = (
+                    0.34 * (mw_v5 * free_mcp * (mcp_25 - mem_m).pow(2)).sum()
+                    + 0.38 * (mw_v5 * free_pip * (pip_25 - mem_p).pow(2)).sum()
+                    + 0.24 * (mw_v5 * free_pip * (dip_25 - mem_d).pow(2)).sum()
+                )
+                # Functional strike posture guidance (curved vs flatter lyrical vs staccato vs chord weight)
+                # Gentle weight so contact accuracy & hold_pin ALWAYS take priority while 1x visual character stands out!
+                sw_v5 = d['v5_st_w'] * (1.0 - 0.75 * d['wide_f'][:, None])
+                idle_dome = idle_dome + (
+                    0.16 * (sw_v5 * (mcp_25 - d['v5_st_mcp']).pow(2)).sum()
+                    + 0.24 * (sw_v5 * (pip_25 - d['v5_st_pip']).pow(2)).sum()
+                    + 0.26 * (sw_v5 * (dip_25 - d['v5_st_dip']).pow(2)).sum()
+                )
+            else:
+                idle_dome = id_sc * (2.0 if (TENDON or TOGETHER) else 1.0) * (
+                    0.35 * (dome_stiff * free_mcp * (mcp_25 - rest_mcp_eff).pow(2)).sum()
+                    + 0.25 * (dome_stiff * free_pip * (pip_25 - rest_pip_eff).pow(2)).sum()
+                )
+            if OCTAVE_LOCK_V5 and not preserve_source:
+                # Hard anti-droop ceiling & calm bridge lock for idle inner fingers (2-4) during octaves/wide spans.
+                dip_25_ol = Zs[:, 18:28:3]
+                ol_1 = d['oct_lock'][:, None]
+                fm_in = free_mcp[:, :3]
+                fp_in = free_pip[:, :3]
+                idle_dome = idle_dome + (
+                    4.2 * (ol_1 * fm_in * torch.relu(mcp_25[:, :3] - 16.0).pow(2)).sum()
+                    + 4.2 * (ol_1 * fp_in * torch.relu(pip_25[:, :3] - 20.0).pow(2)).sum()
+                    + 2.4 * (ol_1 * fp_in * torch.relu(dip_25_ol[:, :3] - 12.5).pow(2)).sum()
+                    + 1.6 * (ol_1 * fm_in * (mcp_25[:, :3] - oct_mcp_t).pow(2)).sum()
+                    + 1.6 * (ol_1 * fp_in * (pip_25[:, :3] - oct_pip_t).pow(2)).sum()
+                )
+                if nf > 1:
+                    ol_v = (d['oct_lock'][1:] * d['oct_lock'][:-1])[:, None]
+                    idle_dome = idle_dome + 3.5 * (
+                        ol_v * fm_in[1:] * fm_in[:-1]
+                        * ((mcp_25[1:, :3] - mcp_25[:-1, :3]).pow(2) + (pip_25[1:, :3] - pip_25[:-1, :3]).pow(2))
+                    ).sum()
             if fold_exp:   # experiment: idle fingers keep their curled dome firmly
                 idle_dome = idle_dome * 4.0
             sub_min_y = sub[:, 1:5, :, 1].amin(dim=2)
-            blk_hover_w = 2.2 if (PLAY_V2 and not preserve_source) else 3.0
+            blk_hover_w = 0.55 if (SOFT_BK_GRAZE_V5 and not preserve_source) else (2.2 if (PLAY_V2 and not preserve_source) else 3.0)
             blk_hover_pen = blk_hover_w * (free_mcp * over_blk * torch.relu(blk_floor - sub_min_y * 1000.0).pow(2)).sum()
+            if 'slot_gate' in d and nf >= 3:
+                # Penalize lateral speed only while the same tip points are low
+                # AND behind the black-key fronts. Release smoothly as they clear.
+                low = ((d['black_top']+.005-sub[...,1])/.009).clamp(0,1)
+                deep = ((d['black_front']+.006-sub[...,2])/.012).clamp(0,1)
+                inside = (low*deep).amax(dim=2).detach()
+                gate = d['slot_gate']
+                vx = torch.diff(tip_c[:,:,0],dim=0)*(1000.*fps/60.)
+                slot_acc = torch.diff(tip_c,n=2,dim=0)*(1000.*(fps/60.)**2)
+                risk = torch.minimum(inside[:-1],inside[1:])*gate[:-1]
+                lateral = (risk*torch.relu(vx.abs()-1.2).square()).sum()
+                turn = (gate[1:-1]*(.18+.82*inside[1:-1])*slot_acc.square().sum(-1)).sum()
+                blk_hover_pen = blk_hover_pen + 4.*lateral + 3.*turn
+            if PRED_CLEAR_V5 and 'v5_corridor' in d and nf >= 3:
+                # Phase 5 Predictive Multi-Phalanx Clearance:
+                # 1) Pre-slot vertical hover corridor above black-key crowns before descending / exiting
+                # 2) Gentle slot midline centering inside narrow D/G/A slots (keeps distal+middle phalanges off walls)
+                # 3) Smooth lateral velocity & turning acceleration calm inside low black-key corridors (all neighbors!)
+                sub_min_y_all = sub[:, :, :, 1].amin(dim=2)
+                hf_mm = d['v5_hover_floor']
+                has_hf = (hf_mm > 1.0).float()
+                blk_hover_pen = blk_hover_pen + 3.2 * (has_hf * torch.relu(hf_mm - sub_min_y_all * 1000.0).pow(2)).sum()
+                sc_w = d['v5_slot_xw']
+                blk_hover_pen = blk_hover_pen + 0.55 * (sc_w * ((tip_c[:, :, 0] - d['v5_slot_x']) * 1000.0).pow(2)).sum()
+                low_v5 = ((d['v5_bk_top'] + 0.005 - sub[..., 1]) / 0.009).clamp(0.0, 1.0)
+                deep_v5 = ((d['v5_bk_front'] + 0.007 - sub[..., 2]) / 0.012).clamp(0.0, 1.0)
+                inside_v5 = (low_v5 * deep_v5).amax(dim=2).detach()
+                cg_v5 = d['v5_corridor']
+                vx_v5 = torch.diff(tip_c[:, :, 0], dim=0) * (1000.0 * fps / 60.0)
+                acc_v5 = torch.diff(tip_c, n=2, dim=0) * (1000.0 * (fps / 60.0) ** 2)
+                risk_v5 = torch.minimum(inside_v5[:-1], inside_v5[1:]) * cg_v5[:-1]
+                blk_hover_pen = blk_hover_pen + (
+                    4.5 * (risk_v5 * torch.relu(vx_v5.abs() - 1.0).square()).sum()
+                    + 2.8 * (cg_v5[1:-1] * (0.20 + 0.80 * inside_v5[1:-1]) * acc_v5.square().sum(-1)).sum()
+                )
             slot_depth_pen = sph.sum() * 0.0
             if not preserve_source and len(tp):
-                w_slot = d['is_two_s'].float() * (d['sf'] > 0).float() * d['w']
-                if PLAY_V2:
-                    # Keep pure white-key contacts shallow (<=15 mm past black fronts), but don't fight simultaneous
-                    # black-key chords where longer middle/index fingers anatomically sit 20-32 mm inside the slot.
-                    w_pure = d['front_w'] * d['w']
-                    w_with_blk = w_slot * (1.0 - d['front_w'])
-                    slot_lim_pure = d['regs'][1][1][:, 2] - 0.015
-                    slot_lim_blk = d['regs'][1][1][:, 2] - 0.032
-                    slot_depth_pen = (
-                        0.55 * (w_pure * torch.relu((slot_lim_pure - c[:, 2]) * 1000.0).pow(2)).sum()
-                        + 0.15 * (w_with_blk * torch.relu((slot_lim_blk - c[:, 2]) * 1000.0).pow(2)).sum()
-                    )
+                if ADAPT_DEPTH_V5 and 'v5_z_lo_loc' in d:
+                    # Phase 3 Adaptive Hand Depth: set landing spot cleanly inside planned depth corridor,
+                    # easing off during pinned holds so depth preference NEVER drags an already-landed pad!
+                    over_deep = torch.relu((d['v5_z_lo_loc'] - c[:, 2]) * 1000.0)
+                    over_shal = torch.relu((c[:, 2] - d['v5_z_hi_loc']) * 1000.0)
+                    w_dep = d['w'] * (1.0 - 0.85 * d['is_hold_exact']) if ('is_hold_exact' in d) else d['w']
+                    slot_depth_pen = 0.70 * (w_dep * (over_deep.pow(2) + over_shal.pow(2))).sum()
                 else:
-                    slot_lim_z = d['regs'][1][1][:, 2] - 0.028
-                    slot_depth_pen = 0.25 * (w_slot * torch.relu((slot_lim_z - c[:, 2]) * 1000.0).pow(2)).sum()
-                if MID_FRONT:   # pad no deeper than the front contact region (8 mm before the black-key fronts)
-                    front_z = d['regs'][0][0][:, 2]
-                    slot_depth_pen = slot_depth_pen + 0.5 * (d['front_w'] * d['w'] * torch.relu((front_z - c[:, 2]) * 1000.0).pow(2)).sum()
+                    w_slot = d['is_two_s'].float() * (d['sf'] > 0).float() * d['w']
+                    if PLAY_V2:
+                        # Keep pure white-key contacts shallow (<=15 mm past black fronts), but don't fight simultaneous
+                        # black-key chords where longer middle/index fingers anatomically sit 20-32 mm inside the slot.
+                        w_pure = d['front_w'] * d['w']
+                        w_with_blk = w_slot * (1.0 - d['front_w'])
+                        slot_lim_pure = d['regs'][1][1][:, 2] - 0.015
+                        slot_lim_blk = d['regs'][1][1][:, 2] - 0.032
+                        slot_depth_pen = (
+                            0.55 * (w_pure * torch.relu((slot_lim_pure - c[:, 2]) * 1000.0).pow(2)).sum()
+                            + 0.15 * (w_with_blk * torch.relu((slot_lim_blk - c[:, 2]) * 1000.0).pow(2)).sum()
+                        )
+                    else:
+                        slot_lim_z = d['regs'][1][1][:, 2] - 0.028
+                        slot_depth_pen = 0.25 * (w_slot * torch.relu((slot_lim_z - c[:, 2]) * 1000.0).pow(2)).sum()
+                    if MID_FRONT:   # pad no deeper than the front contact region (8 mm before the black-key fronts)
+                        front_z = d['regs'][0][0][:, 2]
+                        slot_depth_pen = slot_depth_pen + 0.5 * (d['front_w'] * d['w'] * torch.relu((front_z - c[:, 2]) * 1000.0).pow(2)).sum()
             free_th = d['free_th']
             rot_rest = 8.0 if s == 'L' else -8.0
             thumb_splay = sph.sum() * 0.0
@@ -2049,14 +2626,36 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             th_cmc_rest = 0.0 if preserve_source else 4.5
             th_mcp_rest = 8.0 if preserve_source else 9.0
             th_abd_rest = 4.0 if preserve_source else 3.0
-            idle_thumb = (1.0 if preserve_source else 0.55) * (
-                0.60 * (free_th * (Zs[:, 13] - th_cmc_rest).pow(2)).sum()
-                + 0.35 * (free_th * (Zs[:, 14] - th_mcp_rest).pow(2)).sum()
-                + 0.30 * (free_th * (Zs[:, 8] - th_abd_rest).pow(2)).sum()
-                + 0.30 * (free_th * (Zs[:, 28] - rot_rest).pow(2)).sum()
-            )
+            if ARTIC_MEMORY_V5 and 'v5_th_cmc' in d and not preserve_source:
+                th_wt = torch.maximum(free_th * 0.55, d['v5_th_w'] * 0.45)
+                idle_thumb = (
+                    0.50 * (th_wt * (Zs[:, 13] - d['v5_th_cmc']).pow(2)).sum()
+                    + 0.35 * (th_wt * (Zs[:, 14] - d['v5_th_mcp']).pow(2)).sum()
+                    + 0.25 * (th_wt * (Zs[:, 8] - th_abd_rest).pow(2)).sum()
+                    + 0.32 * (th_wt * (Zs[:, 28] - d['v5_th_roll']).pow(2)).sum()
+                )
+            else:
+                idle_thumb = (1.0 if preserve_source else 0.55) * (
+                    0.60 * (free_th * (Zs[:, 13] - th_cmc_rest).pow(2)).sum()
+                    + 0.35 * (free_th * (Zs[:, 14] - th_mcp_rest).pow(2)).sum()
+                    + 0.30 * (free_th * (Zs[:, 8] - th_abd_rest).pow(2)).sum()
+                    + 0.30 * (free_th * (Zs[:, 28] - rot_rest).pow(2)).sum()
+                )
             free_abd = d['free_abd']
-            idle_spread = (0.45 if preserve_source else 0.36) * (2.0 if TOGETHER else 1.0) * (free_abd * (Zs[:, 9:13] - d['rest_abd']).pow(2)).sum()
+            rest_abd_eff = d['rest_abd']
+            if ANTI_SCISSOR_V5 and not preserve_source:
+                # Neighbor-relative idle spread: if an active neighbor shifts sideways (e.g. middle finger crossing
+                # left over thumb at -14 deg), idle neighbors follow smoothly instead of pulling across it!
+                u_rest = sgn_s * rest_abd_eff
+                u_cur = sgn_s * Zs[:, 9:13].detach()
+                u_eff = torch.stack([
+                    torch.minimum(u_rest[:, 0], u_cur[:, 1] + 11.0),
+                    torch.clamp(u_rest[:, 1], min=u_cur[:, 0] - 11.0, max=u_cur[:, 2] + 5.5),
+                    torch.clamp(u_rest[:, 2], min=u_cur[:, 1] - 5.5, max=u_cur[:, 3] + 6.5),
+                    torch.maximum(u_rest[:, 3], u_cur[:, 2] - 6.5),
+                ], dim=1)
+                rest_abd_eff = sgn_s * u_eff
+            idle_spread = (0.45 if preserve_source else 0.36) * (2.0 if TOGETHER else 1.0) * (free_abd * (Zs[:, 9:13] - rest_abd_eff).pow(2)).sum()
             if fold_exp:   # experiment: idle fingers fold back to their rest spread firmly
                 idle_spread = idle_spread * 8.0
             hand_idle = d['hand_idle']
@@ -2077,13 +2676,23 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 abd_rate = (Zs[1:, 9:13] - Zs[:-1, 9:13]).abs()
                 hs_w, hs_cap = (0.5, 1.2) if HAND_SHARE else (0.35, 1.35)
                 fx_terms = fx_terms + hs_w * torch.relu(abd_rate - hs_cap).pow(2).sum()
+                if ANTI_SCISSOR_V5 and not preserve_source:
+                    # Strong biomechanical anti-whip ceiling on lateral abduction speed (stops 5-6 deg/frame finger flicks)
+                    fx_terms = fx_terms + (
+                        5.5 * torch.relu(abd_rate - 1.5).pow(2).sum()
+                        + 38.0 * torch.relu(abd_rate - 2.5).pow(2).sum()
+                    )
+                    if nf > 3:
+                        abd_swing3 = (Zs[3:, 9:13] - Zs[:-3, 9:13]).abs()
+                        fx_terms = fx_terms + 12.0 * torch.relu(abd_swing3 - 6.0).pow(2).sum()
             if KNUCKLE:
                 fx_terms = fx_terms + 1.5 * (free_mcp * torch.relu(8.0 - mcp_25).pow(2)).sum()
             if CURVE_PRESS:   # see CURVE_PRESS: a pressing finger stays curved, not a straight stick off a bent knuckle
                 fx_terms = fx_terms + 2.5 * ((1.0 - free_pip) * torch.relu(CURVE_PIP_DEG - pip_25).pow(2)).sum()
             if LOW_IDLE:   # see LOW_IDLE: idle fingertips hover low over the keys, not held up (claw)
                 hover_mm = LOW_IDLE_MM + (LOW_IDLE_BLK_MM - LOW_IDLE_MM) * over_blk
-                fx_terms = fx_terms + LOW_IDLE_W * (free_mcp * torch.relu(sub_min_y * 1000.0 - hover_mm).pow(2)).sum()
+                li_gate = torch.cat([(1.0 - d['oct_lock'][:, None]).expand(-1, 3), torch.ones((nf, 1), device=dev)], dim=1) if (OCTAVE_LOCK_V5 and not preserve_source) else 1.0
+                fx_terms = fx_terms + LOW_IDLE_W * (free_mcp * li_gate * torch.relu(sub_min_y * 1000.0 - hover_mm).pow(2)).sum()
             if BIOMECH and nf > 1:   # suppress >8.5 mm/frame (510 mm/s) strictly-idle vertical warps without affecting strikes
                 idle_vy_mm = (tip_c[1:, 1:5, 1] - tip_c[:-1, 1:5, 1]).abs() * 1000.0
                 fx_terms = fx_terms + 4.0 * (free_mcp[1:] * free_mcp[:-1] * torch.relu(idle_vy_mm - 8.5).pow(2)).sum()
@@ -2110,11 +2719,56 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     act_hands = None
     hmarg = 5.0 if natural_hand else HAND_MARGIN_MM
 
+    def _full_x_side(s, Z_in):
+        d_s = data[s]
+        return full_x(Z_in, scale_t, th[s].ratio, dip_free=bool(d_s.get('v5_dip_free', False)), dip_bias=d_s.get('v5_dip_bias'))
+
+    def _body_pen_v6(sph_b, pw_b, mid_sph_b, r_b, act_b, nf_b):
+        if not body:
+            return sph_b.sum() * 0.0
+        bmarg = 2.5
+        if act_b is not None:
+            bf, bm = act_b
+            if bf.numel() > 0:
+                bd_pen = torch.relu(bmarg - _body_sd_all(sph_b[bf], r_b) * 1000.0)
+                bd_wr_pen = torch.relu(bmarg - _body_sd_all(pw_b[bf], 0.022) * 1000.0)
+                b_ov = torch.maximum(bd_pen.amax(dim=1), bd_wr_pen)
+                n_bov = (b_ov.detach() > 0).float().sum().clamp(min=4.0)
+                lb = (0.5 * bd_pen.pow(2).sum() + 2.0 * bd_wr_pen.pow(2).sum()) / nf_b \
+                    + 1.5 * torch.nn.functional.huber_loss(b_ov, torch.zeros_like(b_ov), delta=5.0, reduction='sum') / n_bov
+            else:
+                lb = sph_b.sum() * 0.0
+            if bm is not None and bm.numel() > 0:
+                lb = lb + 0.5 * torch.relu(bmarg - _body_sd_all(mid_sph_b[bm], r_b) * 1000.0).pow(2).sum() / nf_b
+            return lb
+        bd_pen = torch.relu(bmarg - _body_sd_all(sph_b, r_b) * 1000.0)
+        bd_m_pen = torch.relu(bmarg - _body_sd_all(mid_sph_b, r_b) * 1000.0) if mid_sph_b.shape[0] > 0 else sph_b.sum() * 0.0
+        bd_wr_pen = torch.relu(bmarg - _body_sd_all(pw_b, 0.022) * 1000.0)
+        b_ov = torch.maximum(bd_pen.amax(dim=1), bd_wr_pen)
+        n_bov = (b_ov.detach() > 0).float().sum().clamp(min=4.0)
+        return (0.5 * bd_pen.pow(2).sum() + (0.5 * bd_m_pen.pow(2).sum() if mid_sph_b.shape[0] > 0 else 0.0) + 2.0 * bd_wr_pen.pow(2).sum()) / nf_b \
+            + 1.5 * torch.nn.functional.huber_loss(b_ov, torch.zeros_like(b_ov), delta=5.0, reduction='sum') / n_bov
+
+    v6_helpers = {
+        'tau_mm': TAU_MM,
+        'own_key_allow_mm': OWN_KEY_ALLOW_MM,
+        'key_pen': key_pen,
+        'box_sd': _box_sd,
+        'body_pen': _body_pen_v6,
+        'finger_pen_active': finger_pen_active,
+        'distal_curl_deg': distal_curl_deg,
+    }
+    if use_v6_losses:
+        import v6_losses as _v6l_mod
+    else:
+        _v6l_mod = None
+    dt_step = float(times[1] - times[0]) if nf > 1 else (1.0 / 60.0)
+
     def _run_step(log_flag):
         opt.zero_grad(set_to_none=False)
-        total, parts, geo, mid_geo = 0, {}, {}, {}
+        total, parts, phys_agg, geo, mid_geo = 0, {}, {}, {}, {}
         for s in sides:
-            X = full_x(Z[s], scale_t, th[s].ratio)
+            X = _full_x_side(s, Z[s])
             sph, tip_c, sub, ext = th[s].geometry(X, extra=True, need_tips=False)
             if EXACT_FULL:
                 mid = th[s].geometry(0.5 * (X[1:] + X[:-1]), need_tips=False, need_tip_c=False)
@@ -2126,6 +2780,18 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     mid = (X.new_zeros((0, len(th[s].r), 3)), None, X.new_zeros((0, 5, th[s].tip_sub.shape[1], 3)))
             geo[s] = sph
             mid_geo[s] = mid[0]
+            if use_v6_losses:
+                s_tot, s_parts, s_phys = _v6l_mod.compute_v6_losses(
+                    s, X, Z[s], Z0[s], sph, tip_c, sub, mid, ext, data[s], th[s], dt_step,
+                    act=None if EXACT_FULL else act_side[s], exact_full=EXACT_FULL, helpers=v6_helpers, log=log_flag,
+                )
+                total = total + s_tot
+                if log_flag:
+                    for k, v in s_parts.items():
+                        parts[k] = parts.get(k, 0.0) + v
+                    for k, v in s_phys.items():
+                        phys_agg[k] = max(phys_agg.get(k, 0.0), v)
+                continue
             L = losses(s, X, Z[s], sph, tip_c, sub, mid, ext, act=None if EXACT_FULL else act_side[s], log=log_flag)
             for k, v in L.items():
                 if k == 'prior':
@@ -2147,8 +2813,11 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 if log_flag:
                     parts[k] = parts.get(k, 0) + float(v.detach())
         if len(sides) == 2:
+            hands_pen_t = geo['L'].sum().detach() * 0.0
             if EXACT_FULL:
                 dd_mm = (torch.cdist(geo['L'], geo['R']) - th['L'].r[None, :, None] - th['R'].r[None, None, :]) * 1000.0
+                if log_flag and dd_mm.numel():
+                    hands_pen_t = torch.maximum(hands_pen_t, torch.relu(-dd_mm.detach()).max())
                 pen_lr = torch.relu(hmarg - dd_mm)
                 Lh = torch.nn.functional.huber_loss(pen_lr, torch.zeros_like(pen_lr), delta=8.0, reduction='sum') / nf
                 if natural_hand:
@@ -2156,6 +2825,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     n_ov = (ov_f.detach() > 0).float().sum().clamp(min=8.0)
                     Lh = Lh + (0.65 * torch.nn.functional.huber_loss(ov_f, torch.zeros_like(ov_f), delta=6.0, reduction='sum') + 0.45 * torch.relu(ov_f - 3.3).pow(2).sum()) / n_ov
                     dd_m_mm = (torch.cdist(mid_geo['L'], mid_geo['R']) - th['L'].r[None, :, None] - th['R'].r[None, None, :]) * 1000.0
+                    if log_flag and dd_m_mm.numel():
+                        hands_pen_t = torch.maximum(hands_pen_t, torch.relu(-dd_m_mm.detach()).max())
                     pen_m = torch.relu(hmarg - dd_m_mm)
                     Lh_m = torch.nn.functional.huber_loss(pen_m, torch.zeros_like(pen_m), delta=8.0, reduction='sum') / nf
                     ov_m = torch.relu(2.8 - dd_m_mm).amax(dim=(1, 2))
@@ -2166,6 +2837,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 h_idx, hm_L, hm_R = act_hands
                 if h_idx.numel() > 0:
                     dd_mm = (torch.cdist(geo['L'][h_idx], geo['R'][h_idx]) - th['L'].r[None, :, None] - th['R'].r[None, None, :]) * 1000.0
+                    if log_flag and dd_mm.numel():
+                        hands_pen_t = torch.maximum(hands_pen_t, torch.relu(-dd_mm.detach()).max())
                     pen_lr = torch.relu(hmarg - dd_mm)
                     Lh_f = torch.nn.functional.huber_loss(pen_lr, torch.zeros_like(pen_lr), delta=8.0, reduction='sum') / nf
                     if natural_hand:
@@ -2177,6 +2850,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 if natural_hand:
                     if hm_L is not None and hm_L.numel() > 0:
                         dd_m_mm = (torch.cdist(mid_geo['L'][hm_L], mid_geo['R'][hm_R]) - th['L'].r[None, :, None] - th['R'].r[None, None, :]) * 1000.0
+                        if log_flag and dd_m_mm.numel():
+                            hands_pen_t = torch.maximum(hands_pen_t, torch.relu(-dd_m_mm.detach()).max())
                         pen_m = torch.relu(hmarg - dd_m_mm)
                         Lh_m = torch.nn.functional.huber_loss(pen_m, torch.zeros_like(pen_m), delta=8.0, reduction='sum') / nf
                         ov_m = torch.relu(2.8 - dd_m_mm).amax(dim=(1, 2))
@@ -2190,6 +2865,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             total = total + hw_t * Lh
             if log_flag:
                 parts['hands'] = float(Lh.detach())
+                phys_agg['hands_max_pen_mm'] = float(hands_pen_t.item())
         total.backward()
         opt.step()
         with torch.no_grad():
@@ -2197,10 +2873,13 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 Z[s].data.clamp_(data[s]['lo'], data[s]['hi'])
         if log_flag:
             tot_val = float(total.detach())
-            return tot_val, parts
-        return None, None
+            return tot_val, parts, phys_agg
+        return None, None, None
 
     cg = None
+    graph_captures = 0
+    graph_replays = 0
+    graph_fallbacks = 0
 
     def _drop_graph():
         nonlocal cg
@@ -2220,14 +2899,14 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         if it and it % refresh_every == 0:              # the hands moved: recompute the keys near them
             _drop_graph()
             for s in sides:
-                data[s].update(near_keys(s, full_x(Z[s].detach(), scale_t, th[s].ratio).cpu().numpy()))
+                data[s].update(near_keys(s, _full_x_side(s, Z[s].detach()).cpu().numpy()))
                 prep_key_masks(s)
         if hold_lock and it <= freeze_it and it % 25 == 0:
             with torch.no_grad():
                 for s in sides:
                     d = data[s]
                     if len(d['si']):
-                        X_cur = full_x(Z[s].detach(), scale_t, th[s].ratio)
+                        X_cur = _full_x_side(s, Z[s].detach())
                         _, _, _, _, R_cur, P_cur = th[s].fk(X_cur)
                         tp_cur = th[s].tip_subset(P_cur[:, :, 2], R_cur[:, :, 2], d['si'], d['sf'])
                         loc_cur = torch.einsum('mva,mab->mvb', tp_cur - d['ok'][:, None], d['Rk'])
@@ -2247,7 +2926,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 geo_cur, mid_cur = {}, {}
                 for s in sides:
                     d = data[s]
-                    Xc = full_x(Z[s].detach(), scale_t, th[s].ratio)
+                    Xc = _full_x_side(s, Z[s].detach())
                     sph_c, _, sub_c, ext_c = th[s].geometry(Xc, extra=True, need_tips=False)
                     mid_c = th[s].geometry(0.5 * (Xc[1:] + Xc[:-1]), need_tips=False)
                     geo_cur[s] = sph_c
@@ -2306,7 +2985,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     else:
                         act_hands = (h_idx, None, None)
         if (not USE_GRAPH) or log or need_active:
-            tot_val, parts = _run_step(log)
+            tot_val, parts, phys_agg = _run_step(log)
             if sched is not None:
                 sched.step()
         else:
@@ -2320,14 +2999,17 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                             _run_step(False)
                     torch.cuda.current_stream().wait_stream(s_cap)
                     cg = cg_new
+                    graph_captures += 1
                 except RuntimeError as exc:
                     print(f'  CUDAGraph capture fallback to eager at iter {it}: {exc}', flush=True)
                     USE_GRAPH = False
+                    graph_fallbacks += 1
                     cg = None
             if cg is not None:
                 cg.replay()
+                graph_replays += 1
             else:
-                tot_val, parts = _run_step(False)
+                tot_val, parts, phys_agg = _run_step(False)
         if log:
             if not np.isfinite(tot_val):          # stop at once: a NaN window cost a 12-minute run before anyone saw it
                 raise FloatingPointError(f'refine loss is not finite at iteration {it}: {parts}')
@@ -2338,7 +3020,17 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             if prev_loss is not None and it >= 350 and it < n_it - 10:
                 rel_drop = (prev_loss - tot_val) / max(prev_loss, 1e-6)
                 thresh = 0.008 if (it - prev_it) <= 50 else 0.015
-                if (rel_drop < thresh and parts.get('contact', 99.0) < 8.0
+                if use_v6_losses:
+                    # Physical-unit mm early stopping (Orchestrator Section 4.5): NEVER stop when rel_drop < 0!
+                    if (0.0 <= rel_drop < thresh
+                            and phys_agg.get('contact_p95_mm', 99.0) < 1.35
+                            and phys_agg.get('contact_max_mm', 99.0) <= 3.0
+                            and phys_agg.get('keys_max_pen_mm', 99.0) < 1.50
+                            and phys_agg.get('hands_max_pen_mm', 0.0) < 0.50):
+                        if not quiet:
+                            print(f'  refine {it:4d} converged early (loss {tot_val:.3f}, drop {100*rel_drop:.2f}%, phys {phys_agg})', flush=True)
+                        break
+                elif (rel_drop < thresh and parts.get('contact', 99.0) < 8.0
                         and parts.get('keys', 99.0) < 2.0 and parts.get('hands', 0.0) < 0.15):
                     if not quiet:
                         print(f'  refine {it:4d} converged early (loss {tot_val:.3f}, drop {100*rel_drop:.2f}%)', flush=True)
@@ -2347,10 +3039,20 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     out = {}
     with torch.no_grad():
         for s in sides:
-            out[s] = full_x(Z[s], scale_t, th[s].ratio).double().cpu().numpy()
+            out[s] = _full_x_side(s, Z[s]).double().cpu().numpy()
     if not quiet:
         print(f'  refine: {it + 1} iterations, {nf} frames x {len(sides)} hands on {dev}, {time.perf_counter() - c0:.1f} s', flush=True)
     hist.append(('wallS', round(time.perf_counter() - c0, 1), str(dev)))
+    if use_v6_losses:
+        peak_mb = round(torch.cuda.max_memory_allocated(dev) / (1024.0 ** 2), 1) if dev.type == 'cuda' else 0.0
+        hist.append(('v6Telemetry', {
+            'iters': int(it + 1),
+            'graphCaptures': int(graph_captures),
+            'graphReplays': int(graph_replays),
+            'graphFallbacks': int(graph_fallbacks),
+            'peakVramMB': peak_mb,
+            'exactFull': bool(EXACT_FULL),
+        }))
     return out, hist
 
 
@@ -2399,7 +3101,33 @@ def _plan_windows(nf, chunk, overlap, sch, times):
     return windows
 
 
-def refine(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anatomical=False, hold_lock=False, preserve_source=False, changed_notes=None, calm_arm=False, articulate=False, natural_hand=False):
+def _slice_v5_plan(v5_plan, a, b):
+    if not isinstance(v5_plan, dict):
+        return None
+    out = {}
+    for s, vp in v5_plan.items():
+        if not isinstance(vp, dict) or not vp.get('active'):
+            out[s] = vp
+            continue
+        cp = dict(vp)
+        for k in ('wrist_xyz', 'wrist_flex', 'arm_roll', 'wrist_dev', 'wrist_stiff'):
+            if isinstance(vp.get(k), np.ndarray):
+                cp[k] = vp[k][a:b]
+        if isinstance(vp.get('finger_ctx'), dict):
+            cp['finger_ctx'] = {k: (v[a:b] if isinstance(v, np.ndarray) else v) for k, v in vp['finger_ctx'].items()}
+        if isinstance(vp.get('clear_plan'), dict):
+            cp['clear_plan'] = {k: (v[a:b] if isinstance(v, np.ndarray) else v) for k, v in vp['clear_plan'].items()}
+        out[s] = cp
+    return out
+
+
+def _slice_v6_plan(v6_plan, a, b):
+    if not isinstance(v6_plan, dict):
+        return None
+    return {s: (vp.slice(a, b) if (vp is not None and vp.active) else vp) for s, vp in v6_plan.items()}
+
+
+def refine(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anatomical=False, hold_lock=False, preserve_source=False, changed_notes=None, calm_arm=False, articulate=False, natural_hand=False, v5_plan=None, v6_plan=None):
     """Refine in overlapping time windows of CHUNK frames (VRAM bound); overlaps are linearly cross-faded."""
     nf = len(times)
     n_it = iters or ITERS
@@ -2411,7 +3139,7 @@ def refine(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anat
             if not quiet:
                 print(f'  refine: 0 active notes in {nf} frames, skipped (0.0 s)', flush=True)
             return {s: Xs[s].copy() for s in Xs}, [('silentSkip', nf), ('wallS', 0.0, 'skip')]
-        return _refine_window(hss, Xs, sch, kb, times, quiet, n_it, planned, anatomical, hold_lock, preserve_source, changed_notes, calm_arm, articulate, natural_hand)
+        return _refine_window(hss, Xs, sch, kb, times, quiet, n_it, planned, anatomical, hold_lock, preserve_source, changed_notes, calm_arm, articulate, natural_hand, v5_plan=v5_plan, v6_plan=v6_plan)
     out = {s: np.zeros_like(Xs[s], dtype=float) for s in Xs}
     wsum = np.zeros(nf)
     hist, c0 = [], time.perf_counter()
@@ -2425,7 +3153,7 @@ def refine(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anat
             r, h = {s: Xs[s][a:b].copy() for s in Xs}, [('silentSkip', b - a), ('wallS', 0.0, 'skip')]
             tag = 'silent skip, '
         else:
-            r, h = _refine_window(hss, {s: Xs[s][a:b] for s in Xs}, sch, kb, times[a:b], quiet, n_it, planned, anatomical, hold_lock, preserve_source, changed_notes, calm_arm, articulate, natural_hand)
+            r, h = _refine_window(hss, {s: Xs[s][a:b] for s in Xs}, sch, kb, times[a:b], quiet, n_it, planned, anatomical, hold_lock, preserve_source, changed_notes, calm_arm, articulate, natural_hand, v5_plan=_slice_v5_plan(v5_plan, a, b), v6_plan=_slice_v6_plan(v6_plan, a, b))
             tag = ''
         for s in r:
             out[s][a:b] += w[:, None] * r[s]

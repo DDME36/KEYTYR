@@ -309,6 +309,16 @@ def _blend_midair_gather(arr, m, d, side, gain=1.0):
     """Apply C2-smooth Concert-Creator mid-flight finger gathering over arr[:m] in place."""
     if m < 4 or d < 0.055:
         return
+    # V5 Phase 4: preserve contextual inter-note finger shape memory instead of pulling mid-air fingers to fixed constants.
+    if motion_profile.ARTIC_MEMORY_V5:
+        env = bump(m)
+        g_sc = min(1.0, (d - 0.055) / 0.14)
+        w_abd = np.clip(0.35 * gain, 0.0, 0.5) * (g_sc * env)[:, None]
+        if side in ('L', 'R'):
+            sgn = -1.0 if side == 'L' else 1.0
+            tgt_abd = np.deg2rad([3.0, 4.0 * sgn, 0.0, -3.5 * sgn, -6.5 * sgn])
+            arr[:m, 8:13] = (1.0 - w_abd) * arr[:m, 8:13] + w_abd * tgt_abd[None, :]
+        return
     env = bump(m)
     g_sc = min(1.0, (d - 0.055) / 0.12)
     ge = g_sc * env
@@ -426,7 +436,7 @@ def calm_idle_wrist(x, contacts, times, dt, other_x=None, *, lock_anchors=None, 
     out = x.copy()
     lock = motion_profile.PLAY_V3 if lock_anchors is None else bool(lock_anchors)
     lock_r = motion_profile.PLAY_V3 if lock_restrike is None else bool(lock_restrike)
-    hz = 4.2 if motion_profile.PLAY_V4 else IDLE_WRIST_HZ
+    hz = 6.0 if motion_profile.PHRASE_PLAN_V5 else (4.2 if motion_profile.PLAY_V4 else IDLE_WRIST_HZ)
     w = hand_free_weight(contacts, times, lock_anchors=lock, lock_restrike=lock_r)
     w_xyz = w if other_x is None else w * np.clip((np.abs(x[:, 0] - other_x) - 0.06) / 0.07, 0.0, 1.0)
     _smooth_cols_by_weight(x, out, [0, 1, 2], w_xyz, hz, dt)
@@ -462,7 +472,7 @@ def calm_free_fingers(x, contacts, times, dt, solver=None, kb=None, *, lock_anch
     out = x.copy()
     lock = motion_profile.PLAY_V3 if lock_anchors is None else bool(lock_anchors)
     lock_r = motion_profile.PLAY_V3 if lock_restrike is None else bool(lock_restrike)
-    hz = 4.5 if motion_profile.PLAY_V4 else TWITCH_HZ
+    hz = 6.2 if motion_profile.ARTIC_MEMORY_V5 else (4.5 if motion_profile.PLAY_V4 else TWITCH_HZ)
     use_slot = SLOT_SAFE and solver is not None and kb is not None
     slot_clear = _slot_clearance_weight(x, solver, kb, dt) if use_slot else None
     for f in range(1, 6):

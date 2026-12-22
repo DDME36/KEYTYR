@@ -132,6 +132,54 @@ def test_v41_span_safe_roll_dedup_keeps_legato_expressive_and_calms_octaves():
     assert np.max(np.abs(roll_o)) < 0.25 * np.max(np.abs(roll_s)), (np.rad2deg(np.max(np.abs(roll_o))), np.rad2deg(np.max(np.abs(roll_s))))
 
 
+def test_slot_release_is_local_and_restrike_has_time_to_lift():
+    t = np.arange(121)/120
+    fingers = {f:[] for f in range(1,6)}
+    for f, midi in enumerate([62,64,67,69,70],1):
+        fingers[f].append(dict(touch=.25, off=.75, key=midi-21))
+    w = gr.slot_windows(t, fingers)
+    assert np.array_equal(w[30], [1,0,1,1,0])
+    assert np.array_equal(w[90], w[30])
+    assert not w[60].any() and not w[0].any() and not w[-1].any()
+    assert np.all(np.diff(w[17:31,0]) >= 0)
+    lift = np.array([gr.slot_restrike_mm(g) for g in np.linspace(.0,.15,121)])
+    assert 1 <= lift[0] <= 2 and np.all(np.diff(lift) >= 0)
+    assert gr.slot_restrike_mm(.1) == gr.RESTRIKE_LIFT_MM
+
+
+def test_compact_position_and_distal_load():
+    import torch
+    t = np.arange(121)/60
+    q = np.zeros((len(t), 29))
+    q[:,17] = np.deg2rad(24)
+    events = {f: [] for f in range(1,6)}
+    for f, key, on in [(2,40,.5), (3,42,.75), (2,40,1.0), (4,44,1.25)]:
+        events[f].append(dict(touch=on-.05,on=on,off=on+.14,key=key))
+    w, x, reuse, curl, ratio = gr.compact_position(t, events, q)
+    assert w[47] > .8 and reuse[47,0] > .9 and abs(curl[47,0]-24)<.1
+    assert ratio[33,1] < .6 and np.allclose(ratio[:,0],1.)
+    z = torch.tensor(q)
+    scale = torch.ones(29)
+    legacy = gr.full_x(z, scale, torch.tensor(gr.RATIO))
+    flex = gr.full_x(z, scale, torch.tensor(ratio))
+    assert torch.allclose(legacy[:,18], z[:,17]*.67)
+    assert flex[33,18] < legacy[33,18] and torch.equal(legacy[:,:16],flex[:,:16])
+    events[3][0]['key'] = 65
+    assert gr.compact_position(t,events,q)[0][47] < .15
+
+
+def test_natural7_motion_is_opt_in():
+    flags = ('PLAN_SLOT_N7','CLEAR_N7','ROUTE_N7','STAY_N7', 'PLACE_N7', 'ARCH_N7', 'FLOW_N7', 'ANCHOR_SLIP_V411')
+    for engine in motion_profile.VALID_ENGINES:
+        env = dict(KEYTYR_HAND_ENGINE=engine)
+        assert not any(motion_profile.load_profile(env)[f] for f in flags)
+        env['KEYTYR_EXP'] = 'anchorslipv411,flown7,archn7,placen7,stayn7,routen7,clearn7,planslotn7'
+        profile = motion_profile.load_profile(env)
+        assert all(profile[f] == (engine == 'v4.1') for f in flags)
+    profile = motion_profile.load_profile(dict(KEYTYR_HAND_ENGINE='v4.1', KEYTYR_EXP='archn7'))
+    assert profile['ARCH_N7'] and not profile['FLOW_N7']
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):

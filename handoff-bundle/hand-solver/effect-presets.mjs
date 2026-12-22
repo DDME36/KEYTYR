@@ -1,5 +1,8 @@
 import {studioDefaults} from './studio-catalog.mjs';
-export const DEFAULTS = {...studioDefaults,bloom:true,bloomGain:.38,bloomRadius:1.5,bloomThreshold:.85,smokeTurbulence:1,smokeDensity:1,smokeRise:1,backgroundGain:.35,reflectionGain:1,reflectionRange:.25,debrisStyle:"crystal",reflections:true,particleSize:1.45,particleGain:1,lineGain:.65,lineSpread:1.35,flameHeight:1,flameSpeed:1,noteStyle:'glow', colorMode:'hands', left:'#369dff', right:'#ffb340', corner:3,
+export const DEFAULTS = {...studioDefaults,
+  wingsGain:1.15,wingsLift:1,wingsSpeed:2.4,wingsSize:1,orbitGain:1.15,orbitSize:1,orbitSpeed:.85,
+  brushLife:1.65,brushGain:1.15,brushHeight:1,lotusPetals:5,velocityDepth:.6,holdGain:1,flashLife:.32,pedalGain:1,
+  bloom:true,bloomGain:.38,bloomRadius:1.5,bloomThreshold:.85,smokeTurbulence:1,smokeDensity:1,smokeRise:1,backgroundGain:.35,reflectionGain:1,reflectionRange:.25,debrisStyle:"crystal",reflections:true,particleSize:1.45,particleGain:1,lineGain:.65,lineSpread:1.35,flameHeight:1,flameSpeed:1,noteStyle:'glow', colorMode:'hands', left:'#369dff', right:'#ffb340', corner:3,
   customStops:[{color:'#4caeff',pos:0},{color:'#b86bff',pos:0.5},{color:'#ffc681',pos:1}], gradientMode:'pitch', colorHue:0, colorSat:1,
   intensity:.8, count:.7, sway:1, neon:true, tail:true, velocity:true, flare:true, hold:true,
   barWidth:.8, fallSeconds:2.6, coreGain:.55, tailFade:.55, curveGain:.65, curveWidth:1.35,
@@ -9,6 +12,9 @@ export const DEFAULTS = {...studioDefaults,bloom:true,bloomGain:.38,bloomRadius:
 export const PRESETS = {
   recital:{name:'Practice · คีย์ล้วน',options:{noteStyle:'flat',left:'#8ddaff',right:'#ffbe76',corner:3.5,barWidth:.88,
     neon:false,tail:false,bloom:false,flare:false,hold:false,pedal:false,reflections:false,velocity:false,highlightKeys:true}},
+  butterfly:{name:'Butterfly Garden',options:{wings:true,wingsSize:1.1,wingsGain:1.4,stars:true,starsGain:.48,noteStyle:'glass',left:'#60e6d6',right:'#ff94bf',bloom:false,curveGain:1.05,tail:false,coreGain:.43}},
+  eclipse:{name:'Twin Orbits',options:{orbit:true,orbitSize:1.16,orbitGain:1.3,noteStyle:'outline',left:'#969aff',right:'#ffbb72',curveGain:1.1,tail:false,bloom:false,coreGain:.42}},
+  ink:{name:'Silk & Ink',options:{brush:true,brushLife:1.9,noteStyle:'gradient',left:'#81bfff',right:'#efad8e',neon:false,coreGain:.38,bloom:false,tail:false,curveGain:1.25,flare:false}},
   cathedral:{name:'Crystal Hall',options:{noteStyle:'gems',surface:'Glass Bumpy',theme:'amethyst gold',saberStyle:'mist',particleProfile:'twirl',waterLight:true,textureMix:.65,coreGain:.72}},
   nocturne:{name:'Midnight Jazz',options:{noteStyle:'bronze',surface:'Metal Rough',theme:'jazz club',saberStyle:'straight',particleProfile:'patrik',smoothCamera:true,textureMix:.55,coreGain:.68}},
   arcade:{name:'Arcade Current',options:{noteStyle:'flux',surface:'Light Trails',theme:'retro arcade',saberStyle:'electric',particleProfile:'long streaklets',streaklets:.65,coreGain:.65,bloomGain:.34}},
@@ -29,5 +35,5 @@ export const PRESETS = {
   cosmic:{name:'Cosmic',options:{comets:true,fireworks:true,ripples:true,noteStyle:'outline',left:'#aa85ff',right:'#f69ada'}},
 };
 
-export const EFFECT_KEYS=['neon','tail','velocity','ribbons','arcs','ripples','lotus','strings','spectrum','comets','aurora','sparks','fireworks','fireflies','mist','fountain','flare','electric','flame','pillars','hold','pedal','bloom','dissolve','curlSmoke','cascade','nebula','stars','ambientRings','reflections','blackhole','shockwave','constellation','stageLights','film'];
+export const EFFECT_KEYS=['wings','orbit','brush','neon','tail','velocity','ribbons','arcs','ripples','lotus','strings','spectrum','comets','aurora','sparks','fireworks','fireflies','mist','fountain','flare','electric','flame','pillars','hold','pedal','bloom','dissolve','curlSmoke','cascade','nebula','stars','ambientRings','reflections','blackhole','shockwave','constellation','stageLights','film'];
 export function presetOptions(id){return {...Object.fromEntries(EFFECT_KEYS.map(key=>[key,false])),...DEFAULTS,customStops:DEFAULTS.customStops.map(s=>({...s})),highlightKeys:true,...PRESETS[id]?.options};}

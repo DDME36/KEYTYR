@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {createFallingNotes} from './falling-notes.mjs?v=labels-1';
+import {createFallingNotes} from './falling-notes.mjs?v=fx4';
 import {createCinematicBloom} from './cinematic-bloom.mjs';
 
 export function createEffectPreview(container, getOptions) {
@@ -91,6 +91,9 @@ export function createEffectPreview(container, getOptions) {
         curveWidth: (opts.curveWidth ?? 1) * 1.55,
         curveGain: Math.max(opts.curveGain ?? .65, .85),
       };
+      for (const key of ['wings','orbit','brush','lotus','strings','arcs','ribbons','constellation','ripples','comets','spectrum','shockwave']) {
+        if (opts[key+'Width'] != null) local[key+'Width'] = opts[key+'Width']*1.55;
+      }
       if (opts._previewBloomBoost) {
         local.bloomThreshold = Math.min(local.bloomThreshold ?? .85, .62);
         local.bloomGain = Math.max(local.bloomGain ?? .38, .65);
@@ -99,7 +102,10 @@ export function createEffectPreview(container, getOptions) {
       if (wideMode !== nextMode) { wideMode = nextMode; resize(); }
       const t = 5.45 + elapsed % 4.4;
       const shadows = [];
-      if (local.pedal && falling.sustainAt(t)) shadows.push('inset 0 0 18px rgba(114, 200, 255, .42), 0 0 16px rgba(114, 200, 255, .36)');
+      if (local.pedal && falling.sustainAt(t)) {
+        const power = local.pedalGain ?? 1;
+        shadows.push(`inset 0 0 18px rgba(114,200,255,${power*.42}),0 0 16px rgba(114,200,255,${power*.36})`);
+      }
       if (local.film) shadows.push('inset 0 0 28px rgba(0, 0, 0, .72), inset 16px 0 26px rgba(255, 165, 96, .16), inset -16px 0 26px rgba(255, 140, 82, .16)');
       container.style.boxShadow = shadows.length ? shadows.join(', ') : 'none';
       container.style.filter = local.film ? 'contrast(1.06) sepia(0.08)' : '';

@@ -187,7 +187,7 @@ class Schedule:
                     k = gap / (tp + tr)
                     a['end'] = a['off'] + tr * k
                     b['touch'] = b['on'] - tp * k
-        if motion_profile.UNIFIED_ARTIC_V41:
+        if motion_profile.UNIFIED_ARTIC_V41 or motion_profile.PLAY_V6:
             # Never let a slow soft pre-onset press ramp creep backwards across a non-overlapping wide span
             # (>=10 semitones) in the same hand and manufacture an impossible simultaneous chord (MIDI on/off unchanged).
             by_hand_ev = {'L': [], 'R': []}

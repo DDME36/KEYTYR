@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" sizes="256x256" href="../brand/keytyr-app-icon-256.png">
 <link rel="stylesheet" href="styles/tokens.css">
 <link rel="stylesheet" href="styles/controls.css">
-<link rel="stylesheet" href="styles/studio-app.css">
+<link rel="stylesheet" href="styles/studio-app.css?v=fx4">
 </head>
 <body>
 <div id="app" data-view="file">
@@ -153,11 +153,88 @@
           </div>
         </div>
         <hr>
-        <button type="button" id="btn-record-song" class="btn primary file-only"><span data-i18n="export.song"></span></button>
+        <div id="clip-export-box" class="clip-export-box file-only">
+          <div class="clip-export-head">
+            <span data-i18n="export.clipTitle"></span>
+            <span id="clip-export-dur" class="clip-export-dur"></span>
+          </div>
+          <div class="segmented" id="clip-mode-seg" role="group">
+            <button type="button" data-clip-mode="full" class="active" data-i18n="export.clipFull"></button>
+            <button type="button" data-clip-mode="range" data-i18n="export.clipRange"></button>
+          </div>
+          <div id="clip-range-body" class="clip-range-body" hidden>
+            <div class="clip-point-row">
+              <label for="clip-in-input" data-i18n="export.clipIn"></label>
+              <input id="clip-in-input" type="text" value="00:00.0" spellcheck="false" autocomplete="off">
+              <button type="button" id="btn-exp-clip-in" class="mini-pill" data-i18n="export.clipHere"></button>
+              <button type="button" id="btn-exp-clip-snap" class="mini-pill" data-i18n="export.clipSnap"></button>
+            </div>
+            <div class="clip-point-row">
+              <label for="clip-out-input" data-i18n="export.clipOut"></label>
+              <input id="clip-out-input" type="text" value="00:15.0" spellcheck="false" autocomplete="off">
+              <button type="button" id="btn-exp-clip-out" class="mini-pill" data-i18n="export.clipHere"></button>
+            </div>
+            <div class="clip-presets-row">
+              <button type="button" class="mini-pill" data-clip-len="15">+15s</button>
+              <button type="button" class="mini-pill" data-clip-len="30">+30s</button>
+              <button type="button" class="mini-pill" data-clip-len="45">+45s</button>
+              <button type="button" class="mini-pill" data-clip-len="60">+60s</button>
+            </div>
+            <label class="clip-lead-row">
+              <span data-i18n="export.clipLeadIn"></span>
+              <select id="clip-lead-in" class="compact" style="width:100%">
+                <option value="0" data-i18n="export.clipLeadOff"></option>
+                <option value="1" data-i18n="export.clipLead10"></option>
+                <option value="1.5" selected data-i18n="export.clipLead15"></option>
+                <option value="2" data-i18n="export.clipLead20"></option>
+              </select>
+            </label>
+            <label class="toggle-item"><span data-i18n="export.clipLeadOut"></span><input id="clip-lead-out" type="checkbox" checked></label>
+            <label class="toggle-item"><span data-i18n="export.clipClean"></span><input id="clip-clean-notes" type="checkbox" checked></label>
+            <div class="clip-actions-row">
+              <button type="button" id="btn-exp-clip-preview" class="btn"><span data-i18n="export.clipPreview"></span></button>
+              <button type="button" id="btn-exp-clip-clear" class="btn ghost" style="flex:0 0 auto"><span data-i18n="export.clipClear"></span></button>
+            </div>
+          </div>
+        </div>
+        <button type="button" id="btn-record-song" class="btn primary file-only"><span id="txt-record-song" data-i18n="export.song"></span></button>
         <button type="button" id="btn-record" class="btn">
           <svg class="rec-dot-svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>
           <span id="txt-record" data-i18n="export.record"></span></button>
         <button type="button" id="btn-export-png" class="btn"><span data-i18n="export.png"></span></button>
+        <div id="cinema-export-box" class="file-only" style="margin:6px 0;padding:8px 9px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.10)">
+          <div style="font-size:12px;font-weight:600;margin-bottom:6px" data-i18n="export.cinemaTitle"></div>
+          <select id="cinema-engine" class="compact" style="width:100%;margin-bottom:5px">
+            <option value="eevee" selected data-i18n="export.cinemaEevee"></option>
+            <option value="cycles" data-i18n="export.cinemaCycles"></option>
+          </select>
+          <select id="cinema-range" class="compact" style="width:100%;margin-bottom:5px">
+            <option value="5" selected data-i18n="export.cinema5s"></option>
+            <option value="10" data-i18n="export.cinema10s"></option>
+            <option value="30" data-i18n="export.cinema30s"></option>
+            <option value="full" data-i18n="export.cinemaFull"></option>
+            <option value="still" data-i18n="export.cinemaStill"></option>
+          </select>
+          <div id="cinema-video-opts" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:6px">
+            <select id="cinema-res" class="compact">
+              <option value="1080" selected>1080p HD</option>
+              <option value="720">720p Fast</option>
+            </select>
+            <select id="cinema-fps" class="compact">
+              <option value="24" selected>24 fps</option>
+              <option value="30">30 fps</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button type="button" id="btn-export-cycles" class="btn" style="flex:1"><span data-i18n="export.cycles"></span></button>
+            <button type="button" id="btn-cinema-cancel" class="btn danger-subtle" hidden><span data-i18n="cancel"></span></button>
+          </div>
+          <div id="cinema-progress-wrap" hidden style="margin-top:6px">
+            <progress id="cinema-progress" max="1" value="0" style="width:100%;height:7px"></progress>
+            <div id="cinema-progress-text" style="font-size:11px;opacity:.85;margin-top:3px"></div>
+          </div>
+          <p class="help" style="margin:6px 0 0" data-i18n="export.cyclesHelp"></p>
+        </div>
         <hr class="file-only">
         <button type="button" id="btn-record-layers" class="btn file-only"><span data-i18n="export.layers.go"></span></button>
         <p class="help file-only" data-i18n="export.layers.help"></p>
@@ -221,6 +298,10 @@
       <nav id="stage-actions" data-i18n-aria="stage.controls">
         <button type="button" class="btn" id="stage-grand" data-i18n="keys.fullGrand" hidden></button>
         <button type="button" class="btn" id="top-view" aria-pressed="false" data-i18n="cam.topQuick" data-i18n-title="cam.topTip"></button>
+        <button type="button" class="btn" id="stage-cam-lock" aria-pressed="false" data-i18n-title="camera.lockTip">
+          <svg id="stage-cam-lock-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+          <span id="stage-cam-lock-label" data-i18n="camera.unlocked"></span>
+        </button>
         <span class="stage-sep" aria-hidden="true"></span>
         <button type="button" class="btn" id="stage-far" data-i18n-aria="cam.out" data-i18n-title="cam.out">−</button>
         <button type="button" class="btn" id="stage-near" data-i18n-aria="cam.in" data-i18n-title="cam.in">+</button>
@@ -252,6 +333,8 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
+        <pre id="n7-angles" hidden></pre>
+        <div id="n7-review" class="glass-card file-only" hidden role="group" aria-label="Hand comparison"></div>
         <div id="trial-bar" class="glass-card file-only" role="region" aria-labelledby="trial-title" hidden>
           <strong id="trial-title"></strong>
           <button type="button" class="btn primary" id="trial-play"><span data-i18n="trial.play"></span></button>
@@ -313,6 +396,9 @@
               <button type="button" id="btn-preview-mode" class="mini-pill" data-i18n="fx.preview.iso" data-i18n-title="fx.preview.modeTip"></button>
               <button type="button" id="btn-preview-pause" class="mini-pill icon" data-i18n-title="fx.preview.pause" data-i18n-aria="fx.preview.pause">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              </button>
+              <button type="button" id="btn-preview-size" class="mini-pill icon" aria-pressed="false" data-i18n-title="fx.preview.size" data-i18n-aria="fx.preview.size">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"/></svg>
               </button>
               <button type="button" id="btn-preview-collapse" class="mini-pill icon" aria-expanded="true" data-i18n-title="fx.preview.collapse" data-i18n-aria="fx.preview.collapse">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
@@ -386,6 +472,7 @@
             </div>
             <div class="segmented fx-filter-bar" role="group" data-i18n-aria="effects.list">
               <button type="button" data-fx-filter="all" class="active" data-i18n="fx.filter.all"></button>
+              <button type="button" data-fx-filter="new" data-i18n="fx.filter.new"></button>
               <button type="button" data-fx-filter="on" data-i18n="fx.filter.on"></button>
             </div>
             <div id="fx-list"></div>
@@ -498,6 +585,7 @@
               <input id="sl-corner" type="range" min="0" max="8" step="0.5" value="3"></label>
             <h4 class="group-subtitle" data-i18n="layout.title"></h4>
             <div class="grid-2" role="group" data-i18n-aria="layout.title">
+              <button type="button" class="choice-btn" style="grid-column:1/-1" data-upright="auto" data-i18n="layout.auto"></button>
               <button type="button" class="choice-btn" data-upright="0" data-i18n="layout.flat"></button>
               <button type="button" class="choice-btn" data-upright="1" data-i18n="layout.upright"></button>
             </div>
@@ -557,6 +645,8 @@
             <details class="sub-fold" id="light-group">
               <summary><span data-i18n="light.title"></span></summary>
               <div class="sub-fold-body">
+                <label class="toggle-item"><span data-i18n="light.natural"></span><input id="opt-natural" type="checkbox" checked aria-describedby="natural-hint"></label>
+                <p class="group-help" id="natural-hint" data-i18n="light.naturalHint"></p>
                 <label class="toggle-item"><span data-i18n="light.shadowOn"></span><input id="chk-shadow" type="checkbox" checked></label>
                 <label class="slider-row"><span class="slider-head"><span data-i18n="light.shadow"></span><output data-light-out="shadow"></output></span>
                   <input type="range" data-light="shadow" min="0.05" max="1" step="0.05"></label>
@@ -576,6 +666,10 @@
                   <input type="range" data-light="fill" min="0" max="2" step="0.05"></label>
                 <label class="slider-row"><span class="slider-head"><span data-i18n="light.ambient"></span><output data-light-out="ambient"></output></span>
                   <input type="range" data-light="ambient" min="0" max="2" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.sss"></span><output data-light-out="sss"></output></span>
+                  <input type="range" data-light="sss" min="0" max="1.5" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.dof"></span><output data-light-out="dof"></output></span>
+                  <input type="range" data-light="dof" min="0" max="1" step="0.05"></label>
                 <p class="group-help" data-i18n="light.help"></p>
                 <button type="button" id="btn-light-reset" class="mini-pill" data-i18n="light.reset"></button>
               </div>
@@ -592,6 +686,7 @@
                   <option value="natural4" data-i18n="hand.natural4"></option>
                   <option value="natural5" data-i18n="hand.natural5"></option>
                   <option value="natural6" data-i18n="hand.natural6"></option>
+                  <option value="natural7" data-i18n="hand.natural7"></option>
                   <option value="natural2" data-i18n="hand.natural2"></option>
                 </optgroup>
                 <optgroup data-i18n-label="hand.group.stylized" label="Stylized">
@@ -605,6 +700,14 @@
               </select>
             </label>
             <a id="hand-demo" class="btn file-only" href="?mode=file&amp;demo=hands" target="_blank" rel="noopener" data-i18n="hand.demo" hidden></a>
+            <label class="style-field"><span data-i18n="keys.body"></span>
+              <select id="piano-model" class="compact">
+                <option value="minimal">Minimal</option>
+                <option value="frame">Frame</option>
+                <option value="grand">Grand</option>
+              </select>
+            </label>
+            <label id="grand-lid-row" class="toggle-item" hidden><span data-i18n="keys.lid"></span><input id="grand-lid" type="checkbox"></label>
             <label class="style-field"><span data-i18n="keys.finish"></span>
               <select id="key-finish" class="compact">
                 <option value="classic" selected data-i18n="keys.classic"></option>
@@ -679,6 +782,16 @@
           <div class="group">
             <h3 class="group-title" data-i18n="camera.views"></h3>
             <div class="cam-groups" id="cam-grid"></div>
+            <div id="pov-controls" hidden style="margin:10px 0 4px;padding:10px 11px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09)">
+              <h4 class="group-subtitle" style="margin-top:0" data-i18n="camera.pov.title"></h4>
+              <p class="group-help" data-i18n="camera.pov.hint"></p>
+              <label class="slider-row"><span class="slider-head"><span data-i18n="camera.pov.motion"></span><output id="out-pov-motion">100%</output></span>
+                <input id="pov-motion" type="range" min="0" max="1.5" step="0.05" value="1"></label>
+              <label class="slider-row"><span class="slider-head"><span data-i18n="camera.pov.fov"></span><output id="out-pov-fov">56°</output></span>
+                <input id="pov-fov" type="range" min="44" max="64" step="1" value="56"></label>
+              <label class="toggle-item" style="margin-top:6px"><span data-i18n="camera.lock"></span><input id="chk-cam-lock" type="checkbox"></label>
+              <label class="toggle-item" style="margin-top:4px"><span data-i18n="camera.pov.grandMirror"></span><input id="chk-pov-grand" type="checkbox"></label>
+            </div>
             <h4 class="group-subtitle" data-i18n="camera.slots"></h4>
             <div class="cam-slots">
               <div class="cam-slot">
@@ -743,7 +856,19 @@
     <select id="speed-select" class="compact" data-i18n-aria="speed">
       <option value="1" selected>1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option><option value="0.1">0.1×</option>
     </select>
-    <input id="scrubber" type="range" min="0" max="1" step="0.001" value="0" data-i18n-aria="timeline">
+    <div class="scrubber-wrap">
+      <div id="clip-range-bar" hidden aria-hidden="true"></div>
+      <input id="scrubber" type="range" min="0" max="1" step="0.001" value="0" data-i18n-aria="timeline">
+    </div>
+    <div class="clip-quick file-only">
+      <button type="button" id="btn-clip-in" class="btn" data-i18n-title="export.clipInTip">[ In</button>
+      <button type="button" id="btn-clip-out" class="btn" data-i18n-title="export.clipOutTip">Out ]</button>
+      <span id="clip-pill" hidden>
+        <span id="clip-pill-text"></span>
+        <button type="button" id="btn-clip-preview" data-i18n-title="export.clipPreviewTip" aria-label="Preview clip">▶</button>
+        <button type="button" id="btn-clip-clear" data-i18n-title="export.clipClear" aria-label="Clear clip">×</button>
+      </span>
+    </div>
     <div id="timecode" class="timecode">00:00.0 / 00:00.0</div>
   </footer>
 
@@ -907,6 +1032,6 @@
 </div>
 
 <script type="importmap">{"imports":{"three":"../character-viewer/vendor/three.module.js"}}</script>
-<script type="module" src="keytyr-app.mjs"></script>
+<script type="module" src="keytyr-app.mjs?v=fx5"></script>
 </body>
 </html>

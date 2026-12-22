@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawGestures } from './note-gestures.mjs?v=fx4';
 import { trailWindow, noteEnvelope } from './effect-motion.mjs';
 
 const VERTEX_LIMIT = 65536;
@@ -283,6 +284,9 @@ export function createCurveLayers(group, line, height, left, right) {
       const base = options.intensity * (options.curveGain ?? .65);
       const g = key => base * (options[key + 'Gain'] ?? 1);   // each effect has its own strength on top of the shared one
       if (base > 0) {
+        if (options.wings || options.orbit || options.brush) {
+          drawGestures(strokes, line, time, trails, recent, options, g, key => widthOf(options,key));
+        }
         if (options.ribbons) for (const note of trails) ribbon(note, time, g('ribbons'), options);
 
         if (options.arcs && trails.length > 1) {
@@ -295,7 +299,7 @@ export function createCurveLayers(group, line, height, left, right) {
             const chord = trails.slice(i, end).sort((a, b) => a.x - b.x);
             for (let n = 1; n < chord.length; n++) {
               const a = chord[n - 1], b = chord[n], radius = (b.x - a.x) * .5;
-              if (radius < .004) continue;
+              if (radius < .004 || time > Math.min(a.holdEnd,b.holdEnd)+2.5) continue;
               const releaseAge = Math.max(0, time - Math.min(a.holdEnd, b.holdEnd));
               const opacity = noteEnvelope(time, Math.max(a.on,b.on), Math.min(a.holdEnd,b.holdEnd), .5);
               blend.copy(a.color).lerp(b.color, .5);
@@ -324,13 +328,16 @@ export function createCurveLayers(group, line, height, left, right) {
           const open = 1 - (1 - age) ** 3;
           const gain = g('lotus');
           const radius = (.026 + .055 * open) * (.65 + .55 * note.velocity) * (options.lotusSize ?? 1);
-          strokes.glow(60, note.color, (u, i, x, z, a, w) => {
+          const petals = Math.round(THREE.MathUtils.clamp(options.lotusPetals ?? 5, 3, 9));
+          strokes.glow(petals*14, note.color, (u, i, x, z, a, w, y) => {
             const angle = u * Math.PI;
-            const petal = radius * (.20 + .80 * Math.sin(5 * angle) ** 2);
-            x[i] = note.x + Math.cos(angle) * petal;
-            z[i] = line - .004 - age * .048 - Math.sin(angle) * petal;
-            a[i] = gain * 1.15 * Math.min(age * 24, 1) * (1 - age) ** 1.45;
-            w[i] = .0034 * widthOf(options, 'lotus');
+            const tip = Math.sin(petals*angle)**2;
+            const petal = radius * (.10+.90*tip) * (.62+.38*Math.sin(angle));
+            x[i] = note.x + Math.cos(angle)*petal*(.33+.67*open);
+            z[i] = line-.004-age*.028-Math.sin(angle)*petal;
+            y[i] = options.upright ? 0 : .026*open*tip;
+            a[i] = gain*1.6*Math.min(age*16,1)*(1-age*age)**2*(.36+.64*tip);
+            w[i] = .0042*widthOf(options,'lotus')*(.65+.35*tip);
           }, 2.4, .28);
         }
         if (options.strings) for (const note of recent) {
