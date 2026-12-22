@@ -329,8 +329,6 @@ PRED_CLEAR_V5 = motion_profile.PRED_CLEAR_V5
 ANTI_SCISSOR_V5 = motion_profile.ANTI_SCISSOR_V5
 OCTAVE_LOCK_V5 = motion_profile.OCTAVE_LOCK_V5
 SOFT_BK_GRAZE_V5 = motion_profile.SOFT_BK_GRAZE_V5
-PLAY_V6 = motion_profile.PLAY_V6
-LOSSES_V6 = motion_profile.LOSSES_V6
 #  'elbowik' (tried 2026-11-26, removed): the elbow-model forearm target (arm_model.py) as a stronger refine cost.
 #  Forearms turned the right way, but spirit within 0.947 -> 0.912 and skim x1.8 (tasks/variant-bench-ek.json); the
 #  forearm angle is now a post pass that keeps the hand exactly (forearm_pass.py, token 'armangle').
@@ -583,13 +581,10 @@ def compact_position(times, events, source):
     return w, blur(weight*goal,.12)/np.maximum(w,.001), r, blur(reuse*curl,.045)/np.maximum(r,.001), ratio
 
 
-def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anatomical=False, hold_lock=False, preserve_source=False, changed_notes=None, calm_arm=False, articulate=False, natural_hand=False, v5_plan=None, v6_plan=None):
+def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anatomical=False, hold_lock=False, preserve_source=False, changed_notes=None, calm_arm=False, articulate=False, natural_hand=False, v5_plan=None):
     """hss/Xs: {'L','R'} HandSolver and initial DOF frames (nf, 29). Returns refined {'L','R'} DOF frames (numpy)."""
     dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     c0 = time.perf_counter()
-    use_v6_losses = bool(LOSSES_V6 and isinstance(v6_plan, dict) and not preserve_source)
-    if use_v6_losses and dev.type == 'cuda':
-        torch.cuda.reset_peak_memory_stats(dev)
     sides = [s for s in ('L', 'R') if s in Xs]
     Xs = {s: Xs[s].copy() for s in sides}
     nf = len(times)
@@ -636,7 +631,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             wh1 = torch.einsum('nkij,nkj->nki', R_abs, he1)
             k_lo = torch.minimum(wc0 - wh0, wc1 - wh1)
             k_hi = torch.maximum(wc0 + wh0, wc1 + wh1)
-        slot_black = T(np.isin((kidx+21)%12,(1,3,6,8,10)),torch.bool) if (motion_profile.CLEAR_N7 or PRED_CLEAR_V5 or SOFT_BK_GRAZE_V5 or use_v6_losses) else None
+        slot_black = T(np.isin((kidx+21)%12,(1,3,6,8,10)),torch.bool) if (motion_profile.CLEAR_N7 or PRED_CLEAR_V5 or SOFT_BK_GRAZE_V5) else None
         return dict(valid=T(valid, torch.bool), R=R_t, o=o_t, slot_black=slot_black,
                     pc=pc_t, ph=ph_t, pt=pt_t, k_lo=k_lo, k_hi=k_hi,
                     sk_s=T(sk_s, torch.bool), sk_t=T(ownk, torch.bool), K=K)
@@ -1388,7 +1383,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 press_m = np.where(
                     is_sph,
                     np.where(pf == 0, PRESS_MARGIN_MM, -1.5),
-                    np.where(pf == 0, -1.8, 0.0 if use_v6_losses else -0.2),
+                    np.where(pf == 0, -1.8, -0.2),
                 )
                 _xt = {t_.strip() for t_ in os.environ.get('KEYTYR_EXP', '').split(',') if t_.strip()}   # exact tokens so 'restv1'/'norestpose' never trigger 'rest'
                 free_key_marg = 0.3 if 'rest2' in _xt else 0.0 if 'rest' in _xt else IDLE_GAP_MM if IDLE_GAP else KEY_MARGIN_MM
@@ -1404,52 +1399,10 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                 Fw[:, [8 + f, 13 + 3 * f, 14 + 3 * f, 15 + 3 * f]] = free[:, f:f + 1]
             Fw[:, 28] = free[:, 0]
             data[s]['Fw'] = T(Fw)
-            if not use_v6_losses:
-                free_sig = min(FREE_SIGMA, 3.0) if (PLAY_V2 and not preserve_source) else FREE_SIGMA
-                if free_sig > 0:
-                    blur_w = Fw * data[s]['focus_w'].cpu().numpy()[:, None] if (hold_lock and preserve_source) else Fw
-                    Xs[s] = Xs[s] + blur_w * (gaussian_filter1d(Xs[s], free_sig, axis=0, mode='nearest') - Xs[s])
-            if use_v6_losses:
-                import hand_anatomy as ha
-                import v6_losses as v6l
-                vp6 = v6_plan.get(s)
-                play_h6 = ha.make_play_home(hs)
-                sh_x6 = -0.223 if s == 'L' else 0.153
-                w_xyz6 = vp6.wrist_xyz if (vp6 is not None and vp6.active) else Xs[s][:, :3]
-                wyaw6 = np.clip(-0.58 * np.arctan2(w_xyz6[:, 0] - sh_x6, 0.406), -0.34, 0.34)
-                pip_idx6 = [int(np.flatnonzero((hs.sph_f == f_i) & (hs.sph_j == 1))[0]) for f_i in range(1, 5)]
-                dip_idx6 = [int(np.flatnonzero((hs.sph_f == f_i) & (hs.sph_j == 2))[0]) for f_i in range(1, 5)]
-                bk_ids6 = [k_i for k_i in range(88) if (k_i + 9) % 12 in (1, 3, 6, 8, 10)]
-                bk_front6 = float(max(kb.rest_pos[k_i, 2] + kb.prim_c[k_i, 0, 2] + kb.prim_h[k_i, 0, 2] for k_i in bk_ids6))
-                bk_top6 = float(max(kb.rest_pos[k_i, 1] + kb.prim_c[k_i, 0, 1] + kb.prim_h[k_i, 0, 1] for k_i in bk_ids6))
-                wsm6 = np.ones(29, dtype=np.float32); wsm6[:3] = 3.0; wsm6[3:8] = 3.5; wsm6[8:13] = 2.2
-                data[s].update(
-                    v6_st=v6l.build_v6_static_tensors(dev, s, hand_anatomy=ha),
-                    v6_pip_idx=torch.tensor(pip_idx6, dtype=torch.long, device=dev),
-                    v6_dip_idx=torch.tensor(dip_idx6, dtype=torch.long, device=dev),
-                    v6_not_press_25=T((own[s][:, 1:5] < 0).astype(np.float32)),
-                    v6_busy_th=T((own[s][:, 0] >= 0).astype(np.float32)),
-                    v6_oct_lock=T(vp6.oct_lock if (vp6 is not None and vp6.active) else np.zeros(nf, dtype=np.float32)),
-                    v6_wx=T(w_xyz6[:, 0] * 1000.0),
-                    v6_wy=T(w_xyz6[:, 1] * 1000.0),
-                    v6_wz=T(w_xyz6[:, 2] * 1000.0),
-                    v6_wroll=T(np.rad2deg(play_h6[5] + (vp6.wrist_roll if (vp6 is not None and vp6.active) else 0.0))),
-                    v6_wflex=T(np.rad2deg(play_h6[6] + (vp6.wrist_flex if (vp6 is not None and vp6.active) else 0.0))),
-                    v6_wdev=T(np.rad2deg(play_h6[7] + (vp6.wrist_dev if (vp6 is not None and vp6.active) else 0.0))),
-                    v6_wyaw=T(np.rad2deg(wyaw6)),
-                    v6_wpitch=T(np.full(nf, np.rad2deg(play_h6[4]), dtype=np.float32)),
-                    v6_wrist_stiff=T(vp6.wrist_stiff if (vp6 is not None and vp6.active) else np.ones(nf, dtype=np.float32)),
-                    v6_mcp_tgt=T(vp6.mcp_tgt if (vp6 is not None and vp6.active) else np.tile([4.5, 15.5, 15.5, 16.5, 17.0], (nf, 1))),
-                    v6_pip_tgt=T(vp6.pip_tgt if (vp6 is not None and vp6.active) else np.tile([9.0, 15.5, 16.0, 16.5, 16.0], (nf, 1))),
-                    v6_dip_bias=T(vp6.dip_bias if (vp6 is not None and vp6.active) else np.zeros((nf, 5), dtype=np.float32)),
-                    v6_mem_mask=T(vp6.mem_mask if (vp6 is not None and vp6.active) else np.zeros((nf, 5), dtype=np.float32)),
-                    v6_bk_front=bk_front6,
-                    v6_bk_top=bk_top6,
-                    v6_wsm=T(wsm6)[None, :],
-                    fmarg=FINGER_MARGIN_LOCK_MM if hold_lock else FINGER_MARGIN_MM,
-                    v5_dip_free=True,
-                    v5_dip_bias=T((vp6.dip_bias if (vp6 is not None and vp6.active) else np.zeros((nf, 5), dtype=np.float32)) * DEG),
-                )
+            free_sig = min(FREE_SIGMA, 3.0) if (PLAY_V2 and not preserve_source) else FREE_SIGMA
+            if free_sig > 0:
+                blur_w = Fw * data[s]['focus_w'].cpu().numpy()[:, None] if (hold_lock and preserve_source) else Fw
+                Xs[s] = Xs[s] + blur_w * (gaussian_filter1d(Xs[s], free_sig, axis=0, mode='nearest') - Xs[s])
             if hold_lock:
                 data[s]['v_dyn'] = torch.zeros(len(si), dtype=torch.long, device=dev)
         if len(sides) == 2 and hold_lock and preserve_source and 'L' in sph_src_by_side and 'R' in sph_src_by_side:
@@ -1470,7 +1423,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         Xs_init = Xs[s].copy()
         z0_np = Xs[s].copy()
         air_leap = np.zeros(nf, bool)
-        if calm_arm and not use_v6_losses:
+        if calm_arm:
             arm_sm, wy_sm = calm_ref[s]
             blend = data[s]['focus_w'].cpu().numpy() if (hold_lock and preserve_source) else np.ones(nf)
             if PHRASE_PLAN_V5 and 'v5_wxyz' in data[s] and not preserve_source:
@@ -1506,7 +1459,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                         z0_np[i:j, :3] = interp
                         air_leap[i:j] = True
                 i = j
-        if natural_hand and not use_v6_losses:
+        if natural_hand:
             fw_np = data[s]['Fw'].cpu().numpy()
             foc = (data[s]['focus_w'].cpu().numpy() > 0.5)[:, None] if (hold_lock and preserve_source) else np.ones((nf, 1), bool)
             ch_m = changed_masks[s]
@@ -1849,22 +1802,19 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         if not keep.any():
             return None
         a_free_bk = None
-        a_free_pt = None
-        if (SOFT_BK_GRAZE_V5 or use_v6_losses) and (d['slot_black'] is not None) and ('free_pt' in d):
+        if SOFT_BK_GRAZE_V5 and (d['slot_black'] is not None) and ('free_pt' in d):
             a_free_bk = (d['slot_black'][sl][an, ak] & d['free_pt'][sl][an, aq])[keep]
-        if use_v6_losses and ('free_pt' in d):
-            a_free_pt = d['free_pt'][sl][an, aq][keep]
         return (
             an[keep], aq[keep], an[keep] * pts.shape[1] + aq[keep], ao[keep], aR[keep],
             pc[keep, 0], ph[keep, 0], pt[keep, 0],
             pc[keep, 1], ph[keep, 1], pt[keep, 1],
-            arad[keep], amarg[keep], a_free_bk, a_free_pt,
+            arad[keep], amarg[keep], a_free_bk,
         )
 
     def key_pen_active(pts, act):
         if act is None:
             return pts.sum() * 0.0
-        an, aq, flat_idx, ao, aR, pc0, ph0, pt0, pc1, ph1, pt1, arad, amarg, a_free_bk, _a_free_pt = act
+        an, aq, flat_idx, ao, aR, pc0, ph0, pt0, pc1, ph1, pt1, arad, amarg, a_free_bk = act
         p = pts.reshape(-1, 3)[flat_idx]
         loc = torch.bmm((p - ao).unsqueeze(1), aR).squeeze(1)
         sd = torch.minimum(_box_sd(loc, pc0, ph0, pt0), _box_sd(loc, pc1, ph1, pt1)) - arad
@@ -2723,50 +2673,11 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         d_s = data[s]
         return full_x(Z_in, scale_t, th[s].ratio, dip_free=bool(d_s.get('v5_dip_free', False)), dip_bias=d_s.get('v5_dip_bias'))
 
-    def _body_pen_v6(sph_b, pw_b, mid_sph_b, r_b, act_b, nf_b):
-        if not body:
-            return sph_b.sum() * 0.0
-        bmarg = 2.5
-        if act_b is not None:
-            bf, bm = act_b
-            if bf.numel() > 0:
-                bd_pen = torch.relu(bmarg - _body_sd_all(sph_b[bf], r_b) * 1000.0)
-                bd_wr_pen = torch.relu(bmarg - _body_sd_all(pw_b[bf], 0.022) * 1000.0)
-                b_ov = torch.maximum(bd_pen.amax(dim=1), bd_wr_pen)
-                n_bov = (b_ov.detach() > 0).float().sum().clamp(min=4.0)
-                lb = (0.5 * bd_pen.pow(2).sum() + 2.0 * bd_wr_pen.pow(2).sum()) / nf_b \
-                    + 1.5 * torch.nn.functional.huber_loss(b_ov, torch.zeros_like(b_ov), delta=5.0, reduction='sum') / n_bov
-            else:
-                lb = sph_b.sum() * 0.0
-            if bm is not None and bm.numel() > 0:
-                lb = lb + 0.5 * torch.relu(bmarg - _body_sd_all(mid_sph_b[bm], r_b) * 1000.0).pow(2).sum() / nf_b
-            return lb
-        bd_pen = torch.relu(bmarg - _body_sd_all(sph_b, r_b) * 1000.0)
-        bd_m_pen = torch.relu(bmarg - _body_sd_all(mid_sph_b, r_b) * 1000.0) if mid_sph_b.shape[0] > 0 else sph_b.sum() * 0.0
-        bd_wr_pen = torch.relu(bmarg - _body_sd_all(pw_b, 0.022) * 1000.0)
-        b_ov = torch.maximum(bd_pen.amax(dim=1), bd_wr_pen)
-        n_bov = (b_ov.detach() > 0).float().sum().clamp(min=4.0)
-        return (0.5 * bd_pen.pow(2).sum() + (0.5 * bd_m_pen.pow(2).sum() if mid_sph_b.shape[0] > 0 else 0.0) + 2.0 * bd_wr_pen.pow(2).sum()) / nf_b \
-            + 1.5 * torch.nn.functional.huber_loss(b_ov, torch.zeros_like(b_ov), delta=5.0, reduction='sum') / n_bov
-
-    v6_helpers = {
-        'tau_mm': TAU_MM,
-        'own_key_allow_mm': OWN_KEY_ALLOW_MM,
-        'key_pen': key_pen,
-        'box_sd': _box_sd,
-        'body_pen': _body_pen_v6,
-        'finger_pen_active': finger_pen_active,
-        'distal_curl_deg': distal_curl_deg,
-    }
-    if use_v6_losses:
-        import v6_losses as _v6l_mod
-    else:
-        _v6l_mod = None
     dt_step = float(times[1] - times[0]) if nf > 1 else (1.0 / 60.0)
 
     def _run_step(log_flag):
         opt.zero_grad(set_to_none=False)
-        total, parts, phys_agg, geo, mid_geo = 0, {}, {}, {}, {}
+        total, parts, geo, mid_geo = 0, {}, {}, {}
         for s in sides:
             X = _full_x_side(s, Z[s])
             sph, tip_c, sub, ext = th[s].geometry(X, extra=True, need_tips=False)
@@ -2780,18 +2691,6 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     mid = (X.new_zeros((0, len(th[s].r), 3)), None, X.new_zeros((0, 5, th[s].tip_sub.shape[1], 3)))
             geo[s] = sph
             mid_geo[s] = mid[0]
-            if use_v6_losses:
-                s_tot, s_parts, s_phys = _v6l_mod.compute_v6_losses(
-                    s, X, Z[s], Z0[s], sph, tip_c, sub, mid, ext, data[s], th[s], dt_step,
-                    act=None if EXACT_FULL else act_side[s], exact_full=EXACT_FULL, helpers=v6_helpers, log=log_flag,
-                )
-                total = total + s_tot
-                if log_flag:
-                    for k, v in s_parts.items():
-                        parts[k] = parts.get(k, 0.0) + v
-                    for k, v in s_phys.items():
-                        phys_agg[k] = max(phys_agg.get(k, 0.0), v)
-                continue
             L = losses(s, X, Z[s], sph, tip_c, sub, mid, ext, act=None if EXACT_FULL else act_side[s], log=log_flag)
             for k, v in L.items():
                 if k == 'prior':
@@ -3020,17 +2919,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             if prev_loss is not None and it >= 350 and it < n_it - 10:
                 rel_drop = (prev_loss - tot_val) / max(prev_loss, 1e-6)
                 thresh = 0.008 if (it - prev_it) <= 50 else 0.015
-                if use_v6_losses:
-                    # Physical-unit mm early stopping (Orchestrator Section 4.5): NEVER stop when rel_drop < 0!
-                    if (0.0 <= rel_drop < thresh
-                            and phys_agg.get('contact_p95_mm', 99.0) < 1.35
-                            and phys_agg.get('contact_max_mm', 99.0) <= 3.0
-                            and phys_agg.get('keys_max_pen_mm', 99.0) < 1.50
-                            and phys_agg.get('hands_max_pen_mm', 0.0) < 0.50):
-                        if not quiet:
-                            print(f'  refine {it:4d} converged early (loss {tot_val:.3f}, drop {100*rel_drop:.2f}%, phys {phys_agg})', flush=True)
-                        break
-                elif (rel_drop < thresh and parts.get('contact', 99.0) < 8.0
+                if (rel_drop < thresh and parts.get('contact', 99.0) < 8.0
                         and parts.get('keys', 99.0) < 2.0 and parts.get('hands', 0.0) < 0.15):
                     if not quiet:
                         print(f'  refine {it:4d} converged early (loss {tot_val:.3f}, drop {100*rel_drop:.2f}%)', flush=True)
@@ -3043,16 +2932,6 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
     if not quiet:
         print(f'  refine: {it + 1} iterations, {nf} frames x {len(sides)} hands on {dev}, {time.perf_counter() - c0:.1f} s', flush=True)
     hist.append(('wallS', round(time.perf_counter() - c0, 1), str(dev)))
-    if use_v6_losses:
-        peak_mb = round(torch.cuda.max_memory_allocated(dev) / (1024.0 ** 2), 1) if dev.type == 'cuda' else 0.0
-        hist.append(('v6Telemetry', {
-            'iters': int(it + 1),
-            'graphCaptures': int(graph_captures),
-            'graphReplays': int(graph_replays),
-            'graphFallbacks': int(graph_fallbacks),
-            'peakVramMB': peak_mb,
-            'exactFull': bool(EXACT_FULL),
-        }))
     return out, hist
 
 
@@ -3121,13 +3000,7 @@ def _slice_v5_plan(v5_plan, a, b):
     return out
 
 
-def _slice_v6_plan(v6_plan, a, b):
-    if not isinstance(v6_plan, dict):
-        return None
-    return {s: (vp.slice(a, b) if (vp is not None and vp.active) else vp) for s, vp in v6_plan.items()}
-
-
-def refine(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anatomical=False, hold_lock=False, preserve_source=False, changed_notes=None, calm_arm=False, articulate=False, natural_hand=False, v5_plan=None, v6_plan=None):
+def refine(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anatomical=False, hold_lock=False, preserve_source=False, changed_notes=None, calm_arm=False, articulate=False, natural_hand=False, v5_plan=None):
     """Refine in overlapping time windows of CHUNK frames (VRAM bound); overlaps are linearly cross-faded."""
     nf = len(times)
     n_it = iters or ITERS
@@ -3139,7 +3012,7 @@ def refine(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anat
             if not quiet:
                 print(f'  refine: 0 active notes in {nf} frames, skipped (0.0 s)', flush=True)
             return {s: Xs[s].copy() for s in Xs}, [('silentSkip', nf), ('wallS', 0.0, 'skip')]
-        return _refine_window(hss, Xs, sch, kb, times, quiet, n_it, planned, anatomical, hold_lock, preserve_source, changed_notes, calm_arm, articulate, natural_hand, v5_plan=v5_plan, v6_plan=v6_plan)
+        return _refine_window(hss, Xs, sch, kb, times, quiet, n_it, planned, anatomical, hold_lock, preserve_source, changed_notes, calm_arm, articulate, natural_hand, v5_plan=v5_plan)
     out = {s: np.zeros_like(Xs[s], dtype=float) for s in Xs}
     wsum = np.zeros(nf)
     hist, c0 = [], time.perf_counter()
@@ -3153,7 +3026,7 @@ def refine(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=False, anat
             r, h = {s: Xs[s][a:b].copy() for s in Xs}, [('silentSkip', b - a), ('wallS', 0.0, 'skip')]
             tag = 'silent skip, '
         else:
-            r, h = _refine_window(hss, {s: Xs[s][a:b] for s in Xs}, sch, kb, times[a:b], quiet, n_it, planned, anatomical, hold_lock, preserve_source, changed_notes, calm_arm, articulate, natural_hand, v5_plan=_slice_v5_plan(v5_plan, a, b), v6_plan=_slice_v6_plan(v6_plan, a, b))
+            r, h = _refine_window(hss, {s: Xs[s][a:b] for s in Xs}, sch, kb, times[a:b], quiet, n_it, planned, anatomical, hold_lock, preserve_source, changed_notes, calm_arm, articulate, natural_hand, v5_plan=_slice_v5_plan(v5_plan, a, b))
             tag = ''
         for s in r:
             out[s][a:b] += w[:, None] * r[s]

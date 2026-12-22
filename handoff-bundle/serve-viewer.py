@@ -1085,8 +1085,6 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                     raise ValueError(f'Invalid handEngine: {req_eng!r}; expected one of {motion_profile.VALID_ENGINES}')
                 if req_sty and req_sty not in motion_profile.VALID_STYLES:
                     raise ValueError(f'Invalid performanceStyle: {req_sty!r}; expected one of {motion_profile.VALID_STYLES}')
-                if req_eng == 'v6' and req_sty and req_sty != motion_profile.DEFAULT_STYLE:
-                    raise ValueError(f"Engine 'v6' does not support performanceStyle={req_sty!r}; leave unset or use '{motion_profile.DEFAULT_STYLE}'")
                 effective_eng = req_eng or motion_profile.DEFAULT_ENGINE
                 raw_name = str(req.get('name') or 'studio-edit')
                 base_name = re.sub(r'[^a-zA-Z0-9_-]+', '-', raw_name).strip('-')[:24] or 'studio-edit'

@@ -544,10 +544,9 @@ def retarget_file(export, name=None, out='runs-generator/out-hthesia', do_eval=T
                     print(f'  leaps: {len(early)} notes released early (id, seconds): {early}', flush=True)
         Xs = hand_path.apply(Xs, path)
     v5_plan = d.get('_v5_plan') if isinstance(d, dict) else None
-    v6_plan = d.get('_v6_plan') if isinstance(d, dict) else None
     if refine:
         from gpu_refine import refine as gpu_refine_
-        Xs, refine_hist = gpu_refine_(hss, Xs, sch, kb, times, quiet, iters=iters, planned=PLAN_PATH, anatomical=anatomical, hold_lock=hold_lock, calm_arm=calm_arm, articulate=articulate, natural_hand=natural_hand, v5_plan=v5_plan, v6_plan=v6_plan)
+        Xs, refine_hist = gpu_refine_(hss, Xs, sch, kb, times, quiet, iters=iters, planned=PLAN_PATH, anatomical=anatomical, hold_lock=hold_lock, calm_arm=calm_arm, articulate=articulate, natural_hand=natural_hand, v5_plan=v5_plan)
     anchor_sets = {}
     for s in ('L', 'R'):
         X, vi, hs = Xs[s], vis[s], hss[s]
@@ -588,8 +587,7 @@ def retarget_file(export, name=None, out='runs-generator/out-hthesia', do_eval=T
               'metadata': dict({'rigRevision': overlay['rigRevision'], 'keyboardRevision': kb.revision, 'source': str(export) if isinstance(export, (str, Path)) else 'in-memory export',
                            'dofNames': list(DOF_NAMES), 'settings': {'generator': 'own_gen.py (pure code)' if is_own else 'hand-thesia-3d retarget', 'rig': rig, 'anatomicalRefinement': bool(anatomical and refine), 'holdLock': bool(hold_lock and refine), 'calmArm': bool(calm_arm and refine), 'articulateRepeats': bool(articulate and refine), 'naturalHand': bool(natural_hand and refine), 'anticipatePose': anticipate, 'allowRestrike': allow_restrike, 'fitPad': fit_pad, 'clearFreePads': clear_free, 'stabilizeHolds': stabilize_holds, 'physicalTravelReleases': travel_releases, 'restrikeAudioPolicy': 'preserve_source_off', 'anticipationResult': anticipation_result}},
                            **({'planAdvisories': d['planAdvisories']} if d.get('planAdvisories') else {}),
-                           **({'v5Plan': {s: v5_plan[s]['stats'] for s in v5_plan if v5_plan[s].get('active')}} if v5_plan else {}),
-                           **({'v6Plan': {s: v6_plan[s].stats for s in v6_plan if v6_plan[s].active}} if v6_plan else {})),
+                           **({'v5Plan': {s: v5_plan[s]['stats'] for s in v5_plan if v5_plan[s].get('active')}} if v5_plan else {})),
               't0': t0, 'step': 1 / fps, 'frameCount': nf, 'rootTranslationM': kb.layout['handSceneTranslationM'], 'hands': out_hands,
               'keys': {'ids': [f'Key{k + 21}' for k in key_idx],
                        'anglesRad': np.round(key_angles_rad, 6).tolist(),

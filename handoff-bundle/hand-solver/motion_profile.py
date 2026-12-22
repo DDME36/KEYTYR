@@ -23,23 +23,10 @@ notorsosway, torsosway, noulnarcap, ulnarcap, nobakedsustain, bakedsustain).
 """
 import os
 
-VALID_ENGINES = ('classic', 'v2', 'v3', 'v4', 'v4.1', 'v5', 'v6', 'lookahead')
+VALID_ENGINES = ('classic', 'v2', 'v3', 'v4', 'v4.1', 'v5', 'lookahead')
 DEFAULT_ENGINE = 'v2'
 VALID_STYLES = ('soft', 'classical', 'bold')
 DEFAULT_STYLE = 'classical'
-V6_ALLOWED_TOKENS = frozenset({
-    'playv6', 'noplayv6',
-    'fingeringv6', 'nofingeringv6',
-    'plannerv6', 'noplannerv6',
-    'routev6', 'noroutev6',
-    'lossesv6', 'nolossesv6',
-    'strictstage3v6', 'nostrictstage3v6',
-    'norestpose', 'noarmangle',
-    'restv5', 'norestv5',
-    'torsosway', 'notorsosway',
-    'ulnarcap', 'noulnarcap',
-    'bakedsustain', 'nobakedsustain',
-})
 
 STYLE_SCALES = {
     'soft': {
@@ -109,24 +96,6 @@ def load_profile(env=None):
     if style not in VALID_STYLES:
         raise ValueError(f'Unknown KEYTYR_STYLE={style!r}; expected one of {VALID_STYLES}')
     tokens = parse_tokens(src.get('KEYTYR_EXP', ''))
-    is_v6 = engine == 'v6'
-    if is_v6:
-        # Allow the 8 v4.1-only opt-in tokens to resolve cleanly to False in load_profile()
-        # (preserving the existing test_engine_v41.py contract across VALID_ENGINES);
-        # run-own-pipeline.py / serve-viewer.py still reject them at CLI/API boundaries.
-        v41_probe_tokens = frozenset((
-            'anchorslipv411', 'flown7', 'archn7', 'placen7',
-            'stayn7', 'routen7', 'clearn7', 'planslotn7',
-        ))
-        bad_tokens = tokens - V6_ALLOWED_TOKENS - v41_probe_tokens
-        if bad_tokens:
-            raise ValueError(
-                f"Unsupported KEYTYR_EXP token(s) for engine 'v6': {sorted(bad_tokens)}; "
-                f"supported: {sorted(V6_ALLOWED_TOKENS)}"
-            )
-        raw_touch = (src.get('KEYTYR_TOUCH') or '').strip().lower()
-        if raw_touch and raw_touch != 'off':
-            raise ValueError(f"Engine 'v6' does not support legacy KEYTYR_TOUCH={raw_touch!r}; leave unset or set 'off'")
     is_v5 = engine == 'v5'
     is_v41_exact = engine == 'v4.1'
     is_v41 = engine in ('v4.1', 'v5')
@@ -149,32 +118,23 @@ def load_profile(env=None):
     knuckle = _flag(tokens, True, off=('noknuckle',))
     flat_pip = 14.0 if 'flat2' in tokens else (8.0 if ('flat1' in tokens or biomech) else 0.0)
 
-    # V2 extensions — off in classic/lookahead/v6 unless explicitly opted in via KEYTYR_EXP.
-    # Shared non-loss biomechanics (REST_V2, TORSO_SWAY, ULNAR_CAP_V2, SPLAY_CAP_V2, BAKED_SUSTAIN_MODE)
-    # are explicitly enabled for v6 so v6 decouples from V2-V5 loss soup without reverting to classic limits.
-    play_v6 = biomech and _flag(tokens, is_v6, on=('playv6',), off=('noplayv6',))
-    fingering_v6 = _flag(tokens, is_v6, on=('fingeringv6',), off=('nofingeringv6',))
-    planner_v6 = play_v6 and _flag(tokens, True, on=('plannerv6',), off=('noplannerv6',))
-    route_v6 = play_v6 and _flag(tokens, True, on=('routev6',), off=('noroutev6',))
-    losses_v6 = play_v6 and _flag(tokens, True, on=('lossesv6',), off=('nolossesv6',))
-    strict_stage3_v6 = play_v6 and _flag(tokens, True, on=('strictstage3v6',), off=('nostrictstage3v6',))
-
+    # V2 extensions — off in classic/lookahead unless explicitly opted in via KEYTYR_EXP.
     play_v2 = biomech and _flag(tokens, is_v2, on=('playv2',), off=('noplayv2',))
     rotate_v2 = play_v2 and _flag(tokens, True, off=('norotate',))
     touch_v2 = play_v2 and _flag(tokens, True, off=('notouchmix',))
     vary_v2 = play_v2 and _flag(tokens, True, off=('novary',))
     wrist_lead_v2 = play_v2 and _flag(tokens, True, off=('nowristlead',))
-    splay_cap_v2 = (play_v2 or play_v6) and _flag(tokens, True, off=('nosplaycap',))
+    splay_cap_v2 = play_v2 and _flag(tokens, True, off=('nosplaycap',))
     slot_safe = play_v2 and _flag(tokens, True, off=('noslotsafe',))
-    rest_v2 = restpose and _flag(tokens, is_v2 or is_v6, on=('restv2',), off=('restv1',))
-    torso_sway = armangle and _flag(tokens, is_v2 or is_v6, on=('torsosway',), off=('notorsosway',))
-    ulnar_cap_v2 = _flag(tokens, is_v2 or is_v6, on=('ulnarcap',), off=('noulnarcap',))
+    rest_v2 = restpose and _flag(tokens, is_v2, on=('restv2',), off=('restv1',))
+    torso_sway = armangle and _flag(tokens, is_v2, on=('torsosway',), off=('notorsosway',))
+    ulnar_cap_v2 = _flag(tokens, is_v2, on=('ulnarcap',), off=('noulnarcap',))
     if 'nobakedsustain' in tokens:
         baked_sustain_mode = 'off'
     elif 'bakedsustain' in tokens:
         baked_sustain_mode = 'on'
     else:
-        baked_sustain_mode = 'auto' if (play_v2 or play_v6) else 'off'
+        baked_sustain_mode = 'auto' if play_v2 else 'off'
 
     # V3 extensions — off in classic/v2/lookahead unless explicitly opted in via KEYTYR_EXP.
     play_v3 = play_v2 and _flag(tokens, is_v3, on=('playv3',), off=('noplayv3',))
@@ -221,7 +181,7 @@ def load_profile(env=None):
     anti_scissor_v5 = play_v5 and _flag(tokens, True, on=('antiscissorv5',), off=('noantiscissorv5',))
     octave_lock_v5 = play_v5 and _flag(tokens, True, on=('octavelockv5',), off=('nooctavelockv5',))
     soft_bk_graze_v5 = play_v5 and _flag(tokens, True, on=('softbkgrazev5',), off=('nosoftbkgrazev5',))
-    rest_v5 = restpose and _flag(tokens, is_v5 or is_v6, on=('restv5',), off=('norestv5', 'restv1', 'restv2'))
+    rest_v5 = restpose and _flag(tokens, is_v5, on=('restv5',), off=('norestv5', 'restv1', 'restv2'))
     # Phase 4 forbids decorative sine-wave illusions of naturalness: disable VARY_V2 by default when ARTIC_MEMORY_V5 is on.
     if artic_memory_v5 and 'vary' not in tokens:
         vary_v2 = False
@@ -234,7 +194,6 @@ def load_profile(env=None):
         'IS_V4': is_v4,
         'IS_V41': is_v41,
         'IS_V5': is_v5,
-        'IS_V6': is_v6,
         'LOOKAHEAD': lookahead,
         'EXP_TOKENS': tokens,
         'BIOMECH': biomech,
@@ -297,12 +256,6 @@ def load_profile(env=None):
         'OCTAVE_LOCK_V5': octave_lock_v5,
         'SOFT_BK_GRAZE_V5': soft_bk_graze_v5,
         'REST_V5': rest_v5,
-        'PLAY_V6': play_v6,
-        'FINGERING_V6': fingering_v6,
-        'PLANNER_V6': planner_v6,
-        'ROUTE_V6': route_v6,
-        'LOSSES_V6': losses_v6,
-        'STRICT_STAGE3_V6': strict_stage3_v6,
     }
 
 
@@ -321,8 +274,4 @@ def as_dict():
 
 def touch_style():
     raw = (os.environ.get('KEYTYR_TOUCH') or '').strip().lower()
-    if globals().get('IS_V6'):
-        if raw and raw != 'off':
-            raise ValueError(f"Engine 'v6' does not support legacy KEYTYR_TOUCH={raw!r}; leave unset or set 'off'")
-        return 'off'
     return raw or ('natural' if LOOKAHEAD else 'off')

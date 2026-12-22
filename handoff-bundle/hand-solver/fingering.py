@@ -204,8 +204,7 @@ def _settle_split(notes, side):
 
 def own(hps, pitches, f):
     c = 0.0
-    v2 = motion_profile.PLAY_V2 or motion_profile.PLAY_V6
-    v6f = motion_profile.FINGERING_V6
+    v2 = motion_profile.PLAY_V2
     for i in range(len(f) - 1):
         d = hps[i + 1] - hps[i]
         mx = SPAN.get(f[i] * 10 + f[i + 1], 0)
@@ -277,10 +276,7 @@ def own(hps, pitches, f):
                 c += 0.4
     for i, p in enumerate(pitches):
         if is_black(p):   # "no thumb on black keys" is a scale rule; block chords put the thumb there routinely
-            if v6f:
-                c += (0.3 if chord else 7.5) if f[i] == 1 else 0 if chord else 1.6 if f[i] == 5 else 0
-            else:
-                c += (0.3 if chord else 2.8) if f[i] == 1 else 0 if chord else 0.8 if f[i] == 5 else 0
+            c += (0.3 if chord else 2.8) if f[i] == 1 else 0 if chord else 0.8 if f[i] == 5 else 0
         if f[i] == 4:
             c += 0.5
         if f[i] == 5:
@@ -357,13 +353,6 @@ def trans(a, b):
         # ending an arpeggio on the thumb: Titanic 25 s, left hand E2-B2-E3 got 4-1-3 with a crossing instead of 5-2-1).
         # (fades from 0.3 s to 1 s: at 0.34 s a fully faded cost gave 5-1-1, the thumb hopping from B2 to E3)
         c += 24.0 * max(0.0, 0.18 - gap) / 0.18
-        if motion_profile.FINGERING_V6:
-            # Penalize lazy same-finger hops across close intervals (<=4 st) or thumb onto black keys,
-            # while permitting genuine slow hand relocations on wide white-key leaps (>=5 st, >=0.45s).
-            slow = max(0.28, 1.0 - min(1.0, max(0.0, (gap - 0.50) / 0.80)))
-            leap_relax = 0.45 if (abs(d) >= 5 and gap >= 0.42 and not is_black(abs(yp))) else 1.0
-            bk_hop = 3.5 if (xf == 1 and is_black(abs(yp))) else 0.0   # abs(yp): LH hps are negated!
-            return c + (5.2 * slow * leap_relax) + bk_hop + SAME_FINGER_FAST * max(0.0, SAME_FINGER_S - gap) / SAME_FINGER_S
         slow = max(0.15, 1.0 - min(1.0, max(0.0, (gap - 0.3) / 0.7)))
         return c + 3 * slow + SAME_FINGER_FAST * max(0.0, SAME_FINGER_S - gap) / SAME_FINGER_S
     # crossings: non-thumb crossings & 4/5-over-1 are avoided unless genuinely slow; thumb-under 2 raised to prevent 2-1-2-1 crab-walk
@@ -372,23 +361,14 @@ def trans(a, b):
     if 1 not in (xf, yf):
         return c + 6.0 + 12.0 * nt_fade
     if 5 in (xf, yf):
-        if motion_profile.FINGERING_V6:
-            return c + 1.5 + 26.5 * five_fade   # continuous ramp (zero discontinuity cliff) blocking 1<->5 inversions
         return c + 1.5 + 14.0 * five_fade
     jump4 = (5.5 * (1.0 - min(1.0, max(0.0, (gap - 0.15) / 0.40)))) if (4 in (xf, yf) and abs(d) >= 4) else 0.0
-    wide_cross_v6 = (2.4 * max(0, abs(d) - 2)) if motion_profile.FINGERING_V6 else 0.0
-    # Large interval after a detached thumb: allow relocating the arm
-    # instead of forcing the same thumb to jump to another black key.
-    if xf == 1 and yf in (2, 3) and abs(d) >= 7 and is_black(abs(yp)):
-        wide_cross_v6 *= max(0., min(1., (.36 - gap) / .15))
     if d > 0:
         # the thumb passes under 2-4, most easily under 3; under 4 the hand had to swing during the held 4 and dragged it 13 mm
         # off its key (classical 023, left hand, 2026-11-21)
-        return c + 1.5 + wide_cross_v6 + tight * (4.2 if xf == 2 else 1.8 if xf == 3 else 4.5) + jump4
+        return c + 1.5 + tight * (4.2 if xf == 2 else 1.8 if xf == 3 else 4.5) + jump4
     # a finger crossing over the thumb: 3 is natural, 2 and 4 harder
-    if motion_profile.FINGERING_V6 and yf == 4:
-        return c + 2.5 + wide_cross_v6 + (6.8 * five_fade) + jump4
-    return c + 1.5 + wide_cross_v6 + tight * (1.8 if yf == 3 else 4.2 if yf == 2 else 3.5) + jump4
+    return c + 1.5 + tight * (1.8 if yf == 3 else 4.2 if yf == 2 else 3.5) + jump4
 
 
 def _future_reach(groups, index, hps, options):
@@ -477,7 +457,7 @@ def plan_hand(notes, side, hold_tolerance=HOLD_EPS, *, allow_letgo=True, forbidd
                             elif dt_on < 0.10 and free_on < need_s:
                                 c += 25.0 * (need_s - free_on) * min(d_st, 6)
                 if clash:
-                    if motion_profile.PLAY_V2 or motion_profile.PLAY_V6:
+                    if motion_profile.PLAY_V2:
                         # A held finger that cannot physically coexist with the new chord (>12 st away or >=10 st wide chord)
                         # lets go cleanly under the pedal instead of forcing an impossible non-thumb stretch like 4-5 on an octave.
                         new_span = (max(hps) - min(hps)) if hps else 0

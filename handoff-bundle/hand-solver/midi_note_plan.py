@@ -653,7 +653,7 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None, baked_sustain=Fa
         idx_h = sorted([i for i in range(len(notes)) if pre_hand[i] == s], key=lambda i: (notes[i]['start'], notes[i]['pitch']))
         start_map = [n['start'] for n in notes]
         cgroups = _group_by_chord(idx_h, start_map)
-        if motion_profile.LOOKAHEAD or motion_profile.PLAY_V2 or motion_profile.PLAY_V6:
+        if motion_profile.LOOKAHEAD or motion_profile.PLAY_V2:
             if motion_profile.LOOKAHEAD:
                 _spread_linked_octaves(cgroups, notes, start_map, phys_off, s, advisories)
             # Separate same-key stacked hits (e.g. 12-18 ms ghost octave doubles) so two fingers
@@ -661,7 +661,7 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None, baked_sustain=Fa
             _separate_octave_restrikes(cgroups, notes, start_map, phys_off, s, advisories)
             idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
             cgroups = _group_by_chord(idx_h, start_map)
-        if motion_profile.PLAY_V2 or motion_profile.PLAY_V6:
+        if motion_profile.PLAY_V2:
             _separate_duplicate_pitches(cgroups, notes, start_map, phys_off, s, advisories)
             idx_h.sort(key=lambda i: (start_map[i], notes[i]['pitch']))
             cgroups = _group_by_chord(idx_h, start_map)
@@ -703,7 +703,7 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None, baked_sustain=Fa
         # or where a lingering hold on the thumb side forces a wide new chord onto non-thumb fingers (2-5).
         cgroups = _group_by_chord(idx_h, start_map)
         for gi, gp in enumerate(cgroups):
-            if len(gp) < 2 and not (motion_profile.PLAY_V2 or motion_profile.PLAY_V6):
+            if len(gp) < 2 and not motion_profile.PLAY_V2:
                 continue
             p_gp = [notes[i]['pitch'] for i in gp]
             span_gp = max(p_gp) - min(p_gp)
@@ -731,7 +731,7 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None, baked_sustain=Fa
                         if phys_off[i] > nxt_on - 0.025:
                             phys_off[i] = max(notes[i]['start'] + 0.045, min(phys_off[i], nxt_on - 0.025))
         _trim_local_holds(idx_h, start_map, phys_off, notes)
-        if (motion_profile.PLAY_V2 or motion_profile.PLAY_V6) and _baked_sustain_active(baked_sustain):
+        if motion_profile.PLAY_V2 and _baked_sustain_active(baked_sustain):
             _trim_baked_sustain_holds(idx_h, start_map, phys_off, notes, s)
     fn = []
     for i, n in enumerate(notes):
