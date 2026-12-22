@@ -2677,7 +2677,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
 
     def _run_step(log_flag):
         opt.zero_grad(set_to_none=False)
-        total, parts, geo, mid_geo = 0, {}, {}, {}
+        total, parts, phys_agg, geo, mid_geo = 0, {}, {}, {}, {}
         for s in sides:
             X = _full_x_side(s, Z[s])
             sph, tip_c, sub, ext = th[s].geometry(X, extra=True, need_tips=False)
