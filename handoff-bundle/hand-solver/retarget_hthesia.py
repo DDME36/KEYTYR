@@ -180,8 +180,8 @@ def retarget_angles(hs, P, S, fix_tip, clearance=None, P_other=None):
                     ql, _ = ik_point(chain, f, Rw, pw, fix_tip(i, f + 1, p[TIP[f + 1]]), qf, lo[f], hi[f], vi[f], roll, PRESS_IK_ITERS)
                     qf = qf + S[i, f] * (ql - qf)
                 X[i, 8 + f], X[i, 13 + 3 * f], X[i, 14 + 3 * f] = qf
-                X[i, 15 + 3 * f] = RATIO[f] * qf[2]
-            couple(X[i], S[i])
+                X[i, 15 + 3 * f] = np.clip(RATIO[f] * qf[2], hs.lo[15 + 3 * f], hs.hi[15 + 3 * f])
+            couple(X[i], S[i], hs.lo, hs.hi)
             X[i, :3] = pw; X[i, 3], X[i, 5], X[i, 4] = ANG[i]
         F = X[:, 8:]                              # 3-frame median on finger DOFs: removes single-frame IK flips, keeps fast strikes
         X[1:-1, 8:] = np.median(np.stack([F[:-2], F[1:-1], F[2:]]), axis=0)
@@ -205,7 +205,7 @@ def retarget_angles(hs, P, S, fix_tip, clearance=None, P_other=None):
     return X, vi
 
 
-def couple(x, s):
+def couple(x, s, lo_d=None, hi_d=None):
     """Middle and ring fingers share a tendon (and the ring finger is half tied to the little finger): a free finger of a
     pair follows its neighbour so their bend never differs by more than COUPLE_DEG; the middle finger barely turns sideways."""
     x[8 + 2] = np.clip(x[8 + 2], -np.radians(MIDDLE_ABD_DEG), np.radians(MIDDLE_ABD_DEG))
@@ -221,7 +221,8 @@ def couple(x, s):
                 else:
                     x[ia] += wa * over
         for f in (a, b):
-            x[15 + 3 * f] = RATIO[f] * x[14 + 3 * f]
+            v = RATIO[f] * x[14 + 3 * f]
+            x[15 + 3 * f] = np.clip(v, lo_d[15 + 3 * f], hi_d[15 + 3 * f]) if (lo_d is not None and hi_d is not None) else v
 
 
 def split_forearm(hs, X, P):
@@ -331,7 +332,7 @@ def retarget_side(hs, P, on_key, fix_tip=None):
             X[i, :3] = pw; X[i, 3], X[i, 5], X[i, 4] = ang
             for f in range(5):
                 X[i, 8 + f], X[i, 13 + 3 * f], X[i, 14 + 3 * f] = q[f]
-                X[i, 15 + 3 * f] = RATIO[f] * q[f, 2]
+                X[i, 15 + 3 * f] = np.clip(RATIO[f] * q[f, 2], hs.lo[15 + 3 * f], hs.hi[15 + 3 * f])
             continue
         for _ in range(3):
             res, wts = np.zeros(3), 0.0
@@ -344,7 +345,7 @@ def retarget_side(hs, P, on_key, fix_tip=None):
         X[i, :3] = pw; X[i, 3], X[i, 5], X[i, 4] = ang
         for f in range(5):
             X[i, 8 + f], X[i, 13 + 3 * f], X[i, 14 + 3 * f] = q[f]
-            X[i, 15 + 3 * f] = RATIO[f] * q[f, 2]
+            X[i, 15 + 3 * f] = np.clip(RATIO[f] * q[f, 2], hs.lo[15 + 3 * f], hs.hi[15 + 3 * f])
     return X, vi
 
 

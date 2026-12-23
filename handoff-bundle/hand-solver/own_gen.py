@@ -1663,6 +1663,7 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         lo_np[[16, 19, 22, 25]] = np.maximum(lo_np[[16, 19, 22, 25]], np.deg2rad(-2.0))
         hi_np[[16, 19, 22, 25]] = np.minimum(hi_np[[16, 19, 22, 25]], np.deg2rad(54.0))
     zh = T(home_frame / scale); zlo, zhi = T(lo_np / scale), T(hi_np / scale)
+    dlo_t, dhi_t = T(lo_np[15:28:3]), T(hi_np[15:28:3])
     wp = torch.full((29,), W_PRIOR_FINGER, device=dev); wp[:3] = 0.0; wp[3:8] = W_PRIOR_WRIST
     wp[4] = 2.5                                            # hold forearm level near PLAY_PITCH_DEG instead of dropping the elbow
     if PLAY_V4:
@@ -1709,7 +1710,7 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
     pair_min_s1 = T([-13.5, -7.2, -8.2])[None, :] if ANTI_SCISSOR_V5 else None
     def _fit_step():
         opt.zero_grad(set_to_none=False)
-        X = g.full_x(Z, st, v5_ratio_t, dip_free=v5_dip_free, dip_bias=v5_dip_bias_t)
+        X = g.full_x(Z, st, v5_ratio_t, dip_free=v5_dip_free, dip_bias=v5_dip_bias_t, distal_lo=dlo_t, distal_hi=dhi_t)
         tip_c, R2_g, palm_axis_g = th.fit_targets(X)
         e_t = (((tip_c * 1000 - tt).pow(2).sum(-1)) * ww).sum() / n
         e_w = ((Z[:, :3] - tw).pow(2) * w_xyz).sum() / n
@@ -1773,7 +1774,7 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
             else:
                 _fit_step()
     with torch.no_grad():
-        X = g.full_x(Z, st, v5_ratio_t, dip_free=v5_dip_free, dip_bias=v5_dip_bias_t)
+        X = g.full_x(Z, st, v5_ratio_t, dip_free=v5_dip_free, dip_bias=v5_dip_bias_t, distal_lo=dlo_t, distal_hi=dhi_t)
         err = (pad_centres(th, X) * 1000 - tt).norm(dim=-1)
         on = ww > 0.9 * W_ON
         e_on = float(err[on].median()) if on.any() else 0.0

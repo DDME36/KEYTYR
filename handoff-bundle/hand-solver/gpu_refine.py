@@ -221,7 +221,7 @@ class TorchHand:
         return sph, tips, sub
 
 
-def full_x(Z, scale, ratio, dip_free=False, dip_bias=None):
+def full_x(Z, scale, ratio, dip_free=False, dip_bias=None, distal_lo=None, distal_hi=None):
     """Optimised variables (mm/deg) -> DOFs (m/rad) with DIP = ratio * PIP (or bounded independent DIP in V5)."""
     X = Z * scale
     f5 = X[:, 13:28].view(-1, 5, 3)
@@ -239,6 +239,8 @@ def full_x(Z, scale, ratio, dip_free=False, dip_bias=None):
         # residual around the contact-dependent tendon target.
         diff = f5[:, 1:, 2] - distal[:, 1:]
         distal = torch.cat([distal[:, :1], distal[:, 1:] + .085*torch.tanh(diff/.17)], dim=1)
+    if distal_lo is not None and distal_hi is not None:
+        distal = torch.clamp(distal, min=distal_lo, max=distal_hi)
     f5_out = torch.stack([f5[:, :, 0], f5[:, :, 1], distal], dim=2).reshape(-1, 15)
     return torch.cat([X[:, :13], f5_out, X[:, 28:]], 1)
 
@@ -1480,11 +1482,11 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                         ew = np.where(extreme_f, np.maximum(clean_w, 0.65), clean_w) * (foc[:, 0] | ch_m)
                         Xs_init[:, mc] = Xs_init[:, mc] + ew * (rest_mcp_np[k_f] - Xs_init[:, mc])
                         Xs_init[:, pc] = Xs_init[:, pc] + ew * (rest_pip_np[k_f] - Xs_init[:, pc])
-                        Xs_init[:, dc] = Xs_init[:, pc] * RATIO[k_f + 1]
+                        Xs_init[:, dc] = np.clip(Xs_init[:, pc] * RATIO[k_f + 1], hss[s].lo[dc], hss[s].hi[dc])
                         Xs_init[:, ac] = Xs_init[:, ac] + ew * (rest_abd_np[k_f] - Xs_init[:, ac])
                         z0_np[:, mc] = z0_np[:, mc] + ew * (rest_mcp_np[k_f] - z0_np[:, mc])
                         z0_np[:, pc] = z0_np[:, pc] + ew * (rest_pip_np[k_f] - z0_np[:, pc])
-                        z0_np[:, dc] = z0_np[:, pc] * RATIO[k_f + 1]
+                        z0_np[:, dc] = np.clip(z0_np[:, pc] * RATIO[k_f + 1], hss[s].lo[dc], hss[s].hi[dc])
                         z0_np[:, ac] = z0_np[:, ac] + ew * (rest_abd_np[k_f] - z0_np[:, ac])
                 abd_m = (fw_np[:, 9:13] > 0.7) & foc
                 Xs_init[:, 9:13] = Xs_init[:, 9:13] + abd_m * 0.5 * (rest_abd_np[None, :] - Xs_init[:, 9:13])
@@ -1533,7 +1535,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
                     if stiff.any():
                         u_st = np.clip(gaussian_filter1d(maximum_filter1d(stiff.astype(float), size=5, mode='nearest'), sigma=2.0, mode='nearest'), 0.0, 1.0)
                         Xs_init[:, pc] = Xs_init[:, pc] + u_st * (np.deg2rad(16.0) - Xs_init[:, pc])
-                        Xs_init[:, dc] = Xs_init[:, pc] * RATIO[k_f + 1]
+                        Xs_init[:, dc] = np.clip(Xs_init[:, pc] * RATIO[k_f + 1], hss[s].lo[dc], hss[s].hi[dc])
                         Xs_init[:, mc] = Xs_init[:, mc] + u_st * (np.minimum(Xs_init[:, mc], np.deg2rad(32.0)) - Xs_init[:, mc])
                         z0_np[:, pc] = np.maximum(z0_np[:, pc], np.deg2rad(12.0))
             realign_m = ch_m | sl_m
@@ -1573,6 +1575,8 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             hi_s[[16, 19, 22, 25]] = np.minimum(hi_s[[16, 19, 22, 25]], np.deg2rad(54.0))
             data[s]['lo'] = T(lo_s / scale)
             data[s]['hi'] = T(hi_s / scale)
+        data[s]['distal_lo'] = T(lo_s[15:28:3])
+        data[s]['distal_hi'] = T(hi_s[15:28:3])
         Xs_init = np.clip(Xs_init, lo_s, hi_s)
         z0_np = np.clip(z0_np, lo_s, hi_s)
         Z[s] = torch.nn.Parameter(T(Xs_init / scale))
@@ -2671,7 +2675,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
 
     def _full_x_side(s, Z_in):
         d_s = data[s]
-        return full_x(Z_in, scale_t, th[s].ratio, dip_free=bool(d_s.get('v5_dip_free', False)), dip_bias=d_s.get('v5_dip_bias'))
+        return full_x(Z_in, scale_t, th[s].ratio, dip_free=bool(d_s.get('v5_dip_free', False)), dip_bias=d_s.get('v5_dip_bias'), distal_lo=d_s.get('distal_lo'), distal_hi=d_s.get('distal_hi'))
 
     dt_step = float(times[1] - times[0]) if nf > 1 else (1.0 / 60.0)
 

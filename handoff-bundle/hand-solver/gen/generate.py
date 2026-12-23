@@ -575,7 +575,7 @@ def generate_side(hs, t0, t1, step):
         X[:, 8 + fi] = Q[:, fi, 0]
         X[:, 13 + 3 * fi] = Q[:, fi, 1]
         X[:, 14 + 3 * fi] = Q[:, fi, 2]
-        X[:, 15 + 3 * fi] = RATIO[fi] * Q[:, fi, 2]
+        X[:, 15 + 3 * fi] = np.clip(RATIO[fi] * Q[:, fi, 2], hs.lo[15 + 3 * fi], hs.hi[15 + 3 * fi])
     X[:, :3] = W[:, :3]; X[:, 3] = W[:, 3]; X[:, 4] = W[:, 5]; X[:, 5] = W[:, 4]
     # Once the final key has returned, lift the wrist as the fingers relax.
     last_release = max(e['end'] for _, e in all_ev)
