@@ -15,7 +15,7 @@ import { presetOptions } from './effect-presets.mjs?v=fx4';
 import { sampleEffectTimeline } from './effect-timeline.mjs?v=fx4';
 
 // key light starts steep overhead-left so hands cast clear concert shadows onto the keys below
-export const LIGHT_DEFAULTS = Object.freeze({ shadow: 1, contact: 0.90, soft: 0.26, angle: -30, height: 64, key: 1, rim: 1, fill: 1, ambient: 1, sss: 1, dof: 0.35 });
+export const LIGHT_DEFAULTS = Object.freeze({ shadow: 1, contact: 0.90, soft: 0.26, angle: -30, height: 64, key: 1, rim: 1, fill: 1, ambient: 1, sss: 1, dof: 0.0, ao: 0.72, keyTemp: 0, dofFocus: 0, env: 1 });
 export const LIGHTING_MOODS = {
   recital: {
     label: 'ห้องซ้อม',
@@ -580,9 +580,9 @@ function createStageBloom(renderer, scene) {
       // 2) 12-Tap Golden-Angle Vogel Disk Optical Bokeh DoF (creamy Cinema4D blur, razor-sharp hands)
       if (dofStrength > 0.004 && !alphaMode) {
         float delta = abs(vz - dofFocus);
-        float coc = smoothstep(0.24, 1.15, delta) * dofStrength;
+        float coc = smoothstep(0.10, 0.58, delta) * dofStrength;
         if (coc > 0.01 && vz < dofFar) {
-          vec2 texel = (coc * 5.2) / max(filmRes, vec2(1.0));
+          vec2 texel = (coc * 18.0) / max(filmRes, vec2(1.0));
           vec3 acc = src;
           float wSum = 1.0;
           float rot = seed * 6.2831853;
@@ -592,7 +592,7 @@ function createStageBloom(renderer, scene) {
             float ang = rot + float(i) * GOLD;
             vec2 suv = clamp(uvOut + vec2(cos(ang), sin(ang)) * (r * texel), vec2(0.001), vec2(0.999));
             float sz = linDepth(suv);
-            float scoc = smoothstep(0.20, 1.05, abs(sz - dofFocus));
+            float scoc = smoothstep(0.08, 0.52, abs(sz - dofFocus));
             float depthW = (sz >= vz - 0.08) ? 1.0 : scoc;
             vec3 sCol = texture2D(base, suv).rgb;
             float sLum = dot(sCol, vec3(0.2126, 0.7152, 0.0722));
@@ -672,7 +672,7 @@ function createStageBloom(renderer, scene) {
       const isPersp = Boolean(camera?.isPerspectiveCamera);
       const dofAmount = (!alphaMode && options.cinemaLook !== false && isPersp) ? Math.max(0, Math.min(1, Number(options.dof) || 0)) : 0;
       const wantDof = dofAmount > 0.004;
-      const aoAmount = (!alphaMode && options.cinemaLook !== false && !options.lowPower && isPersp) ? Math.max(0, Math.min(1, Number(options.ao ?? 0.72))) : 0;
+      const aoAmount = (!alphaMode && options.cinemaLook !== false && !options.lowPower && isPersp) ? Math.max(0, Math.min(1.2, Number(options.ao ?? 0.72))) : 0;
       const wantAo = aoAmount > 0.004;
       const wantAgx = !alphaMode && options.cinemaLook !== false && !options.lowPower;
       if (!wantBloom && !alphaMode && !wantFilm && !wantDof && !wantAo && !wantAgx) {
@@ -818,12 +818,12 @@ export async function createStageEngine(container, opts = {}) {
   keyLight.position.set(-0.32, 1.31, 0.51);
   keyLight.target.position.set(0, 0, -0.04);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.mapSize.set(4096, 4096);
   keyLight.shadow.camera.near = 0.65;
   keyLight.shadow.camera.far = 2.9;
   keyLight.shadow.focus = 0.88;
-  keyLight.shadow.bias = -0.00008;
-  keyLight.shadow.normalBias = 0.00022;
+  keyLight.shadow.bias = -0.00005;
+  keyLight.shadow.normalBias = 0.00018;
   scene.add(keyLight, keyLight.target);
 
   const rimLight = new THREE.DirectionalLight(0x7cb0ff, 0.26);
@@ -846,6 +846,11 @@ export async function createStageEngine(container, opts = {}) {
     keyLight.shadow.intensity = lighting.shadow;
     keyLight.shadow.radius = 0.85 + lighting.soft * (naturalLight ? 4.0 : 2.5);
     keyLight.shadow.blurSamples = 8 + Math.round(lighting.soft * 12);
+    const wantFocus = camState?.distance < 0.75 ? THREE.MathUtils.clamp(0.56 + (camState.distance - 0.25) * 0.64, 0.54, 0.88) : 0.88;
+    if (Math.abs((keyLight.shadow.focus || 0.88) - wantFocus) > 0.015) {
+      keyLight.shadow.focus = wantFocus;
+      keyLight.shadow.camera.updateProjectionMatrix();
+    }
   }
 
   const camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.01, 20);
@@ -1978,6 +1983,9 @@ vec2 kSkinMicroField(vec2 p) {
     moodBgColor.set(m.bg);
     const practice = naturalLight && moodId === 'recital';
     keyLight.color.setHex(practice ? 0xfff2e6 : m.keyColor);
+    const kTemp = THREE.MathUtils.clamp(Number(lighting.keyTemp) || 0, -1, 1);
+    if (kTemp > 0.001) keyLight.color.lerp(new THREE.Color(0xffb470), kTemp * 0.72);
+    else if (kTemp < -0.001) keyLight.color.lerp(new THREE.Color(0xbfd8ff), -kTemp * 0.72);
     keyLight.intensity = m.keyIntensity * lighting.key;
     rimLight.color.setHex(m.rimColor);
     rimLight.intensity = m.rimIntensity * lighting.rim;
@@ -1987,7 +1995,7 @@ vec2 kSkinMicroField(vec2 p) {
     hemi.groundColor.setHex(m.hemiGround);
     hemi.intensity = m.hemiIntensity * lighting.ambient * (practice ? 1.35 : 1);
     placeKeyLight();
-    scene.environmentIntensity = m.envIntensity * (fxOptions.reflectionGain ?? 1);
+    scene.environmentIntensity = m.envIntensity * (fxOptions.reflectionGain ?? 1) * Math.max(0, Number(lighting.env ?? 1));
     whiteMat.color.setHex(moodId === 'recital' ? 0x989894 : 0xf1ede4);
     if (whiteMat.vertexColors !== (moodId === 'recital')) {
       whiteMat.vertexColors = moodId === 'recital';
@@ -2567,7 +2575,13 @@ vec2 kSkinMicroField(vec2 p) {
     }
     const sampledFx = sampleEffectTimeline(fxOptions, songTime);
     const activeCam = overheadView ? overhead : camera;
-    const dofFocus = activeCam.isPerspectiveCamera ? activeCam.position.distanceTo(camState.target) : 0.6;
+    const autoDofFocus = activeCam.isPerspectiveCamera ? activeCam.position.distanceTo(camState.target) : 0.6;
+    const dofFocus = (Number(lighting.dofFocus) > 0.05) ? Number(lighting.dofFocus) : autoDofFocus;
+    const wantFocus = camState.distance < 0.75 ? THREE.MathUtils.clamp(0.56 + (camState.distance - 0.25) * 0.64, 0.54, 0.88) : 0.88;
+    if (Math.abs((keyLight.shadow.focus || 0.88) - wantFocus) > 0.015) {
+      keyLight.shadow.focus = wantFocus;
+      keyLight.shadow.camera.updateProjectionMatrix();
+    }
     const grandFace = concert?.model.visible && layers.pianoModel==='grand';
     lacquerGain.value = Math.min(1.5, Math.max(0, sampledFx.reflectionGain ?? 1));
     const mirrorGain = naturalLight || liveLow || (grandFace && camState.target.z < -.34 && camState.distance < .82) || !keysGroup.visible || activeCam===overhead || camState.pitch>1.45 ||
@@ -2575,9 +2589,9 @@ vec2 kSkinMicroField(vec2 p) {
     keyboardMirror.draw(activeCam,keysGroup,activeRig?.model,vfxRoot,grandFace,mirrorGain);
     bloom.render(
       { ...sampledFx, bloom: Boolean(layers.fallingNotes && sampledFx.bloom) && !liveLow,
-        naturalLight, lowPower: liveLow || naturalLight,
-        ao: naturalLight || liveLow ? 0 : 0.72,
-        dof: naturalLight || liveLow ? 0 : (lighting.dof ?? 0.35), dofFocus,
+        naturalLight, lowPower: liveLow,
+        ao: liveLow ? 0 : Math.max(0, Math.min(1.2, Number(lighting.ao ?? 0.72))),
+        dof: liveLow ? 0 : Math.max(0, Math.min(1, Number(lighting.dof ?? 0))), dofFocus,
         filmTime: (motion && layers.songNotes !== false) ? songTime : liveClock, filmEnergy: fallingNotes.cameraEnergy(), cinemaLook: layers.cinemaLook },
       backdrop?.isColor ? backdrop : moodBgColor,
       layers.alphaBg,
@@ -2725,7 +2739,7 @@ vec2 kSkinMicroField(vec2 p) {
   function applyQuality() {
     const low = liveLow = lowPower && !exportSize;
     renderer.setPixelRatio(exportSize || low ? 1 : Math.min(window.devicePixelRatio || 1, naturalLight ? 1.5 : 2));
-    const map = low ? 1024 : 2048;
+    const map = low ? 1024 : 4096;
     if (keyLight.shadow.mapSize.x !== map) { keyLight.shadow.mapSize.set(map, map); keyLight.shadow.map?.dispose(); keyLight.shadow.map = null; }
   }
   function setLowPower(on, natural = naturalLight) {

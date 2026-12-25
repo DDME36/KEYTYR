@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   fx: null,                          // the full effect options after the user's own changes (null = the preset as is)
   mood: 'recital',
   exposure: 1.08,
-  lighting: { shadowOn: true, shadow: 1, contact: 0.90, soft: 0.26, angle: -30, height: 64, key: 1, rim: 1, fill: 1, ambient: 1, sss: 1, dof: 0.35, lightRev: 3 },   // stage-engine LIGHT_DEFAULTS
+  lighting: { shadowOn: true, shadow: 1, contact: 0.90, soft: 0.26, angle: -30, height: 64, key: 1, rim: 1, fill: 1, ambient: 1, sss: 1, dof: 0.0, ao: 0.72, keyTemp: 0, dofFocus: 0, env: 1, lightRev: 4 },   // stage-engine LIGHT_DEFAULTS
   // handDefault: the default hand revision this save has seen (4 = Natural 4 became the default, user 2026-11-25)
   layers: { hands: true, handStyle: 'natural4', handDefault: 4, keyFinish: 'classic', pianoModel: 'minimal', grandLid: true, minimalNotes: true, minimalGlow: true, pianoCase: false, keys: true, fallingNotes: true, skeleton: false, handUnderGlow: true, handLightGain: 1 },
   background: { mode: 'theme', color: '#1b2230', imageAdjust: { brightness: 0.55, blur: 4, saturation: 0.85, tintStrength: 0.25, tintColor: '#0a101a' } },   // theme | transparent | green | blue | color | image (image is not kept)
@@ -20,7 +20,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   noteLayout: { followCamera: true, upright: false, rise: false },   // kept apart from effect presets: a preset never flips the notes
   noteLabels: { barLabels: false, keyLabels: 'off', format: 'sharp', liveKeycaps3d: true },
   sound: { piano: true, sustain: false, autoLevel: true, reverb: 0.35, tone: 0, volume: 1 },
-  export: { aspect: '16:9', audio: true, quality: '1080', fps: 60, safeGuide: true },   // quality: screen | 1080 | 1440 | 2160 (short side)
+  export: { aspect: '16:9', audio: true, quality: '1080', fps: 60, safeGuide: true, shutterBlur: false },   // quality: screen | 1080 | 1440 | 2160 (short side)
   songSort: 'newest',                // newest | name
   guideSeen: false,                  // the first-run guide opens once, after the first mode choice on the welcome screen
   performance: { lowPower: false, naturalLight: true },  // slower PCs: lighter live picture (stage-engine setLowPower); videos stay full quality
@@ -64,6 +64,11 @@ export function mergeSettings(saved) {
     if (saved.lighting.angle === -36 || saved.lighting.angle === -16) out.lighting.angle = DEFAULT_SETTINGS.lighting.angle;
     if (saved.lighting.height === 68 || saved.lighting.height === 76) out.lighting.height = DEFAULT_SETTINGS.lighting.height;
     out.lighting.lightRev = 3;
+  }
+  // Once DoF is unlocked under Natural Light, avoid suddenly blurring existing saves that never touched the old disabled 0.35 default.
+  if (isObj(saved?.lighting) && (saved.lighting.lightRev ?? 0) < 4) {
+    if (saved.lighting.dof === 0.35) out.lighting.dof = 0.0;
+    out.lighting.lightRev = 4;
   }
   out.background.imageAdjust = {
     ...DEFAULT_SETTINGS.background.imageAdjust,

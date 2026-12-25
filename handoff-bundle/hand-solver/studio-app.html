@@ -125,6 +125,7 @@
         </div>
         <p class="help" id="exp-size-note"></p>
         <label class="toggle-item"><span data-i18n="export.audio"></span><input id="exp-audio" type="checkbox" checked></label>
+        <label class="toggle-item"><span data-i18n="export.shutterBlur"></span><input id="exp-shutter-blur" type="checkbox"></label>
         <hr>
         <div class="export-dest" id="export-dest">
           <div class="export-dest-head">
@@ -666,10 +667,18 @@
                   <input type="range" data-light="fill" min="0" max="2" step="0.05"></label>
                 <label class="slider-row"><span class="slider-head"><span data-i18n="light.ambient"></span><output data-light-out="ambient"></output></span>
                   <input type="range" data-light="ambient" min="0" max="2" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.ao"></span><output data-light-out="ao"></output></span>
+                  <input type="range" data-light="ao" min="0" max="1.2" step="0.02"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.env"></span><output data-light-out="env"></output></span>
+                  <input type="range" data-light="env" min="0" max="2" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.keyTemp"></span><output data-light-out="keyTemp"></output></span>
+                  <input type="range" data-light="keyTemp" min="-1" max="1" step="0.05"></label>
                 <label class="slider-row"><span class="slider-head"><span data-i18n="light.sss"></span><output data-light-out="sss"></output></span>
                   <input type="range" data-light="sss" min="0" max="1.5" step="0.05"></label>
                 <label class="slider-row"><span class="slider-head"><span data-i18n="light.dof"></span><output data-light-out="dof"></output></span>
                   <input type="range" data-light="dof" min="0" max="1" step="0.05"></label>
+                <label class="slider-row"><span class="slider-head"><span data-i18n="light.dofFocus"></span><output data-light-out="dofFocus"></output></span>
+                  <input type="range" data-light="dofFocus" min="0" max="2.0" step="0.02"></label>
                 <p class="group-help" data-i18n="light.help"></p>
                 <button type="button" id="btn-light-reset" class="mini-pill" data-i18n="light.reset"></button>
               </div>

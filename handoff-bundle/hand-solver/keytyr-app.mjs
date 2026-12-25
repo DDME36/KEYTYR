@@ -2,17 +2,17 @@ import { palettes, textures, materials } from './studio-catalog.mjs';
 // KEYTYR main page: two modes (Live piano, MIDI file) on one 3D stage, a note editor view, shared settings and presets.
 // Pieces live in their own modules: text (keytyr-i18n), saved settings (keytyr-settings), MIDI input (keytyr-live),
 // export (keytyr-export). This file wires them to the stage engine and the page.
-import { createStageEngine, LIGHTING_MOODS, CAMERA_PRESETS, LIGHT_DEFAULTS } from './stage-engine.mjs?v=fx4';
+import { createStageEngine, LIGHTING_MOODS, CAMERA_PRESETS, LIGHT_DEFAULTS } from './stage-engine.mjs?v=fx5';
 import { PRESETS, EFFECT_KEYS, DEFAULTS, presetOptions } from './effect-presets.mjs?v=fx4';
 import { createCue } from './effect-timeline.mjs?v=fx4';
 import { createEffectPreview } from './effect-preview.mjs?v=fx4';
 import { formatNoteName } from './studio-media.mjs?v=labels-1';
 import { SampleBank, PianoTransport, PianoInstrument, normalizeNoteVelocities, compilePerformance } from '../piano-audio/engine.mjs?v=v1';
-import { renderOfflineVideo, offlineVideoSupported } from './keytyr-offline-video.mjs?v=clip-3';
+import { renderOfflineVideo, offlineVideoSupported } from './keytyr-offline-video.mjs?v=clip-4';
 import { enhanceSelects, closeAllSelects } from './keytyr-select.mjs';
 import { createPianoRoom } from '../piano-audio/room.mjs?v=tone';
 import { t, applyI18n, setLang, getLang, onLang } from './keytyr-i18n.mjs?v=fx4';
-import { loadSettings, mergeSettings, saveSettings, resetSettings, loadPresets, savePreset, deletePreset, presetFile, importPresetFile } from './keytyr-settings.mjs?v=natural-light1';
+import { loadSettings, mergeSettings, saveSettings, resetSettings, loadPresets, savePreset, deletePreset, presetFile, importPresetFile } from './keytyr-settings.mjs?v=light4';
 import { createLiveInput, noteName } from './keytyr-live.mjs';
 import { syncQueueClock, queueTimes } from './keytyr-queue-clock.mjs';
 import { createVirtualKeyboard } from './keytyr-vkb.mjs?v=labels-2';
@@ -954,6 +954,7 @@ function applyAll() {
   applySound();
   syncSoundControls();
   $('exp-audio').checked = settings.export.audio;
+  if ($('exp-shutter-blur')) $('exp-shutter-blur').checked = !!settings.export.shutterBlur;
   syncExportControls();
   syncClipUi();
   syncCameraSlotUi();
@@ -964,7 +965,11 @@ function applyPerformance() {
   const { lowPower, naturalLight } = settings.performance;
   engine.setLowPower(lowPower, naturalLight);
   $('opt-natural').checked = naturalLight;
-  document.querySelector('[data-light="dof"]').disabled = naturalLight || lowPower;
+  document.querySelector('[data-light="dof"]').disabled = lowPower;
+  const dofFocusInp = document.querySelector('[data-light="dofFocus"]');
+  if (dofFocusInp) dofFocusInp.disabled = lowPower;
+  const aoInp = document.querySelector('[data-light="ao"]');
+  if (aoInp) aoInp.disabled = lowPower;
   $('opt-lowpower').checked = settings.performance.lowPower;
 }
 $('opt-natural').onchange = () => { settings.performance.naturalLight = $('opt-natural').checked; applyPerformance(); persist(); };
@@ -2226,7 +2231,10 @@ function applyLighting() {
     if (k === 'shadow' || k === 'soft' || k === 'contact') inp.disabled = !l.shadowOn;
     const out = document.querySelector(`[data-light-out="${k}"]`);
     if (out) out.textContent = k === 'angle' ? (Math.abs(v) < 3 ? t('light.center') : t(v < 0 ? 'light.left' : 'light.right', { deg: Math.abs(Math.round(v)) }))
-      : k === 'height' ? `${Math.round(v)}°` : `${Math.round(v * 100)}%`;
+      : k === 'height' ? `${Math.round(v)}°`
+      : k === 'dofFocus' ? (Number(v) <= 0.05 ? t('light.focusAuto') : `${Number(v).toFixed(2)} m`)
+      : k === 'keyTemp' ? (Math.abs(v) < 0.04 ? t('light.tempNeutral') : t(v > 0 ? 'light.tempWarm' : 'light.tempCool', { v: Math.round(v * 100) }))
+      : `${Math.round(v * 100)}%`;
   });
 }
 document.querySelectorAll('[data-light]').forEach(inp => {
@@ -3284,11 +3292,15 @@ function syncFixtureMeta() {
 const songName = id => fixtureMeta.get(id)?.title || (getLang() === 'en' && SONG_NAMES_EN[id]) || SONG_NAMES[id] || id;
 let allFixtures = [];
 let showDevSongs = DEV_UI;
-const isBuiltFixture = name => typeof name === 'string' && name.startsWith('studio-');
+const isBuiltFixture = f => {
+  const name = typeof f === 'string' ? f : f?.name;
+  if (typeof name !== 'string') return false;
+  return name.startsWith('studio-') || (typeof f === 'object' && !!f?.isUserSong);
+};
 // the song the app opens on: a curated one, else the newest library song (the list comes newest first). Engine bench
 // takes (vb-* and other dev files) only when there is nothing else: the app opened on an 8 s bench take (2026-11-26).
 const defaultSong = () => CURATED_ORDER.find(n => allFixtures.some(f => f.name === n))
-  || allFixtures.find(f => isBuiltFixture(f.name))?.name || allFixtures[0]?.name;
+  || allFixtures.find(f => isBuiltFixture(f))?.name || allFixtures[0]?.name;
 
 function syncEditSongPill() {
   const label = state.fileLabel || (state.fixtureName ? songName(state.fixtureName) : '');
@@ -3390,8 +3402,8 @@ function renderSongList() {
 
   const byName = new Map(allFixtures.map(f => [f.name, f]));
   const curated = CURATED_ORDER.filter(n => byName.has(n)).map(n => byName.get(n));
-  const built = allFixtures.filter(f => !CURATED_SET.has(f.name) && isBuiltFixture(f.name));
-  const dev = allFixtures.filter(f => !CURATED_SET.has(f.name) && !isBuiltFixture(f.name));
+  const built = allFixtures.filter(f => !CURATED_SET.has(f.name) && isBuiltFixture(f));
+  const dev = allFixtures.filter(f => !CURATED_SET.has(f.name) && !isBuiltFixture(f));
 
   const visibleDev = showDevSongs
     ? dev
@@ -4935,6 +4947,7 @@ document.querySelectorAll('[data-fps]').forEach(b => { b.onclick = () => { setti
 }
 document.querySelectorAll('[data-aspect]').forEach(b => { b.onclick = () => setAspect(b.dataset.aspect); });
 $('exp-audio').onchange = () => { settings.export.audio = $('exp-audio').checked; persist(); };
+if ($('exp-shutter-blur')) $('exp-shutter-blur').onchange = () => { settings.export.shutterBlur = $('exp-shutter-blur').checked; persist(); };
 const exporter = createExporter({
   engine,
   fileBase: exportFileBase,
@@ -4994,8 +5007,9 @@ async function renderSongOffline(withAudio, isCancelled, label = '') {
     const frames = Math.max(1, Math.ceil((sp.playEnd - sp.playStart) * fps));
     return await renderOfflineVideo({
       canvas: engine.canvas, w, h, fps, frames, audio,
-      drawFrame: i => {
-        state.time = Math.min(sp.playEnd, sp.playStart + i / fps);
+      shutterBlur: !!settings.export.shutterBlur,
+      drawFrame: (i, dtOff = 0) => {
+        state.time = Math.max(sp.playStart, Math.min(sp.playEnd, sp.playStart + i / fps + dtOff));
         applyVideoCamera(1 / fps);
         engine.seek(state.time, 1 / fps);
       },

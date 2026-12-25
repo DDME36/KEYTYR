@@ -143,7 +143,7 @@ const yieldNow = () => new Promise(r => { const c = new MessageChannel(); c.port
 // canvas: the stage canvas already sized to w x h. drawFrame(i) puts frame i on it. audio: an AudioBuffer at 48 kHz or
 // null; its samples go after the video in the file, which players accept. Returns the MP4 Blob, or null when cancelled()
 // turned true.
-export async function renderOfflineVideo({ canvas, w, h, fps, frames, drawFrame, audio = null, onProgress, cancelled }) {
+export async function renderOfflineVideo({ canvas, w, h, fps, frames, drawFrame, audio = null, onProgress, cancelled, shutterBlur = false }) {
   const vConfig = await pickVideoConfig(w, h, fps);
   if (!vConfig) throw Error('H.264 encoder unavailable');
   const mux = createMuxer();
@@ -204,12 +204,31 @@ export async function renderOfflineVideo({ canvas, w, h, fps, frames, drawFrame,
     for (const f of videoOut.splice(0)) mux.add('video', f.data, frameTicks, f.key, Math.round(f.ts * fps / 1e6) * frameTicks);
   };
   const keyEvery = Math.max(1, Math.round(fps * 2));
+  const useBlur = Boolean(shutterBlur);
+  const subOffsets = useBlur ? [-0.25, -0.0833, 0.0833, 0.25] : [0];
+  let accum = null, actx = null;
+  if (useBlur) {
+    accum = document.createElement('canvas');
+    accum.width = w; accum.height = h;
+    actx = accum.getContext('2d', { alpha: false });
+  }
   try {
     for (let i = 0; i < frames; i++) {
       if (cancelled?.()) return null;
       if (failure) throw failure;
-      drawFrame(i);
-      const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      let frameSource = canvas;
+      if (useBlur && actx) {
+        for (let k = 0; k < subOffsets.length; k++) {
+          drawFrame(i, subOffsets[k] / fps);
+          actx.globalAlpha = 1 / (k + 1);
+          actx.drawImage(canvas, 0, 0, w, h);
+        }
+        actx.globalAlpha = 1;
+        frameSource = accum;
+      } else {
+        drawFrame(i, 0);
+      }
+      const frame = new VideoFrame(frameSource, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
       venc.encode(frame, { keyFrame: i % keyEvery === 0 });
       frame.close();
       while (venc.encodeQueueSize > 6 && !failure && !cancelled?.()) {

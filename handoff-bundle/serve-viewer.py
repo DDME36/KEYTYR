@@ -490,7 +490,9 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                     stem = p.name.removesuffix('.motion.json')
                     meta = _read_fixture_meta(stem)
                     created = meta.get('createdAt')
-                    created_at = round(float(created), 1) if isinstance(created, (int, float)) else round(st.st_mtime, 1)
+                    created_at = round(float(created), 1) if (isinstance(created, (int, float)) and not isinstance(created, bool) and created >= 1e9) else round(st.st_mtime, 1)
+                    src_midi = str(meta.get('sourceMidi') or '').replace('\\', '/')
+                    is_user_song = bool(src_midi) and not src_midi.startswith('tasks/') and not stem.startswith(('p0-', 'p11-', 'fe-exp-'))
                     files.append({
                         'name': stem,
                         'title': str(meta.get('title') or ''),
@@ -498,6 +500,7 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                         'createdAt': created_at,
                         'sizeMB': round(st.st_size / (1024 * 1024), 2),
                         'isTrial': bool(meta.get('isTrial')),
+                        'isUserSong': is_user_song,
                         'rangeLabel': str(meta.get('rangeLabel') or ''),
                         'handEngine': str(meta.get('handEngine') or ''),
                         'performanceStyle': str(meta.get('performanceStyle') or ''),
