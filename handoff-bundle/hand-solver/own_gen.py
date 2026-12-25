@@ -143,10 +143,13 @@ THUMB_BLK_ANCHOR = os.environ.get('KEYTYR_THUMB_BLK_ANCHOR', '0') == '1'
 THUMB_BLK_MAX_IN_M = float(os.environ.get('KEYTYR_THUMB_BLK_MAX_IN_MM', '28.0')) / 1000.0
 THUMB_BLK_W_F1 = float(os.environ.get('KEYTYR_THUMB_BLK_W_F1', '3.5'))
 THUMB_BLK_W_F5 = float(os.environ.get('KEYTYR_THUMB_BLK_W_F5', '2.4'))
-THUMB_BLK_WIN_S = float(os.environ.get('KEYTYR_THUMB_BLK_WIN_S', '0.66'))
+THUMB_BLK_WIN_S = float(os.environ.get('KEYTYR_THUMB_BLK_WIN_S', '0.48'))
 # Deterministic phrase-arc dynamic variation (opt-in; default '0' preserves baseline v2 exactly).
 # Varies cushion depth, wrist breath, and flex across repeated bars without random jitter.
 PHRASE_DYN = os.environ.get('KEYTYR_PHRASE_DYN', '0') == '1'
+# Prevent pedal early-release from cutting across intervening note groups or lifting chord fingers
+# in empty air >0.34 s before the next strike (opt-in; default '0' preserves baseline v2 exactly).
+CALM_CHORD_KEEP = os.environ.get('KEYTYR_CALM_CHORD_KEEP', '0') == '1'
 # V5 — Natural Hand Planning (opt-in via KEYTYR_HAND_ENGINE=v5; modular flags for clean ablations).
 PLAY_V5 = motion_profile.PLAY_V5
 PHRASE_PLAN_V5 = motion_profile.PHRASE_PLAN_V5
@@ -604,6 +607,9 @@ def early_release(notes, kb, offs, pedal_down=None, *, baked_sustain=False):
                     # under the pedal the sound rings anyway: a pianist lets go earlier and travels calmly over the
                     # keys, while never holding longer than the physical unpedalled reach limit allows
                     calm = max(base_travel, pianist_travel_s(dx))
+                    if CALM_CHORD_KEEP:
+                        intervening = any(x['start'] > n['start'] + CHORD_S and x['start'] < m['start'] - CHORD_S for x in hn)
+                        calm = base_travel if intervening else min(calm, 0.34)
                     if pedal_down is not None and pedal_down(max(n['start'] + 0.12, m['start'] - calm), hold, n.get('channel', 0)):
                         latest = min(latest, max(n['start'] + 0.12, m['start'] - calm))
                     if latest < hold:
@@ -1469,8 +1475,9 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None, slot_plan=None)
                 wrist[:, 2] += (-0.0058 * circ) * fwd_env + (0.0072 * circ) * rel_env
     if PHRASE_DYN:
         phr_wave = organic_wave(times, seed + 23.0, freqs=(0.08, 0.15))
-        wy += 0.0032 * phr_wave * (1.0 - 0.55 * np.clip(held_env, 0.0, 1.0))
-        wflex_wave += (2.8 * DEG) * phr_wave
+        # Neutral-to-lifted wrist breathing prevents dipping idle fingers into black/white keys.
+        wy += 0.0036 * (0.5 + 0.5 * phr_wave) * (1.0 - 0.55 * np.clip(held_env, 0.0, 1.0))
+        wflex_wave += (2.4 * DEG) * phr_wave
     if BIOMECH:
         for c in _detect_thumb_crossings(sch, side):
             sc = float(np.clip(c['dk'] / 5.0, 0.5, 1.0))
