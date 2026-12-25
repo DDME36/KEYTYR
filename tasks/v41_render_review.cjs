@@ -12,7 +12,7 @@ const FPS = 60;
 
 function runFfmpeg(args) {
   return new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: ['pipe', 'inherit', 'pipe'] });
+    const p = spawn('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
     let err = '';
     p.stderr.on('data', d => err += d.toString());
     p.on('close', code => code === 0 ? resolve() : reject(new Error(`ffmpeg exit ${code}: ${err}`)));
@@ -25,7 +25,7 @@ function startPipeFfmpeg(outMp4) {
     '-f', 'image2pipe', '-vcodec', 'png', '-framerate', String(FPS), '-i', '-',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
     outMp4,
-  ], { stdio: ['pipe', 'inherit', 'pipe'] });
+  ], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
   let err = '';
   p.stderr.on('data', d => err += d.toString());
   const done = new Promise((resolve, reject) => {
