@@ -25,15 +25,16 @@ W_FREE = 1e-9     # everywhere: a vanishing pull to the source (1e-4 dominated t
                   # followed the source; the self-check caught it)
 
 
-def _solve(y, w):
-    """Minimize sum(jerk^2) + W_ACC sum(acc^2) + W_VEL sum(vel^2) + sum(w (p - y)^2) for one axis (any unit)."""
+def _solve(y, w, w_vel=None):
+    """Minimize sum(jerk^2) + W_ACC sum(acc^2) + sum(w_vel vel^2) + sum(w (p - y)^2) for one axis (any unit)."""
     import scipy.sparse as sp
     from scipy.sparse.linalg import spsolve
     nf = len(y)
     D1 = sp.diags([-1., 1], [0, 1], shape=(nf - 1, nf))
     D2 = sp.diags([1., -2, 1], [0, 1, 2], shape=(nf - 2, nf))
     D3 = sp.diags([-1., 3, -3, 1], [0, 1, 2, 3], shape=(nf - 3, nf))
-    Q = (D3.T @ D3 + W_ACC * D2.T @ D2 + W_VEL * D1.T @ D1 + sp.diags(w)).tocsc()
+    vel_term = W_VEL * (D1.T @ D1) if w_vel is None else (D1.T @ sp.diags(np.asarray(w_vel, float)) @ D1)
+    Q = (D3.T @ D3 + W_ACC * D2.T @ D2 + vel_term + sp.diags(w)).tocsc()
     return spsolve(Q, w * y)
 
 

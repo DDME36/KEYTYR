@@ -10,6 +10,7 @@ Default since 2026-11-26 (off: KEYTYR_EXP=noarmangle). Before: forearms within -
 so a right hand playing left of its shoulder still had a straight, parallel forearm. The same elbow target as a refine
 cost ('elbowik') turned the forearms the right way but cost spirit within 0.947 -> 0.912 (tasks/variant-bench-ek.json).
 """
+import os
 import numpy as np
 import torch
 
@@ -151,15 +152,39 @@ def apply_forearm(motion, poses, solvers):
             X = _solve(th, X0.clone(), Rw0, [YAW, ROLL, FLEX, DEV], tgt, lo, hi, w_rot=1000.0)
             # keep only the part of the turn the wrist can hold exactly: step back where it cannot
             turn = X[:, YAW] - X0[:, YAW]
-            ok = torch.zeros(len(X0), dtype=torch.bool, device=dev)
-            best = torch.zeros_like(turn)
-            for alpha in (1.0, 0.8, 0.6, 0.4, 0.2):
-                Y = X0.clone()
-                Y[:, YAW] = X0[:, YAW] + alpha * turn
-                Y = _solve(th, Y, Rw0, [ROLL, FLEX, DEV], None, lo, hi, iters=12)
-                good = (_rot_err_deg(th.fk(Y)[2], Rw0).norm(dim=1) <= 0.015) & ~ok
-                best[good] = alpha * turn[good]
-                ok |= good
+            if os.environ.get('KEYTYR_FOREARM_BISECT', '0') == '1':
+                # Continuous bisection replaces discrete (1.0, 0.8, 0.6, 0.4, 0.2) step-back so tiny <0.02 mm
+                # CUDA drift never flips arm_yaw across a 0.2 step (~4-6 deg).
+                lo_a = torch.zeros_like(turn)
+                Y1 = X0.clone()
+                Y1[:, YAW] = X0[:, YAW] + turn
+                Y1 = _solve(th, Y1, Rw0, [ROLL, FLEX, DEV], None, lo, hi, iters=12)
+                good1 = _rot_err_deg(th.fk(Y1)[2], Rw0).norm(dim=1) <= 0.015
+                lo_a[good1] = 1.0
+                need = ~good1 & (turn.abs() > 1e-6)
+                if need.any():
+                    X_n, Rw_n, t_n = X0[need], Rw0[need], turn[need]
+                    la, ha = torch.zeros_like(t_n), torch.ones_like(t_n)
+                    for _ in range(10):  # precision 2^-10 < 0.001 (~0.02 deg max step)
+                        mid = 0.5 * (la + ha)
+                        Ym = X_n.clone()
+                        Ym[:, YAW] = X_n[:, YAW] + mid * t_n
+                        Ym = _solve(th, Ym, Rw_n, [ROLL, FLEX, DEV], None, lo, hi, iters=12)
+                        gm = _rot_err_deg(th.fk(Ym)[2], Rw_n).norm(dim=1) <= 0.015
+                        la = torch.where(gm, mid, la)
+                        ha = torch.where(gm, ha, mid)
+                    lo_a[need] = la
+                best = lo_a * turn
+            else:
+                ok = torch.zeros(len(X0), dtype=torch.bool, device=dev)
+                best = torch.zeros_like(turn)
+                for alpha in (1.0, 0.8, 0.6, 0.4, 0.2):
+                    Y = X0.clone()
+                    Y[:, YAW] = X0[:, YAW] + alpha * turn
+                    Y = _solve(th, Y, Rw0, [ROLL, FLEX, DEV], None, lo, hi, iters=12)
+                    good = (_rot_err_deg(th.fk(Y)[2], Rw0).norm(dim=1) <= 0.015) & ~ok
+                    best[good] = alpha * turn[good]
+                    ok |= good
             yaw[a:a + CHUNK] = (X0[:, YAW] + best).cpu().numpy()
         yaw = np.clip(x[:, YAW] + smooth_within(yaw - x[:, YAW], SMOOTH_S / motion['step']), hs.lo[YAW], hs.hi[YAW])
         rot_max, move_max, tilt_after = 0.0, 0.0, np.empty(len(x))

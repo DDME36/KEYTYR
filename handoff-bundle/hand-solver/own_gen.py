@@ -121,6 +121,32 @@ SPAN_SAFE_V41 = motion_profile.SPAN_SAFE_V41
 SINGLE_PEAK_LEAP_V41 = motion_profile.SINGLE_PEAK_LEAP_V41
 CONTACT_SAFE_PREP_V41 = motion_profile.CONTACT_SAFE_PREP_V41
 UNIFIED_ARTIC_V41 = motion_profile.UNIFIED_ARTIC_V41
+# Plan-wrist step a (opt-in; default '0' preserves hard np.clip(wy, wy_lo_c, wy_hi_c)).
+WRIST_SOFT_LIMIT = os.environ.get('KEYTYR_WRIST_SOFT_LIMIT', '0') == '1'
+WRIST_SOFT_LIMIT_M = float(os.environ.get('KEYTYR_WRIST_SOFT_LIMIT_MM', '5.0')) / 1000.0
+# Planning-level black-key slot coordination (opt-in; default '0' preserves baseline v2 exactly).
+# Individual sub-flags enable ablation; KEYTYR_SLOT_COORD=1 turns all four parts on together.
+SLOT_COORD = os.environ.get('KEYTYR_SLOT_COORD', '0') == '1'
+SLOT_FRONT = SLOT_COORD or (os.environ.get('KEYTYR_SLOT_FRONT', '0') == '1')
+SLOT_PREYAW = SLOT_COORD or (os.environ.get('KEYTYR_SLOT_PREYAW', '0') == '1')
+SLOT_VERT = SLOT_COORD or (os.environ.get('KEYTYR_SLOT_VERT', '0') == '1')
+SLOT_VELLOCK = SLOT_COORD or (os.environ.get('KEYTYR_SLOT_VELLOCK', '0') == '1')
+SLOT_ANY = SLOT_PREYAW or SLOT_VERT or SLOT_VELLOCK
+SLOT_FRONT_IN_M = {1: 0.026, 2: 0.032, 3: 0.034, 4: 0.032, 5: 0.026}
+SLOT_VEL_W = 0.65
+SLOT_CLEAR_Y_EXTRA_M = 0.0065
+SLOT_WALL_PAD_M = 0.0058
+# Thumb/pinky black-key Z-depth anchoring (opt-in; default '0' preserves baseline v2 exactly).
+# Keeps neighbouring strikes deeper inside the keyboard around f=1/f=5 black-key presses instead
+# of slamming the wrist 40-50 mm in and out every beat.
+THUMB_BLK_ANCHOR = os.environ.get('KEYTYR_THUMB_BLK_ANCHOR', '0') == '1'
+THUMB_BLK_MAX_IN_M = float(os.environ.get('KEYTYR_THUMB_BLK_MAX_IN_MM', '28.0')) / 1000.0
+THUMB_BLK_W_F1 = float(os.environ.get('KEYTYR_THUMB_BLK_W_F1', '3.5'))
+THUMB_BLK_W_F5 = float(os.environ.get('KEYTYR_THUMB_BLK_W_F5', '2.4'))
+THUMB_BLK_WIN_S = float(os.environ.get('KEYTYR_THUMB_BLK_WIN_S', '0.66'))
+# Deterministic phrase-arc dynamic variation (opt-in; default '0' preserves baseline v2 exactly).
+# Varies cushion depth, wrist breath, and flex across repeated bars without random jitter.
+PHRASE_DYN = os.environ.get('KEYTYR_PHRASE_DYN', '0') == '1'
 # V5 — Natural Hand Planning (opt-in via KEYTYR_HAND_ENGINE=v5; modular flags for clean ablations).
 PLAY_V5 = motion_profile.PLAY_V5
 PHRASE_PLAN_V5 = motion_profile.PHRASE_PLAN_V5
@@ -239,12 +265,231 @@ def spot(kb, k, f, world_z=None):
     return o + R @ np.array([0.5 * (lo[0] + hi[0]), lo[1], z])
 
 
+def _adj_black_walls(kb, k):
+    """Return (lo_x, hi_x) inner-face X bounds (m) of adjacent black keys at black-key top height."""
+    lo_x = float(kb.rest_pos[k - 1, 0] + kb.prim_top[k - 1, 0]) if (k - 1 >= 0 and not kb.white[k - 1]) else -1e3
+    hi_x = float(kb.rest_pos[k + 1, 0] - kb.prim_top[k + 1, 0]) if (k + 1 < 88 and not kb.white[k + 1]) else 1e3
+    return lo_x, hi_x
+
+
+def _is_dga_key(k):
+    return ((int(k) + 21) % 12) in (2, 7, 9)
+
+
+def _slot_press_ids(sch, kb, side, SP):
+    """Identify white-key presses (f >= 2) whose chosen spot sits near/inside a black-key slot."""
+    black_front_z = float(np.median([kb.rest_pos[k, 2] + kb.prim_c[k, 0, 2] + kb.prim_h[k, 0, 2] for k in (40, 42, 45)]))
+    out = {}
+    for f in range(2, 6):
+        for e in sch.finger[side][f]:
+            k = int(e['key'])
+            if is_black(k) or e['id'] not in SP:
+                continue
+            sp_z = float(SP[e['id']][2])
+            dga = _is_dga_key(k)
+            thresh_z = black_front_z + (0.020 if dga else 0.016)
+            if sp_z < thresh_z:
+                lo_x, hi_x = _adj_black_walls(kb, k)
+                out[e['id']] = (lo_x, hi_x, dga)
+    return out
+
+
+def _build_slot_plan(sch, kb, side, off, times, SP):
+    """Build per-frame slot locks, conflict relaxation, steady yaw/dev masks, and wall bounds."""
+    nf = len(times)
+    slot_ids = _slot_press_ids(sch, kb, side, SP)
+    slot_lock = np.zeros(nf, dtype=float)
+    slot_yaw_lock = np.zeros(nf, dtype=float)
+    slot_f_w = np.zeros((nf, 4), dtype=float)
+    slot_walls = np.zeros((nf, 4, 2), dtype=float)
+    slot_walls[:, :, 0] = -1e3
+    slot_walls[:, :, 1] = 1e3
+    slot_knots = []
+    if not slot_ids:
+        return {
+            'slot_ids': slot_ids, 'slot_lock': slot_lock, 'slot_yaw_lock': slot_yaw_lock,
+            'slot_f_w': slot_f_w, 'slot_walls': slot_walls, 'slot_knots': slot_knots,
+        }
+    all_ev = [(e, f) for f in range(1, 6) for e in sch.finger[side][f] if e['id'] in SP]
+    base_span = max(abs(off[4, 0] - off[0, 0]), 0.08)
+
+    def _need_x(e_, f_, tr):
+        xs_near = [SP[m['id']][0] for m, _ in all_ev if m['on'] <= tr + 0.18 and m['off'] >= tr - 0.18]
+        span_x = (max(xs_near) - min(xs_near)) if len(xs_near) >= 2 else 0.0
+        sc_x = float(np.clip(span_x / base_span, 1.0, 1.72))
+        return float(SP[e_['id']][0] - off[f_ - 1, 0] * sc_x)
+
+    black_top = float(np.median([spot(kb, k, 3)[1] for k in (40, 42, 45)]))
+    for e, f in all_ev:
+        if e['id'] not in slot_ids:
+            continue
+        lo_x, hi_x, dga = slot_ids[e['id']]
+        nx_e = _need_x(e, f, e['on'])
+        nz_e = float(SP[e['id']][2] - off[f - 1, 2])
+        # Relax slot wrist lock smoothly whenever other fingers' overlapping OR rapid sequential notes require travel.
+        relax = 1.0
+        for o, fo in all_ev:
+            if fo == f:
+                continue
+            if o['on'] <= e['off'] + 0.04 and o['off'] >= e['touch'] - 0.04:
+                req_dx = abs(_need_x(o, fo, max(e['on'], o['on'])) - nx_e)
+                if req_dx > 0.016:
+                    rel_o = 1.0 - 0.94 * float(S_((req_dx - 0.016) / 0.030))
+                    relax = min(relax, rel_o)
+            else:
+                dt_gap = max(float(o['on']) - float(e['off']), float(e['on']) - float(o['off']), 0.0)
+                dt_on = abs(float(o['on']) - float(e['on']))
+                if dt_gap <= 0.14 and dt_on >= 0.02:
+                    req_vx = abs(_need_x(o, fo, float(o['on'])) - nx_e) / max(0.045, dt_on)
+                    if req_vx > 0.12:
+                        rel_v = 1.0 - float(S_((req_vx - 0.12) / 0.18))
+                        relax = min(relax, rel_v)
+        strength = (1.0 if dga else 0.78) * relax
+        t_in = float(e['touch']) - 0.030
+        t_out = float(e['off']) + 0.030
+        a, b = times.searchsorted([t_in - 0.035, t_out + 0.035])
+        if b > a:
+            ts = times[a:b]
+            env = S_((ts - (t_in - 0.035)) / 0.035) * (1.0 - S_((ts - t_out) / 0.035))
+            slot_lock[a:b] = np.maximum(slot_lock[a:b], strength * env)
+            slot_yaw_lock[a:b] = np.maximum(slot_yaw_lock[a:b], (0.90 if dga else 0.70) * relax * env)
+        # Finger wall clearance guard applies when uncontested (relaxes smoothly on wide chords & rapid arpeggios).
+        af, bf = times.searchsorted([float(e['touch']) - 0.025, float(e['off']) + 0.040])
+        if bf > af:
+            fk = f - 2
+            tsf = times[af:bf]
+            fw = S_((tsf - (float(e['touch']) - 0.025)) / 0.025) * (1.0 - S_((tsf - (float(e['off']) + 0.012)) / 0.028))
+            fw = fw * relax
+            upd = fw > slot_f_w[af:bf, fk]
+            if upd.any():
+                idx_u = np.flatnonzero(upd) + af
+                slot_f_w[idx_u, fk] = fw[upd]
+                slot_walls[idx_u, fk, 0] = lo_x
+                slot_walls[idx_u, fk, 1] = hi_x
+        slot_knots.append({
+            'id': e['id'], 'f': f, 'touch': float(e['touch']), 'on': float(e['on']), 'off': float(e['off']),
+            'need_x': nx_e, 'need_z': nz_e, 'relax': relax, 'dga': dga, 'black_top': black_top,
+        })
+    return {
+        'slot_ids': slot_ids, 'slot_lock': slot_lock, 'slot_yaw_lock': slot_yaw_lock,
+        'slot_f_w': slot_f_w, 'slot_walls': slot_walls, 'slot_knots': slot_knots,
+        'black_top': black_top,
+    }
+
+
+def _slice_slot_plan(sp, a, b):
+    if sp is None:
+        return None
+    return {
+        'slot_lock': sp['slot_lock'][a:b],
+        'slot_yaw_lock': sp['slot_yaw_lock'][a:b],
+        'slot_f_w': sp['slot_f_w'][a:b],
+        'slot_walls': sp['slot_walls'][a:b],
+        'black_top': sp.get('black_top', 0.0125),
+    }
+
+
 def choose_spots(sch, kb, side, off):
     """-> {note id: world spot}. A key is played along a range of its length, not at one point: a white key is struck
     further in when the hand is already in among the black keys, so the hand does not pump in and out."""
     ev = [(e, f) for f in range(1, 6) for e in sch.finger[side][f]]
     if not ev:
         return {}
+    if SLOT_FRONT:
+        # Compute baseline v2 spots first; SLOT_COORD only pulls unneeded white keys forward toward the front
+        # and NEVER pushes any note deeper into a black-key gap than v2 already requires.
+        t_v2 = np.array([e['on'] for e, _ in ev])
+        base_v2 = np.array([spot(kb, e['key'], f) for e, f in ev])
+        need_v2 = base_v2[:, 2] - np.array([off[f - 1, 2] for _, f in ev])
+        w_blk_v2 = 1.65 if PLAY_V2 else 2.0
+        win_v2 = 0.52 if PLAY_V2 else SPOT_WIN_S
+        w_v2 = np.array([w_blk_v2 if is_black(e['key']) else 1.0 for e, _ in ev])
+        a_v2 = np.exp(-((t_v2[:, None] - t_v2[None]) / win_v2) ** 2) * w_v2[None]
+        hand_v2 = (a_v2 @ need_v2) / a_v2.sum(1)
+        v2_spots = []
+        for i, (e, f) in enumerate(ev):
+            want = spot(kb, e['key'], f, hand_v2[i] + off[f - 1, 2])
+            blended_z = float(base_v2[i, 2] + SPOT_FOLLOW * (want[2] - base_v2[i, 2]))
+            v2_spots.append(spot(kb, e['key'], f, blended_z))
+        v2_spots = np.asarray(v2_spots, dtype=float)
+        front_edge = float(np.median([kb.rest_pos[k, 2] + kb.region_hi[k, 2] + 0.012 for k in (39, 41, 43)]))
+        blk_ev = [(e, f, v2_spots[i]) for i, (e, f) in enumerate(ev) if is_black(int(e['key']))]
+        out = {}
+        for i, (e, f) in enumerate(ev):
+            k = int(e['key'])
+            v2_z = float(v2_spots[i, 2])
+            if is_black(k) or f == 1:
+                out[e['id']] = v2_spots[i]
+                continue
+            front_z = float(spot(kb, k, f, front_edge - SLOT_FRONT_IN_M[f])[2])
+            if not blk_ev:
+                out[e['id']] = spot(kb, k, f, max(v2_z, front_z))
+                continue
+            ex = float(v2_spots[i, 0])
+            sim_w = 0.0
+            seq_w = 0.0
+            for o, fo, osp in blk_ev:
+                dx_bo = abs(float(osp[0]) - ex)
+                ov_lo = max(float(e['on']) - 0.05, float(o['on']))
+                ov_hi = min(float(e['off']) + 0.05, float(o['off']))
+                if ov_hi > ov_lo and dx_bo <= 0.145:
+                    sim_w = 1.0
+                    break
+                gap = max(float(o['on']) - float(e['off']), float(e['on']) - float(o['off']), 0.0)
+                if gap <= 0.18 and dx_bo <= 0.085:
+                    seq_w = max(seq_w, float(np.exp(-((gap / 0.12) ** 2))))
+            if sim_w >= 1.0:
+                out[e['id']] = v2_spots[i]
+            else:
+                # Pull forward smoothly toward the open front zone when no simultaneous black key demands the slot.
+                keep_blk = min(1.0, seq_w * 0.85)
+                target_z = front_z + keep_blk * (min(front_z, v2_z) - front_z)
+                out[e['id']] = spot(kb, k, f, max(v2_z, target_z))
+        return out
+    if THUMB_BLK_ANCHOR:
+        t = np.array([e['on'] for e, _ in ev])
+        base = np.array([spot(kb, e['key'], f) for e, f in ev])
+        need = base[:, 2] - np.array([off[f - 1, 2] for _, f in ev])
+        f_arr = np.array([f for _, f in ev])
+        is_blk = np.array([is_black(e['key']) for e, _ in ev])
+        is_tb = is_blk & ((f_arr == 1) | (f_arr == 5))
+        w_blk_v2 = 1.65 if PLAY_V2 else 2.0
+        win_v2 = 0.52 if PLAY_V2 else SPOT_WIN_S
+        w_v2 = np.where(is_blk, w_blk_v2, 1.0)
+        a_v2 = np.exp(-((t[:, None] - t[None]) / win_v2) ** 2) * w_v2[None]
+        hand_v2 = (a_v2 @ need) / a_v2.sum(1)
+        if not is_tb.any():
+            hand = hand_v2
+            tb_prox = np.zeros(len(ev))
+        else:
+            win_tb = THUMB_BLK_WIN_S
+            w_tb = w_v2.copy()
+            w_tb[is_blk & (f_arr == 1)] = THUMB_BLK_W_F1
+            w_tb[is_blk & (f_arr == 5)] = THUMB_BLK_W_F5
+            a_tb_g = np.exp(-((t[:, None] - t[None]) / win_tb) ** 2)
+            a_new = a_tb_g * w_tb[None]
+            hand_new = (a_new @ need) / a_new.sum(1)
+            tb_prox = a_tb_g[:, is_tb].max(axis=1)
+            hand = hand_v2 + tb_prox * (hand_new - hand_v2)
+        base_in = 0.015 if PLAY_V2 else 0.028
+        max_in = THUMB_BLK_MAX_IN_M
+        out = {}
+        for i, (e, f) in enumerate(ev):
+            k = e['key']
+            follow = SPOT_FOLLOW + (1.0 - SPOT_FOLLOW) * float(tb_prox[i])
+            blended_z = float(base[i, 2] + follow * ((hand[i] + off[f - 1, 2]) - base[i, 2]))
+            if (not is_black(k)) and f >= 2 and kb.two[k] and tb_prox[i] > 0.05:
+                lo, hi = kb.region_lo[k], kb.region_hi[k]
+                R, o = kb.frame(k, 0.0)
+                z_loc = blended_z - o[2]
+                if z_loc < lo[2] - 0.004:
+                    lo2, hi2 = kb.region2_lo[k], kb.region2_hi[k]
+                    cap_in = base_in + (max_in - base_in) * float(tb_prox[i])
+                    z = np.clip(z_loc, max(lo2[2] + 0.004, hi2[2] - cap_in), hi2[2] - 0.004)
+                    out[e['id']] = o + R @ np.array([0.5 * (lo2[0] + hi2[0]), lo2[1], z])
+                    continue
+            out[e['id']] = spot(kb, k, f, blended_z)
+        return out
     t = np.array([e['on'] for e, _ in ev])
     base = np.array([spot(kb, e['key'], f) for e, f in ev])
     need = base[:, 2] - np.array([off[f - 1, 2] for _, f in ev])                      # wrist depth each strike asks for
@@ -822,7 +1067,14 @@ def _anticipate_wrist(times, ev, T, pos, target):
     return count
 
 
-def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
+def _soft_clip_y(y, lo, hi, w=None):
+    """C^inf softplus floor/ceiling replacing hard np.clip(wy, lo, hi); keeps wy inside (lo, hi)."""
+    w = WRIST_SOFT_LIMIT_M if w is None else w
+    y1 = lo + w * np.logaddexp(0.0, (y - lo) / w)
+    return hi - w * np.logaddexp(0.0, (hi - y1) / w)
+
+
+def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None, slot_plan=None):
     """Steps 2-3: hand position per strike group (with the fingers still holding keys) -> minimum-jerk wrist (nf,3), wflex_wave (nf,), stats."""
     nf = len(times)
     fr = lambda t: int(np.clip(round((t - times[0]) * FPS), 0, nf - 1))
@@ -875,12 +1127,38 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
                 q['need'].append(need(e, f, q['t'])); q['held'].append(True); q['blk'].append(float(is_black(e['key'])))
     G = [q for q in G if q['need']]
     T = np.array([q['t'] for q in G])
+    if G and SLOT_PREYAW and slot_plan and slot_plan['slot_ids']:
+        slot_ids = slot_plan['slot_ids']
+        for q in G:
+            q['has_slot'] = False
+            q['slot_relax'] = 1.0
+        for e, f in ev:
+            if e['id'] not in slot_ids:
+                continue
+            for q in G:
+                if abs(q['t'] - e['on']) < CHORD_S:
+                    q['has_slot'] = True
+        slot_by_t = {round(k_['on'], 4): k_['relax'] for k_ in slot_plan['slot_knots']}
+        for q in G:
+            if q['has_slot']:
+                q['slot_relax'] = min((v for t_k, v in slot_by_t.items() if abs(t_k - q['t']) < CHORD_S), default=1.0)
     # Lazy hand: each finger can play with the hand anywhere within REACH of its comfortable place, so a group allows a
     # range of hand positions. The hand moves as little as the ranges allow and drifts to the comfortable place only
     # when there is time.
     R = np.array([REACH_X_M, REACH_Z_M])
     RH = np.array([HELD_X_M, REACH_Z_M])
-    rr = [np.where(np.array(q['held'])[:, None], RH, R) for q in G]
+    if SLOT_PREYAW and slot_plan and slot_plan['slot_ids']:
+        R_slot = np.array([0.0060, 0.0060])
+        rr = []
+        for q in G:
+            if q.get('has_slot'):
+                rl = float(q.get('slot_relax', 1.0))
+                rq = R_slot + (1.0 - rl) * (R - R_slot)
+                rr.append(np.where(np.array(q['held'])[:, None], RH, rq))
+            else:
+                rr.append(np.where(np.array(q['held'])[:, None], RH, R))
+    else:
+        rr = [np.where(np.array(q['held'])[:, None], RH, R) for q in G]
     lo = np.array([np.max(np.array(q['need']) - r, 0) for q, r in zip(G, rr)]); hi = np.array([np.min(np.array(q['need']) + r, 0) for q, r in zip(G, rr)])
     mid = 0.5 * (lo + hi); bad = lo > hi
     lo = np.where(bad, mid, lo); hi = np.where(bad, mid, hi)
@@ -897,11 +1175,43 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
     kf = np.array([fr(t) for t in T])
     wrist = np.zeros((nf, 3))
     w_key_sm = 0.15 * hand_path.W_KEY
+    slot_lock = slot_plan['slot_lock'] if (SLOT_VELLOCK and slot_plan is not None) else None
+    has_pre_knots = bool(SLOT_PREYAW and slot_plan is not None and slot_plan['slot_knots'])
     for ax, col in ((0, 0), (1, 2)):
         tg = np.interp(np.arange(nf), kf, pos[:, ax] * 1000)
         w = np.full(nf, hand_path.W_FREE); w[kf] = w_key_sm; w[0] = w[-1] = hand_path.W_KEY
-        wrist[:, col] = hand_path._solve(tg, w) / 1000
-    anticipations = _anticipate_wrist(times, ev, T, pos, wrist[:, 0]) if (motion_profile.LOOKAHEAD or WRIST_LEAD_V2) else 0
+        if has_pre_knots:
+            # Pre-position wrist depth (Z) and lateral alignment (X) before finger enters the slot.
+            for k_idx, q in enumerate(G):
+                if not q.get('has_slot'):
+                    continue
+                rl = float(q.get('slot_relax', 1.0))
+                if rl < 0.25:
+                    continue
+                dt_prev = (float(q['t']) - float(T[k_idx - 1])) if k_idx > 0 else 0.5
+                if dt_prev < 0.14:
+                    continue
+                lead_pre = min(0.055, 0.30 * dt_prev)
+                i_pre = fr(max(times[0], float(q['t']) - lead_pre))
+                if i_pre < kf[k_idx] and i_pre > 0:
+                    span_p = max(1, kf[k_idx] - i_pre)
+                    u_p = np.linspace(0.0, 1.0, span_p)
+                    ramp_p = u_p * u_p * (3.0 - 2.0 * u_p)
+                    tg[i_pre:kf[k_idx]] = tg[i_pre:kf[k_idx]] + ramp_p * (pos[k_idx, ax] * 1000 - tg[i_pre:kf[k_idx]])
+                    w[i_pre:kf[k_idx]] = np.maximum(w[i_pre:kf[k_idx]], (0.45 * w_key_sm) * rl * ramp_p)
+        if slot_lock is not None:
+            wv_gain = SLOT_VEL_W if ax == 0 else (0.8 * SLOT_VEL_W)
+            w_vel_arr = hand_path.W_VEL + wv_gain * np.maximum(slot_lock[:-1], slot_lock[1:])
+            wrist[:, col] = hand_path._solve(tg, w, w_vel=w_vel_arr) / 1000
+        else:
+            wrist[:, col] = hand_path._solve(tg, w) / 1000
+    if slot_lock is not None:
+        wrist_x_base = wrist[:, 0].copy()
+        anticipations = _anticipate_wrist(times, ev, T, pos, wrist[:, 0]) if (motion_profile.LOOKAHEAD or WRIST_LEAD_V2) else 0
+        wrist[:, 0] = wrist_x_base + (1.0 - 0.85 * slot_lock) * (wrist[:, 0] - wrist_x_base)
+        wrist_x_pre = wrist[:, 0].copy()
+    else:
+        anticipations = _anticipate_wrist(times, ev, T, pos, wrist[:, 0]) if (motion_profile.LOOKAHEAD or WRIST_LEAD_V2) else 0
     pos_y = np.array([
         wrist_y
         + (-0.0032 + 0.0030 * (float(np.mean(q['blk'])) if q['blk'] else 0.0))
@@ -915,7 +1225,27 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
     arcs = np.zeros(nf)                                    # leap lift, kept out of the resting-height clip below
     leap_env = np.zeros(nf)                                # V4.1 single-peak ballistic leap mask
     if WRIST_LEAD_V2:
-        _wrist_lead_while_holding(times, ev, G, T, pos, wrist[:, 0], wy, wflex_wave)
+        if slot_lock is not None:
+            wx_copy = wrist[:, 0].copy()
+            _wrist_lead_while_holding(times, ev, G, T, pos, wx_copy, wy, wflex_wave)
+            # Suppress hold-time lateral wrist lead when a finger is pinned inside a black-key slot.
+            calm_s = 1.0 - 0.85 * slot_lock
+            wrist[:, 0] = wrist_x_pre + calm_s * (wx_copy - wrist_x_pre)
+        else:
+            _wrist_lead_while_holding(times, ev, G, T, pos, wrist[:, 0], wy, wflex_wave)
+    if SLOT_VERT and slot_plan is not None and slot_plan['slot_knots']:
+        # Gentle vertical lift cue when entering or exiting a slot with lateral travel and free neighbouring fingers.
+        for sk in slot_plan['slot_knots']:
+            if sk['relax'] < 0.45:
+                continue
+            for t_b in (sk['touch'] - 0.045, sk['off'] + 0.032):
+                i_b = fr(t_b)
+                i_l = max(0, i_b - 6); i_r = min(nf - 1, i_b + 6)
+                dx_b = abs(float(wrist[i_r, 0] - wrist[i_l, 0]))
+                if dx_b > 0.018:
+                    bump_h = min(0.0085, 0.004 + 0.09 * (dx_b - 0.018)) * sk['relax']
+                    env_b = np.exp(-0.5 * ((times - t_b) / 0.048) ** 2)
+                    wy += bump_h * env_b
     # Check active holds separately from release tails so rapid jumps between detached notes get buoyant arcs too
     busy_any = np.zeros(nf, bool)
     held_cnt = np.zeros(nf, int)
@@ -1000,7 +1330,11 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
         leap_boost = 0.0044 * leap_fac
         phrase_boost = 0.0035 if is_phrase else 0.0
         gap_sc = float(np.clip(gap_prev / 0.28, 0.22, 1.0))
-        amp = (0.0036 + 0.0056 * loud + chord_boost + leap_boost + phrase_boost) * gap_sc
+        phr_e = 0.0
+        if PHRASE_DYN:
+            u_phr = ((idx_s % 8) / 7.0)
+            phr_e = float(np.clip(0.55 * (2.0 * np.sin(np.pi * u_phr) - 1.0) + 0.45 * float(organic_wave(ts, seed + 19.0, freqs=(0.09, 0.17))), -1.0, 1.0))
+        amp = (0.0036 + 0.0056 * loud + chord_boost + leap_boost + phrase_boost) * gap_sc * (1.0 + 0.30 * phr_e)
         n_held = sum(1 for h_ in q['held'] if h_)
         if n_held:
             amp *= (0.58 if (TOUCH_V2 and n_held == 1) else 0.25 if TOUCH_V2 else 0.20)
@@ -1091,10 +1425,10 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
             t_drop = 0.036 + 0.022 * loud + 0.012 * leg - 0.010 * stac + (0.008 * w_var if VARY_V2 else 0.0)
             sig_drop = max(0.028, 0.048 + 0.028 * loud + 0.018 * leg - 0.012 * stac)
             drop_env = np.exp(-0.5 * ((dt_s - t_drop) / sig_drop) ** 2) * drop_free
-            lift_gain = (0.72 + 0.36 * q['space'] - 0.28 * leg) * (1.0 + 0.18 * w_var)
+            lift_gain = (0.72 + 0.36 * q['space'] - 0.28 * leg) * (1.0 + 0.18 * w_var) * (1.0 + 0.18 * phr_e)
             if WEIGHT_TRANSFER_V3 and leg > 0.50:
                 lift_gain *= (1.0 - 0.25 * (leg - 0.50) / 0.50)
-            drop_gain = (0.68 + 0.52 * loud + 0.22 * min(2, q['n_strike'] - 1) - 0.15 * stac) * (1.0 + 0.15 * w_var2)
+            drop_gain = (0.68 + 0.52 * loud + 0.22 * min(2, q['n_strike'] - 1) - 0.15 * stac) * (1.0 + 0.15 * w_var2) * (1.0 + 0.24 * phr_e)
             wy += amp * (lift_gain * lift_env - drop_gain * drop_env)
         else:
             drop_env = np.exp(-0.5 * ((dt_s - 0.042) / 0.056) ** 2) * drop_free
@@ -1133,6 +1467,10 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
                 wy += (0.0115 * circ) * rel_env
                 wflex_wave += (8.8 * DEG * circ) * rel_env
                 wrist[:, 2] += (-0.0058 * circ) * fwd_env + (0.0072 * circ) * rel_env
+    if PHRASE_DYN:
+        phr_wave = organic_wave(times, seed + 23.0, freqs=(0.08, 0.15))
+        wy += 0.0032 * phr_wave * (1.0 - 0.55 * np.clip(held_env, 0.0, 1.0))
+        wflex_wave += (2.8 * DEG) * phr_wave
     if BIOMECH:
         for c in _detect_thumb_crossings(sch, side):
             sc = float(np.clip(c['dk'] / 5.0, 0.5, 1.0))
@@ -1158,19 +1496,25 @@ def plan_wrist(sch, kb, side, off, wrist_y, times, SP, vel=None):
             wy += 0.0018 * (0.5 + 0.5 * np.sin(2.0 * np.pi * 0.75 * times + (0.0 if side == 'L' else 0.9))) * free_breath
     if WEIGHT_TRANSFER_V3 and PLAY_V2:
         wt_x, wt_y, wt_z, _ = compute_weight_transfer(times, _strike_group_summary(sch, side, SP, ph_map))
-        wrist[:, 0] += wt_x
-        wy += wt_y
-        wrist[:, 2] += wt_z
+        if slot_lock is not None:
+            calm_wt = 1.0 - 0.80 * slot_lock
+            wrist[:, 0] += wt_x * calm_wt
+            wy += wt_y
+            wrist[:, 2] += wt_z * calm_wt
+        else:
+            wrist[:, 0] += wt_x
+            wy += wt_y
+            wrist[:, 2] += wt_z
     wy_lo_c = (0.010 if PHRASING_V4 else (0.011 if (EXP & {'weight', 'weight3'}) else (0.012 if TOUCH_V2 else 0.017))) + 0.011 - LOW_HAND_M
     wy_hi_c = (0.072 if PHRASING_V4 else (0.056 if TOUCH_V2 else 0.052)) + 0.011
+    wy_cl = _soft_clip_y(wy, wy_lo_c, wy_hi_c) if WRIST_SOFT_LIMIT else np.clip(wy, wy_lo_c, wy_hi_c)
     if SINGLE_PEAK_LEAP_V41:
         # Combine phrasing height and ballistic leap arc without double-stacking above a graceful single crest.
-        wy_cl = np.clip(wy, wy_lo_c, wy_hi_c)
         leap_ceil = wrist_y + 0.048 + 0.004 * min(ys_v4, 1.5)
         excess = np.maximum(0.0, (wy_cl + arcs) - leap_ceil)
         wy = wy_cl + arcs - excess * (0.85 * leap_env)
     else:
-        wy = np.clip(wy, wy_lo_c, wy_hi_c) + arcs
+        wy = wy_cl + arcs
     wrist[:, 1] = wy
     step = np.abs(np.diff(wrist[:, 0])) * 1000
     reach = np.abs(pos - own) * 1000
@@ -1232,7 +1576,7 @@ def separate(wL, wR, extL, extR):
     return wL, wR, round(float(v.max()) * 1000, 1)
 
 
-def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, vel, v5_plan=None):
+def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, vel, v5_plan=None, slot_plan=None):
     """Step 4: -> tips (nf,5,3) pad-centre targets, weight (nf,5), largest planned pad miss at a strike (m). off: (5,3)
     comfortable pad-centre offsets from the wrist (our home pose); pad_c: (5,) pad-centre height above the pad's lowest point."""
     nf = len(times)
@@ -1390,6 +1734,22 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
                 prep_cap = np.where(other_held[f - 1], held_prep, 0.52)
             else:
                 prep_cap = np.where(other_held[f - 1], 0.28 if ANTICIPATION_V4 else 0.12, 0.56 if ANTICIPATION_V4 else 0.35)
+            is_coord_slot = bool(SLOT_VERT and slot_plan and e['id'] in slot_plan['slot_ids'] and f >= 2)
+            slot_rl_e = 1.0
+            if is_coord_slot:
+                for sk_e in slot_plan['slot_knots']:
+                    if sk_e['id'] == e['id']:
+                        slot_rl_e = float(sk_e['relax'])
+                        break
+                # Hold tip laterally centered over the slot before vertical entry and until vertical exit clears black keys.
+                nxt_on_f = E[i + 1]['touch'] if i + 1 < len(E) else 1e9
+                exit_hold_s = min(0.042, max(0.0, 0.5 * (nxt_on_f - e['off']))) * (0.35 + 0.65 * slot_rl_e)
+                t_hold_end = max(e['off'], times[fr(e['on'])]) + exit_hold_s
+                a_e = np.where(times <= t_hold_end, up, 1 - S_((times - t_hold_end) / max(0.04, rel_s)))
+                if slot_rl_e > 0.35:
+                    t_vert_in = max(t_start, t_drop - min(0.036, 0.55 * down))
+                    align_boost = S_((times - (t_vert_in - 0.040)) / 0.040) * np.where(times <= t_hold_end, 1.0, 0.0)
+                    prep_cap = np.maximum(prep_cap, np.where(other_held[f - 1], 0.35, 0.78) * align_boost * slot_rl_e)
             w_e = a_e * np.where(times <= e['off'], prep_cap + (1.0 - prep_cap) * drop_ramp, 1.0)
             u = np.clip((times - (t_drop - down)) / max(down, 1e-6), 0.0, 1.0)
             v = np.clip((times - t_drop) / max(e['on'] - t_drop, 1e-6), 0.0, 1.0)
@@ -1400,18 +1760,30 @@ def choreograph(sch, kb, side, off, pad_c, times, wrist, rest_y, wrist_y, SP, ve
             v_dep = solver.attack_curve(v, ps_v4) if ps_v4 else (1.0 - (1.0 - v) ** 2)
             p[:, 1] = sp[1] + pad_c[f - 1] + np.where(times <= e['off'], lift * (1 - u * u) - TRAVEL_M * v_dep,
                                                       -TRAVEL_M * (1 - r) + reb * lift * r)
+            if is_coord_slot:
+                # Enter and exit vertically above black-key tops before lateral travel.
+                clear_y = black_top + pad_c[f - 1] + SLOT_CLEAR_Y_EXTRA_M
+                t_vert_in = max(t_start, t_drop - min(0.036, 0.55 * down))
+                prev_x_gap = abs(float(sp[0] - SP[E[i - 1]['id']][0])) if i else abs(float(sp[0] - wrist[fr(t_start), 0]))
+                if prev_x_gap > 0.010:
+                    in_drop = S_((times - t_vert_in) / max(0.016, t_drop - t_vert_in))
+                    ent_y = clear_y + (sp[1] + pad_c[f - 1] - clear_y) * in_drop
+                    p[:, 1] = np.where(times < t_drop, np.maximum(p[:, 1], ent_y), p[:, 1])
+                r_up = S_((times - e['off']) / 0.045)
+                exit_y = sp[1] + pad_c[f - 1] - TRAVEL_M + (clear_y - (sp[1] + pad_c[f - 1] - TRAVEL_M)) * r_up
+                p[:, 1] = np.where(times > e['off'], np.maximum(p[:, 1], exit_y), p[:, 1])
             if TOUCH_V2 and pm:
                 is_slot_k = ((e['key'] + 9) % 12) in (2, 7, 9)
-                in_slot_w = (not is_black(e['key'])) and ((sp[2] < black_front_z + 0.014) or (is_slot_k and sp[2] < black_front_z + 0.022)) and (f >= 2)
+                in_slot_w = is_coord_slot or ((not is_black(e['key'])) and ((sp[2] < black_front_z + 0.014) or (is_slot_k and sp[2] < black_front_z + 0.022)) and (f >= 2))
                 # Subtle curved Z approach and inward release caress (strictly zero across [t_drop, off] and at strike).
                 # Never poke deeper into a black-key slot on approach when striking a deep white key.
                 z_sc = 0.0 if in_slot_w else (0.45 if is_black(e['key']) else 1.0)
                 z_gain_v4 = (1.35 * STYLE_V4['rebound']) if REBOUND_V4 else 1.0
                 z_pre = -(0.0045 * lyrical + 0.0028 * accent + 0.0012) * z_sc * (1.0 - u) * np.where(times < min(t_drop, t_cur_lim), 1.0, 0.0)
-                z_post_sc = 0.35 if in_slot_w else z_sc
+                z_post_sc = (0.0 if is_coord_slot else 0.35) if in_slot_w else z_sc
                 z_post = (0.0048 * max(lyrical, pm['space_next']) + 0.0068 * z_gain_v4 * stac + 0.0015) * z_post_sc * r * np.where(times > e['off'], 1.0, 0.0)
                 p[:, 2] = sp[2] + z_pre + z_post
-                if in_slot_w:
+                if in_slot_w and not is_coord_slot:
                     # Lift cleanly straight UP above black-key tops before sliding sideways out of a narrow white-key slot.
                     r_up = S_((times - e['off']) / 0.045)
                     clear_y = black_top + pad_c[f - 1] + 0.0065
@@ -1537,7 +1909,7 @@ def pad_centres(th, X):
     return th.fit_targets(X)[0]
 
 
-def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None, extra_waves=None, v5_slice=None):
+def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None, extra_waves=None, v5_slice=None, slot_slice=None):
     """GPU fit of one chunk of DOF frames to the wrist and pad-centre targets with expressive forearm rotation & wrist cushion."""
     from scipy.ndimage import gaussian_filter1d
     T = lambda a: torch.as_tensor(np.asarray(a), dtype=torch.float32, device=dev)
@@ -1561,13 +1933,18 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
     f_bias = ((w_act @ np.array([-1.0, -0.45, 0.0, 0.45, 1.0])) / (w_act.sum(1) + 0.40)) * chord_damp
     f_lead = np.roll(f_bias, -3); f_lead[-3:] = f_bias[-1]
     f_rot = gaussian_filter1d(f_lead, sigma=4.0, mode='nearest')
+    slot_lock_np = slot_slice['slot_lock'] if (SLOT_VELLOCK and slot_slice is not None) else None
+    slot_yaw_np = slot_slice['slot_yaw_lock'] if (SLOT_PREYAW and slot_slice is not None) else None
     if PLAY_V2:
         # Subtle palm-led yaw during free/single-note moves; calmed while a finger is pinned so the hand never wags around a slot.
-        home_frame[:, 3] = np.clip(home_frame[:, 3] - sgn * (2.4 * DEG) * f_rot * (1.0 - 0.80 * pin_env), -0.38, 0.38)
+        yaw_calm = (1.0 - 0.80 * pin_env) * ((1.0 - 0.85 * slot_yaw_np) if slot_yaw_np is not None else 1.0)
+        home_frame[:, 3] = np.clip(home_frame[:, 3] - sgn * (2.4 * DEG) * f_rot * yaw_calm, -0.38, 0.38)
     vx_sm = gaussian_filter1d(np.gradient(wrist[:, 0]) * FPS, sigma=3.0, mode='nearest')
     vx_lag = np.roll(vx_sm, 2); vx_lag[:2] = vx_sm[0]
     f_rot_deg = (9.5 * STYLE_V4['roll']) if WEIGHT_XFER_V4 else (6.8 if ROTATE_V2 else 5.5)
     roll_gate = (1.0 - 0.24 * pin_env) if WEIGHT_XFER_V4 else ((1.0 - 0.55 * pin_env) if PLAY_V2 else 1.0)
+    if slot_yaw_np is not None:
+        roll_gate = roll_gate * (1.0 - 0.55 * slot_yaw_np)
     # With dynamic Taubman rotation active, only apply lateral-velocity banking on fast sweeps (>0.16 m/s)
     # so gentle stepwise motion isn't cancelled out right before landing.
     vx_bank = np.sign(vx_sm) * np.maximum(0.0, np.abs(vx_sm) - 0.16) if ROTATE_V2 else vx_sm
@@ -1617,7 +1994,7 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         wf_lo, wf_hi = (-19.0 * DEG, 25.0 * DEG) if PHRASING_V4 else ((-11.0 * DEG, 15.5 * DEG) if PLAY_V2 else (-8.5 * DEG, 12.5 * DEG))
         home_frame[:, 6] = hs.home[6] + np.clip(wflex_wave, wf_lo, wf_hi)
     # Supple wrist lateral follow-through trails slightly behind fast lateral sweeps, calmed during held slots
-    dev_gate = (1.0 - 0.65 * pin_env) if PLAY_V2 else 1.0
+    dev_gate = ((1.0 - 0.65 * pin_env) if PLAY_V2 else 1.0) * ((1.0 - 0.85 * slot_yaw_np) if slot_yaw_np is not None else 1.0)
     dev_rot_deg, dev_pos_k = (3.2, 0.28) if PLAY_V2 else (3.5, 0.32)
     home_frame[:, 7] = np.clip(
         hs.home[7] + (sgn * (dev_rot_deg * DEG) * f_rot + dev_pos_k * (wrist[:, 0] - np.median(wrist[:, 0])) - np.clip(0.14 * vx_lag, -6.5 * DEG, 6.5 * DEG)) * dev_gate,
@@ -1674,6 +2051,14 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         wp[6] = 0.65                                       # pass planned wrist circles & sink-and-bloom into Stage 2 refine
     wp[[3, 7]] = W_PRIOR_TURN; wp[8:13] = W_PRIOR_ABD      # turn the hand toward a far key instead of fanning the fingers
     wp_frame = wp[None, :].expand(len(wrist), -1).clone()
+    slot_lock_t = T(slot_lock_np) if slot_lock_np is not None else None
+    slot_yaw_t = T(slot_yaw_np) if slot_yaw_np is not None else None
+    slot_fw_t = T(slot_slice['slot_f_w']) if (SLOT_PREYAW and slot_slice is not None) else None
+    slot_walls_t = T(slot_slice['slot_walls']) if (SLOT_PREYAW and slot_slice is not None) else None
+    slot_btop = float(slot_slice.get('black_top', 0.0125)) if (SLOT_PREYAW and slot_slice is not None) else 0.0125
+    if slot_yaw_t is not None:
+        wp_frame[:, 3] = wp_frame[:, 3] * (1.0 + 2.5 * slot_yaw_t)
+        wp_frame[:, 7] = wp_frame[:, 7] * (1.0 + 2.5 * slot_yaw_t)
     if SPAN_SAFE_V41 and PLAY_V4:
         # Relax Stage-1 roll/flex stiffness specifically on wide octaves & multi-holds (not single-note melodies).
         wide_s1 = gaussian_filter1d(np.maximum(np.minimum(w_act[:, 0], w_act[:, 4]), multi_pin), sigma=2.5, mode='nearest')
@@ -1713,7 +2098,25 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         X = g.full_x(Z, st, v5_ratio_t, dip_free=v5_dip_free, dip_bias=v5_dip_bias_t, distal_lo=dlo_t, distal_hi=dhi_t)
         tip_c, R2_g, palm_axis_g = th.fit_targets(X)
         e_t = (((tip_c * 1000 - tt).pow(2).sum(-1)) * ww).sum() / n
-        e_w = ((Z[:, :3] - tw).pow(2) * w_xyz).sum() / n
+        if slot_lock_t is not None:
+            e_w_mult = torch.stack([1.0 + 2.0 * slot_lock_t, torch.ones_like(slot_lock_t), 1.0 + 1.5 * slot_lock_t], dim=1)
+            e_w = ((Z[:, :3] - tw).pow(2) * w_xyz * e_w_mult).sum() / n
+        else:
+            e_w = ((Z[:, :3] - tw).pow(2) * w_xyz).sum() / n
+        slot_loss = 0.0
+        if slot_lock_t is not None:
+            vx_mm_s = torch.abs(Z[1:, 0] - Z[:-1, 0]) * FPS
+            sl_pair = 0.5 * (slot_lock_t[:-1] + slot_lock_t[1:])
+            slot_loss = slot_loss + (0.025 * (torch.relu(vx_mm_s - 55.0).pow(2) * sl_pair).sum() / n)
+        if slot_yaw_t is not None:
+            sy_pair = 0.5 * (slot_yaw_t[:-1] + slot_yaw_t[1:])
+            slot_loss = slot_loss + (0.8 * ((Z[1:, 3] - Z[:-1, 3]).pow(2) + (Z[1:, 7] - Z[:-1, 7]).pow(2)) * sy_pair).sum() / n
+            # Keep fingers 2-5 laterally centered inside adjacent black-key walls while below black-key tops.
+            in_slot_h = torch.sigmoid((slot_btop + 0.006 - tip_c[:, 1:, 1]) / 0.003)
+            tip_x_m = tip_c[:, 1:, 0]
+            pen_lo = torch.relu((slot_walls_t[:, :, 0] + SLOT_WALL_PAD_M - tip_x_m) * 1000.0)
+            pen_hi = torch.relu((tip_x_m - (slot_walls_t[:, :, 1] - SLOT_WALL_PAD_M)) * 1000.0)
+            slot_loss = slot_loss + 3.5 * ((pen_lo.pow(2) + pen_hi.pow(2)) * slot_fw_t * in_slot_h).sum() / n
         acc = Z[2:] - 2 * Z[1:-1] + Z[:-2]
         jerk = Z[3:] - 3 * Z[2:-1] + 3 * Z[1:-2] - Z[:-3]
         d_abd = sgn * (Z[:, 10:13] - Z[:, 9:12])
@@ -1739,7 +2142,7 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
         straight_poker = 1.2 * torch.relu(12.0 - Z[:, pip]).pow(2).sum() / n
         total_curl = Z[:, mcp] + Z[:, pip] + Z[:, dip]
         curl_cap = 0.4 * torch.relu(total_curl - 82.0).pow(2).sum() / n
-        loss = e_t + e_w + ((Z - zh).pow(2) * wp_frame).sum() / n + W_ACC * acc.pow(2).sum() / n + W_JERK * jerk.pow(2).sum() / n \
+        loss = e_t + e_w + slot_loss + ((Z - zh).pow(2) * wp_frame).sum() / n + W_ACC * acc.pow(2).sum() / n + W_JERK * jerk.pow(2).sum() / n \
             + W_HYPER * torch.relu(1.0 - Z[:, mcp]).pow(2).sum() / n + lig + abd_lim + thumb_splay_s1 + 0.12 * tendon \
             + 0.15 * pip_curl + straight_poker + curl_cap + steep_guard + mcp_cap
         loss.backward()
@@ -1797,13 +2200,13 @@ def _slice_v5(v5_plan, a, b):
     return out
 
 
-def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None, chunk=None, overlap=120, extra_waves=None, v5_plan=None):
+def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None, chunk=None, overlap=120, extra_waves=None, v5_plan=None, slot_plan=None):
     """GPU fit of all DOF frames, chunked for long songs so 8 GB VRAM never overflows."""
     if chunk is None:
         chunk = 8000 if (dev.type == 'cuda' and torch.cuda.get_device_properties(0).total_memory >= 7.5 * (1024 ** 3)) else 4500
     nf = len(wrist)
     if nf <= chunk + 2 * overlap:
-        return _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=wflex_wave, cross_roll_wave=cross_roll_wave, extra_waves=extra_waves, v5_slice=_slice_v5(v5_plan, 0, nf))
+        return _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=wflex_wave, cross_roll_wave=cross_roll_wave, extra_waves=extra_waves, v5_slice=_slice_v5(v5_plan, 0, nf), slot_slice=_slice_slot_plan(slot_plan, 0, nf))
     step = chunk - overlap
     out = np.zeros((nf, 29), float); wsum = np.zeros(nf); e_ons, e_rests = [], []
     for a in range(0, nf - overlap, step):
@@ -1816,7 +2219,7 @@ def fit(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wave=None,
         wf_c = wflex_wave[a:b] if wflex_wave is not None else None
         cr_c = cross_roll_wave[a:b] if cross_roll_wave is not None else None
         ew_c = {k: (v[a:b] if v is not None else None) for k, v in extra_waves.items()} if extra_waves else None
-        Xc, eo, er = _fit_chunk(th, hs, wrist[a:b], tips[a:b], weight[a:b], dev, wflex_wave=wf_c, cross_roll_wave=cr_c, extra_waves=ew_c, v5_slice=_slice_v5(v5_plan, a, b))
+        Xc, eo, er = _fit_chunk(th, hs, wrist[a:b], tips[a:b], weight[a:b], dev, wflex_wave=wf_c, cross_roll_wave=cr_c, extra_waves=ew_c, v5_slice=_slice_v5(v5_plan, a, b), slot_slice=_slice_slot_plan(slot_plan, a, b))
         out[a:b] += w[:, None] * Xc; wsum[a:b] += w; e_ons.append(eo); e_rests.append(er)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -1900,6 +2303,7 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
     vel = {n['id']: n['velocity'] for n in sn}
     W, WF = {}, {}
     V5_PLANS = {}
+    SLOT_PLANS = {}
     for s in 'LR':
         H[s]['hs'].s = sch
         H[s]['rest_y'], wy = rest_height(kb, H[s]['off'], H[s]['pad_c'])
@@ -1922,18 +2326,21 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
                 WF[s] = vp['wrist_flex'].copy()
                 stats[s] = {'groups': vp['stats']['groups'], 'v5': vp['stats']}
             else:
-                W[s], WF[s], stats[s] = plan_wrist(sch, kb, s, H[s]['off'], wy, times, H[s]['SP'], vel=vel)
+                SLOT_PLANS[s] = _build_slot_plan(sch, kb, s, H[s]['off'], times, H[s]['SP']) if SLOT_ANY else None
+                W[s], WF[s], stats[s] = plan_wrist(sch, kb, s, H[s]['off'], wy, times, H[s]['SP'], vel=vel, slot_plan=SLOT_PLANS[s])
                 if vp['active']:
                     stats[s]['v5'] = vp['stats']
         else:
             H[s]['SP'] = base_sp
-            W[s], WF[s], stats[s] = plan_wrist(sch, kb, s, H[s]['off'], wy, times, H[s]['SP'], vel=vel)
+            SLOT_PLANS[s] = _build_slot_plan(sch, kb, s, H[s]['off'], times, H[s]['SP']) if SLOT_ANY else None
+            W[s], WF[s], stats[s] = plan_wrist(sch, kb, s, H[s]['off'], wy, times, H[s]['SP'], vel=vel, slot_plan=SLOT_PLANS[s])
     W['L'], W['R'], stats['handsPushMm'] = separate(W['L'], W['R'], H['L']['ext'], H['R']['ext'])
     for s in 'LR':
         vp_s = V5_PLANS.get(s) if PLAY_V5 else None
+        sp_s = SLOT_PLANS.get(s) if SLOT_ANY else None
         if vp_s and vp_s.get('active') and vp_s.get('wrist_xyz') is not None:
             vp_s['wrist_xyz'] = W[s].copy()
-        tips, weight, worst = choreograph(sch, kb, s, H[s]['off'], H[s]['pad_c'], times, W[s], H[s]['rest_y'], H[s]['wy'], H[s]['SP'], vel, v5_plan=vp_s)
+        tips, weight, worst = choreograph(sch, kb, s, H[s]['off'], H[s]['pad_c'], times, W[s], H[s]['rest_y'], H[s]['wy'], H[s]['SP'], vel, v5_plan=vp_s, slot_plan=sp_s)
         assert np.isfinite(W[s]).all() and np.isfinite(tips).all()
         assert worst < 0.002, (s, worst)                   # self-check: the plan puts every pressing pad over its key
         cr_wave = _crossing_roll_wave(sch, s, times) if BIOMECH else None
@@ -1961,7 +2368,7 @@ def generate(source, name, start=0.0, end=None, refine=True, anatomical=False, h
                 'pip_bias': _touch_pip_bias(sch, s, times, ph_map, dynamic, seed) if TOUCH_V2 else None,
                 'roll_drift': roll_drift,
             }
-        cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], W[s], tips, weight, dev, wflex_wave=WF[s], cross_roll_wave=cr_wave, extra_waves=extra_waves, v5_plan=vp_s)
+        cache[s], e_on, e_rest = fit(H[s]['th'], H[s]['hs'], W[s], tips, weight, dev, wflex_wave=WF[s], cross_roll_wave=cr_wave, extra_waves=extra_waves, v5_plan=vp_s, slot_plan=sp_s)
         stats[s].update(tipOffSpotAtStrikeMaxMm=round(worst * 1000, 2), fitTipErrOnKeyMm=e_on, fitTipErrRestMm=e_rest)
     if PLAY_V5 and V5_PLANS:
         d['_v5_plan'] = V5_PLANS

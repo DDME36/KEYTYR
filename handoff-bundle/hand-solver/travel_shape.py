@@ -384,7 +384,7 @@ WRIST_EASE_S = 0.15
 FINGER_GUARD_EASE_S = 0.075
 
 
-def _contact_free_weight(contacts, times, f=None, min_rel_s=None, lock_anchors=False, lock_restrike=False):
+def _contact_free_weight(contacts, times, f=None, min_rel_s=None, lock_anchors=False, lock_restrike=False, quintic_ease=False, min_ease_in_s=None):
     """Per-frame smoothing weight (1 when free, 0 across press/hold) for finger f or the whole hand when f is None."""
     n = len(times)
     w = np.ones(n)
@@ -392,6 +392,9 @@ def _contact_free_weight(contacts, times, f=None, min_rel_s=None, lock_anchors=F
         return w
     min_rel = ((WRIST_EASE_S if SMOOTH_EXP else 0.04) if f is None else 1e-3) if min_rel_s is None else min_rel_s
     ease_in = WRIST_EASE_S if (SMOOTH_EXP and f is None) else LAND_EASE_S
+    if min_ease_in_s is not None:
+        ease_in = max(ease_in, min_ease_in_s)
+    ease_fn = (lambda u: u * u * u * (10.0 - 15.0 * u + 6.0 * u * u)) if quintic_ease else (lambda u: u * u * (3.0 - 2.0 * u))
     for c in contacts:
         if f is not None and c['finger'] != f:
             continue
@@ -404,7 +407,7 @@ def _contact_free_weight(contacts, times, f=None, min_rel_s=None, lock_anchors=F
             r1 = max(r1, h1)
         ramp_in = np.clip((p0 - times) / ease_in, 0, 1)                   # 1 before the landing, 0 from the touch on
         ramp_out = np.clip((times - h1) / max(r1 - h1, min_rel), 0, 1)    # 0 at hold end, 1 after the release
-        w = np.minimum(w, np.where(times < h0, ramp_in ** 2 * (3 - 2 * ramp_in), np.where(times <= h1, 0.0, ramp_out ** 2 * (3 - 2 * ramp_out))))
+        w = np.minimum(w, np.where(times < h0, ease_fn(ramp_in), np.where(times <= h1, 0.0, ease_fn(ramp_out))))
     if lock_anchors:
         w[contact_anchor_mask(contacts, times, f=f)] = 0.0
     if lock_restrike:
@@ -465,6 +468,28 @@ def _slot_clearance_weight(x, solver, kb, dt, ease_s=0.065):
     return clear
 
 
+def _suppress_short_free_runs(w, dt, min_s=0.16, full_s=0.26):
+    """Fade out smoothing islands too short for the low-pass filter (prevents 0->1->0 jerk impulses between rapid notes)."""
+    out = w.copy()
+    n = len(out)
+    i = 0
+    while i < n:
+        if out[i] <= 1e-6:
+            i += 1
+            continue
+        j = i
+        while j < n and out[j] > 1e-6:
+            j += 1
+        dur = (j - i) * dt
+        if dur < min_s:
+            out[i:j] = 0.0
+        elif dur < full_s:
+            u = (dur - min_s) / max(full_s - min_s, 1e-6)
+            out[i:j] *= u * u * u * (10.0 - 15.0 * u + 6.0 * u * u)
+        i = j
+    return out
+
+
 def calm_free_fingers(x, contacts, times, dt, solver=None, kb=None, *, lock_anchors=None, lock_restrike=None):
     """Remove the >TWITCH_HZ part of each finger's joint angles (abduction, three flexions, thumb roll) except where it
     presses or holds a key (calm_weight). When solver/kb are given, fades out sideways abduction smoothing inside
@@ -474,9 +499,18 @@ def calm_free_fingers(x, contacts, times, dt, solver=None, kb=None, *, lock_anch
     lock_r = motion_profile.PLAY_V3 if lock_restrike is None else bool(lock_restrike)
     hz = 6.2 if motion_profile.ARTIC_MEMORY_V5 else (4.5 if motion_profile.PLAY_V4 else TWITCH_HZ)
     use_slot = SLOT_SAFE and solver is not None and kb is not None
+    calm_safe = os.environ.get('KEYTYR_CALM_FREE_SAFE', '0') == '1'
     slot_clear = _slot_clearance_weight(x, solver, kb, dt) if use_slot else None
     for f in range(1, 6):
-        w = _contact_free_weight(contacts, times, f=f, min_rel_s=0.09 if use_slot else None, lock_anchors=lock, lock_restrike=lock_r) if (use_slot or lock or lock_r) else calm_weight(contacts, times, f)
+        if calm_safe:
+            w = _contact_free_weight(
+                contacts, times, f=f,
+                min_rel_s=0.09, min_ease_in_s=0.08, quintic_ease=True,
+                lock_anchors=lock, lock_restrike=lock_r,
+            )
+            w = _suppress_short_free_runs(w, dt)
+        else:
+            w = _contact_free_weight(contacts, times, f=f, min_rel_s=0.09 if use_slot else None, lock_anchors=lock, lock_restrike=lock_r) if (use_slot or lock or lock_r) else calm_weight(contacts, times, f)
         abd_col = 7 + f
         flex_cols = [13 + 3 * (f - 1) + j for j in range(3)] + ([28] if f == 1 else [])
         if slot_clear is not None and f >= 2:

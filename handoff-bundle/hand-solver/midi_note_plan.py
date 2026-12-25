@@ -1,6 +1,7 @@
 """Shared physical note planning for MIDI analysis and hand generation."""
 from bisect import bisect_left, bisect_right
 from itertools import accumulate
+import os
 import re
 
 import numpy as np
@@ -694,6 +695,63 @@ def finger_notes(notes, *, rolled_groups=None, advisories=None, baked_sustain=Fa
                 rolled += 1
     if rolled:
         print(f'rolled {rolled} chord(s) wider than {ROLL_SPAN} semitones in one hand', flush=True)
+    # 2c. Opt-in physical wrist-speed feasibility check (KEYTYR_WRIST_FEAS=1):
+    # if two consecutive groups in one hand require an impossible lateral wrist speed (>1.45 m/s),
+    # try sharing a rim note to the opposite hand first; if blocked, physically separate the second
+    # group within available headroom while keeping audio soundStart/soundEnd untouched.
+    if os.environ.get('KEYTYR_WRIST_FEAS', '0') == '1':
+        _wk_off = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0)
+        _key_x = lambda p: ((p // 12) * 7.0 + _wk_off[p % 12]) * 0.0235
+        max_group_mps = 1.45
+        start_map = [n['start'] for n in notes]
+        for s in ('L', 'R'):
+            alt = 'L' if s == 'R' else 'R'
+            pick = min if s == 'R' else max
+            idx_h = sorted([i for i in range(len(notes)) if pre_hand[i] == s], key=lambda i: (notes[i]['start'], notes[i]['pitch']))
+            cgroups = _group_by_chord(idx_h, start_map)
+            for pos_g in range(len(cgroups) - 1):
+                gp = [i for i in cgroups[pos_g] if pre_hand[i] == s]
+                gn = [i for i in cgroups[pos_g + 1] if pre_hand[i] == s]
+                if not gp or not gn:
+                    continue
+                t_gp = min(notes[i]['start'] for i in gp)
+                t_gn = min(notes[i]['start'] for i in gn)
+                dt_g = t_gn - t_gp
+                if not (CHORD_S < dt_g <= 0.14):
+                    continue
+                dx_m = abs(sum(_key_x(notes[i]['pitch']) for i in gn) / len(gn) - sum(_key_x(notes[i]['pitch']) for i in gp) / len(gp))
+                req_v = dx_m / max(dt_g, 1e-3)
+                if req_v <= max_group_mps:
+                    continue
+                # First try reassigning an unlocked rim note from the pair to the opposite hand.
+                cand = pick(gp + gn, key=lambda i: notes[i]['pitch'])
+                if (cand not in shared_hand and not _is_explicit_hand_lock(notes[cand])
+                        and _try_share_rim_note(notes, orig_start, phys_off, pre_hand, cand, s, alt, sorted_all, starts_all, latest_off)):
+                    _share_candidate(cand, s, alt)
+                    continue
+                nxt_after = min((notes[j]['start'] for ng in cgroups[pos_g + 2:] for j in ng if pre_hand[j] == s and notes[j]['start'] > t_gn + CHORD_S), default=t_gn + 1.0)
+                max_avail = (nxt_after - t_gp) - 0.055
+                need_dt = min(dx_m / max_group_mps, t_gn - t_gp + 0.090, max_avail)
+                if need_dt > dt_g + 0.005:
+                    shift = need_dt - dt_g
+                    for i in gp:
+                        if phys_off[i] > t_gp + need_dt - 0.015:
+                            phys_off[i] = max(notes[i]['start'] + 0.028, t_gp + need_dt - 0.015)
+                    for i in gn:
+                        notes[i]['start'] += shift
+                        notes[i]['end'] = max(notes[i]['end'], notes[i]['start'] + 0.030)
+                        phys_off[i] = max(phys_off[i], notes[i]['start'] + 0.030)
+                        start_map[i] = notes[i]['start']
+                    _record_advisory(advisories, {
+                        'code': 'PHYSICAL_LEAP_ROLL',
+                        't': round(float(t_gp), 3),
+                        'hand': s,
+                        'dxMm': round(dx_m * 1000.0, 1),
+                        'origGapMs': round(dt_g * 1000.0, 1),
+                        'reqSpeedMps': round(req_v, 2),
+                        'shiftMs': round(shift * 1000.0, 1),
+                        'message': f'Physically delayed {s} group by {shift*1000:.1f} ms (audio soundStart/soundEnd unchanged) for {dx_m*1000:.0f} mm leap.',
+                    })
     # 3. Rolled / broken chords held by sustain pedal (>5 notes or >12 st span):
     # release earlier notes just before an unreachable simultaneous note strikes (audio keeps full n['end'] + pedal).
     start_map = [n['start'] for n in notes]
