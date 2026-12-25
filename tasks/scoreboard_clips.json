@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "heldoutPolicy": "external/corpus/heldout/ kept strictly untouched for final validation",
+  "referenceDataPolicy": "No outside motion datasets or style_targets.json read (commercial-clean)",
+  "rig": "v8",
+  "renderModel": "natural7",
+  "clips": [
+    {
+      "id": "syn_slow_legato",
+      "kind": "synthetic",
+      "description": "Slow legato (overlapping cantabile, mixed white/black)",
+      "path": "tasks/phase0_clips/syn_slow_legato.mid",
+      "start": 0.0,
+      "end": 8.1,
+      "sha256": "81ef4ae6268da9e5cf8542bd1fe6f284b042f2493e0d4c71a805b0269f28df5d",
+      "noteCount": 16,
+      "pedalCount": 0,
+      "durationS": 7.6
+    },
+    {
+      "id": "syn_scale_thumb_under",
+      "kind": "synthetic",
+      "description": "Scale with thumb-under (C major + G major, L+R)",
+      "path": "tasks/phase0_clips/syn_scale_thumb_under.mid",
+      "start": 0.0,
+      "end": 7.83,
+      "sha256": "c1d30740d17b486ca04b75e8db7ff89af0f757af5441faced92e5bb8fbc31bb5",
+      "noteCount": 87,
+      "pedalCount": 0,
+      "durationS": 7.327
+    },
+    {
+      "id": "syn_fast_arpeggio",
+      "kind": "synthetic",
+      "description": "Fast arpeggio (2-octave broken chords, mixed keys)",
+      "path": "tasks/phase0_clips/syn_fast_arpeggio.mid",
+      "start": 0.0,
+      "end": 7.44,
+      "sha256": "685bb3343a70cfac92391fc80fc661235ae4d42db567f3c6c543dacc8b3ed732",
+      "noteCount": 96,
+      "pedalCount": 0,
+      "durationS": 6.938
+    },
+    {
+      "id": "syn_octaves",
+      "kind": "synthetic",
+      "description": "Octaves (parallel + broken, white/black)",
+      "path": "tasks/phase0_clips/syn_octaves.mid",
+      "start": 0.0,
+      "end": 7.28,
+      "sha256": "c0d1306819a5553869385565720455713bd2ecac23f9bd6b9d9d1b62fade8740",
+      "noteCount": 72,
+      "pedalCount": 0,
+      "durationS": 6.78
+    },
+    {
+      "id": "syn_repeated_notes",
+      "kind": "synthetic",
+      "description": "Repeated notes (moderate + rapid white/black)",
+      "path": "tasks/phase0_clips/syn_repeated_notes.mid",
+      "start": 0.0,
+      "end": 5.51,
+      "sha256": "a460633d6bb586566a7834835d2431206be0c27a6278c4de977adcb59e309fa8",
+      "noteCount": 44,
+      "pedalCount": 0,
+      "durationS": 5.01
+    },
+    {
+      "id": "syn_chords",
+      "kind": "synthetic",
+      "description": "Chords (3-4 note, black-key, wide, pp->ff)",
+      "path": "tasks/phase0_clips/syn_chords.mid",
+      "start": 0.0,
+      "end": 7.25,
+      "sha256": "3d3a4d85941fa957c445a5d274036b26dbc3a593e3068b4fa3498341ce170b79",
+      "noteCount": 48,
+      "pedalCount": 0,
+      "durationS": 6.75
+    },
+    {
+      "id": "syn_large_leaps",
+      "kind": "synthetic",
+      "description": "Large leaps (14-25 st both hands)",
+      "path": "tasks/phase0_clips/syn_large_leaps.mid",
+      "start": 0.0,
+      "end": 6.6,
+      "sha256": "1b8244c5e533d54c2a51e132ed60cea65775d884bf9cd7ea2fb29256c1eafedc",
+      "noteCount": 32,
+      "pedalCount": 0,
+      "durationS": 6.1
+    },
+    {
+      "id": "real_river_excerpt",
+      "kind": "real_dev",
+      "description": "River Flows in You excerpt (00:38..00:46, incl. 00:42.2)",
+      "path": "external/runs/studio-edits/_src/River_flows_in_you.mid",
+      "start": 38.0,
+      "end": 46.0,
+      "sha256": "b0e8be0fad6b220004b66b9c52b244403926b67510b98262c6a34cba1f1f7ea0"
+    },
+    {
+      "id": "real_titanic_hard",
+      "kind": "real_dev",
+      "description": "Titanic excerpt (full 0..12.5s, wide chords & leaps)",
+      "path": "external/runs/natural-round3-check/titanic-excerpt.mid",
+      "start": 0.0,
+      "end": 12.5,
+      "sha256": "f93e8ce85d24bb0043800bdbfd4c58e33c849a3f0ad4ec5e9bc18bb901b29530"
+    }
+  ]
+}
