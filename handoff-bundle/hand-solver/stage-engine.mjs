@@ -1639,7 +1639,7 @@ export async function createStageEngine(container, opts = {}) {
       keyLights[side] = {emitters, colors, tips};
       const wrinkleShader = material.onBeforeCompile;
       const previousKey = material.customProgramCacheKey();
-      material.customProgramCacheKey = () => previousKey + '-key-bounce-sss-ao-micro5';
+      material.customProgramCacheKey = () => previousKey + '-key-bounce-sss-ao-micro6';
       material.onBeforeCompile = shader => {
         wrinkleShader(shader);
         shader.uniforms.keyEmitters = {value:emitters};
@@ -1705,7 +1705,7 @@ vec2 kSkinMicroField(vec2 p) {
               if (kSkin_fade > 0.01) {
                 vec2 kSkin_fTop = kSkinMicroField(kSkin_uvTop * 1.62);
                 vec2 kSkin_fSide = kSkinMicroField(kSkin_uvSide * 1.62 + 5.7);
-                float kSkin_h = (kSkin_fTop.x * 0.68 + kSkin_fSide.x * 0.32) * 0.092 * kSkin_fade;
+                float kSkin_h = (kSkin_fTop.x * 0.68 + kSkin_fSide.x * 0.32) * 0.052 * kSkin_fade;
                 float kSkin_cav = (kSkin_fTop.y * 0.68 + kSkin_fSide.y * 0.32) * kSkin_fade;
                 vec3 kSkin_dx = dFdx(-vViewPosition) * 1000.0;
                 vec3 kSkin_dy = dFdy(-vViewPosition) * 1000.0;
@@ -1719,7 +1719,7 @@ vec2 kSkinMicroField(vec2 p) {
                 // Silky epidermal micro-cavity & subtle capillary mottling + roughness breakup (peaks catch overhead sheen, sulci/pores stay matte)
                 float kSkin_mottle = kSkinNoise(kSkin_uvTop * 0.11 + 2.3) - 0.5;
                 diffuseColor.rgb *= (1.0 - kSkin_cav * 0.042) * (vec3(1.0) + kSkin_mottle * vec3(0.032, 0.012, -0.015) * kSkin_mask);
-                roughnessFactor = clamp(roughnessFactor - 0.072 * kSkin_fade + kSkin_cav * 0.105, 0.18, 0.94);
+                roughnessFactor = clamp(roughnessFactor - 0.018 * kSkin_fade + kSkin_cav * 0.095, 0.38, 0.94);
               }
             }
             #include <clearcoat_normal_fragment_begin>`)
