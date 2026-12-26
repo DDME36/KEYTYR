@@ -2797,8 +2797,10 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             cg = None
 
     active_extra_iters = {k for k in (10, 25, 45, 75, 120, 180, 250, 330) if k < n_it}
+    adaptive_iters = os.environ.get('KEYTYR_ADAPTIVE_ITERS', '0') == '1'
+    adapt_check_iters = {k for k in (150, 200, 250, 300, 350, 400) if k < n_it} if adaptive_iters else set()
     for it in range(n_it):
-        log = (it % 100 == 0) or (it == n_it - 1) or (it >= 300 and it % 50 == 0)
+        log = (it % 100 == 0) or (it == n_it - 1) or (it >= 300 and it % 50 == 0) or (it in adapt_check_iters)
         ramp = min(1.0, (it + 1) / 30.0) if natural_hand else 1.0
         hw_val = (6.0 * ramp * W['hands']) if natural_hand else W['hands']
         hw_t.fill_(hw_val)
@@ -2925,7 +2927,20 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
             hist.append((it, tot_val, {k: round(v, 3) for k, v in parts.items()}))
             if not quiet and (it % 100 == 0 or it == n_it - 1):
                 print(f'  refine {it:4d} loss {tot_val:10.3f} ' + ' '.join(f'{k} {v:.2f}' for k, v in parts.items()), flush=True)
-            if prev_loss is not None and it >= 350 and it < n_it - 10:
+            if adaptive_iters and prev_loss is not None and 150 <= it < n_it - 10:
+                rel_drop = (prev_loss - tot_val) / max(prev_loss, 1e-6)
+                c_l = parts.get('contact', 99.0)
+                k_l = parts.get('keys', 99.0)
+                h_l = parts.get('hands', 0.0)
+                easy_150 = (it == 150 and c_l < 3.0 and k_l < 0.5 and h_l < 0.03 and rel_drop < 0.015)
+                easy_200 = (it == 200 and c_l < 4.0 and k_l < 0.8 and h_l < 0.06 and rel_drop < 0.010)
+                norm_250 = (it >= 250 and c_l < 6.0 and k_l < 1.2 and h_l < 0.10 and rel_drop < 0.008)
+                if easy_150 or easy_200 or norm_250:
+                    if not quiet:
+                        tier = 'easy150' if easy_150 else ('easy200' if easy_200 else f'norm{it}')
+                        print(f'  refine {it:4d} adaptive stop [{tier}] (loss {tot_val:.3f}, drop {100*rel_drop:.2f}%)', flush=True)
+                    break
+            elif prev_loss is not None and it >= 350 and it < n_it - 10:
                 rel_drop = (prev_loss - tot_val) / max(prev_loss, 1e-6)
                 thresh = 0.008 if (it - prev_it) <= 50 else 0.015
                 if (rel_drop < thresh and parts.get('contact', 99.0) < 8.0
