@@ -15,15 +15,16 @@ import arm_model
 
 DEG = np.pi / 180.0
 TORSO_SIGMA_S = 0.55
-TORSO_FOLLOW_X = 0.42
-TORSO_MAX_X_M = 0.20
-TORSO_MAX_Z_M = 0.036
+TORSO_FOLLOW_X = 0.52
+TORSO_MAX_X_M = 0.22
+TORSO_MAX_Z_M = 0.038
 TORSO_MAX_Y_M = 0.008
-TORSO_MAX_YAW_DEG = 9.0
-ARM_YAW_LIM_DEG = 32.0
-WDEV_COMP_LIM_DEG = 15.0
-PITCH_DELTA_LIM_DEG = 5.5
-ROLL_COUPLE_LIM_DEG = 14.0
+TORSO_MAX_YAW_DEG = 13.0
+ARM_YAW_LIM_DEG = 14.0
+WDEV_COMP_LIM_DEG = 12.0
+MAX_HAND_SLANT_DEG = 2.0
+PITCH_DELTA_LIM_DEG = 3.5
+ROLL_COUPLE_LIM_DEG = 9.0
 SPINE_Z_OFF_M = 0.03
 
 
@@ -196,9 +197,10 @@ def plan_arm_chain(times, wrists, sch, vel, SP_by_side, play_pitch_deg=-18.5):
         pronation_w = np.clip(-sgn * roll_cue / np.radians(10.0), 0.0, 1.0)
 
         out_dir = -1.0 if s == 'L' else 1.0
-        pull_out = 0.20 + 0.18 * loud + 0.12 * chord_w + 0.14 * cross_w + 0.06 * pronation_w
-        pull_fwd = 0.10 - 0.12 * loud - 0.08 * chord_w - 0.10 * cross_w
-        pull_down = -1.0 + 0.14 * loud + 0.08 * chord_w
+        # Moderate elbow flare reduces ulnar-cap saturation while keeping natural shoulder-elbow lines.
+        pull_out = 0.18 + 0.11 * loud + 0.08 * chord_w + 0.10 * cross_w + 0.04 * pronation_w
+        pull_fwd = 0.10 - 0.09 * loud - 0.06 * chord_w - 0.08 * cross_w
+        pull_down = -1.0 + 0.10 * loud + 0.06 * chord_w
         pull = np.column_stack((out_dir * pull_out, pull_down, pull_fwd))
 
         w_xyz = np.asarray(wrists[s], dtype=float)
@@ -206,8 +208,11 @@ def plan_arm_chain(times, wrists, sch, vel, SP_by_side, play_pitch_deg=-18.5):
 
         fa = w_xyz - elbow
         horiz = np.maximum(np.hypot(fa[:, 0], fa[:, 2]), 1e-4)
+        # Stage-1 forearm yaw points toward dynamic elbow while keeping excess hand slant <= 6 deg over keys.
+        # (Stage-3 forearm_pass still uses the full dynamic elbow(t) target without moving fingertips.)
         fa_tilt_deg = np.degrees(np.arctan2(fa[:, 0], -fa[:, 2]))
-        arm_yaw_rad = np.radians(np.clip(-fa_tilt_deg, -ARM_YAW_LIM_DEG, ARM_YAW_LIM_DEG))
+        yaw_cap = min(ARM_YAW_LIM_DEG, WDEV_COMP_LIM_DEG + MAX_HAND_SLANT_DEG)
+        arm_yaw_rad = np.radians(np.clip(-fa_tilt_deg, -yaw_cap, yaw_cap))
         wdev_comp_rad = np.clip(-arm_yaw_rad, -np.radians(WDEV_COMP_LIM_DEG), np.radians(WDEV_COMP_LIM_DEG))
 
         # Dynamic forearm pitch tracks wrist-above-elbow elevation relative to neutral posture.

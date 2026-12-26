@@ -1961,10 +1961,14 @@ def _fit_chunk(th, hs, wrist, tips, weight, dev, wflex_wave=None, cross_roll_wav
     # so gentle stepwise motion isn't cancelled out right before landing.
     vx_bank = np.sign(vx_sm) * np.maximum(0.0, np.abs(vx_sm) - 0.16) if ROTATE_V2 else vx_sm
     home_frame[:, 5] = hs.home[5] + (-sgn * (f_rot_deg * DEG) * f_rot + np.clip(0.14 * vx_bank, -6.0 * DEG, 6.0 * DEG)) * roll_gate
-    if cross_roll_wave is not None:
-        home_frame[:, 5] += cross_roll_wave * roll_gate
     if arm_slice is not None and arm_slice.get('roll_cue') is not None:
-        home_frame[:, 5] = np.clip(home_frame[:, 5] + 0.55 * arm_slice['roll_cue'] * roll_gate, -26.0 * DEG, 26.0 * DEG)
+        # Blend co-planned forearm roll with cross_roll_wave instead of double-stacking.
+        cr_part = (cross_roll_wave if cross_roll_wave is not None else 0.0) * roll_gate
+        blended_roll = 0.80 * cr_part + 0.20 * arm_slice['roll_cue'] * roll_gate
+        blended_roll = np.clip(blended_roll, -17.5 * DEG, 17.5 * DEG)
+        home_frame[:, 5] = np.clip(home_frame[:, 5] + blended_roll, -24.5 * DEG, 24.5 * DEG)
+    elif cross_roll_wave is not None:
+        home_frame[:, 5] += cross_roll_wave * roll_gate
     contact_gate = (
         contact_quiet_scale(
             gaussian_filter1d(w_act.max(axis=1), sigma=0.12 * FPS, mode='nearest'),
