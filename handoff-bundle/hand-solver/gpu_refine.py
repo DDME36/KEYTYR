@@ -162,12 +162,17 @@ class TorchHand:
         self.r = T(hs.sph_r)
         self.ratio = T(RATIO)
 
-    def fk(self, X):
-        N = X.shape[0]
+    def arm_fk(self, X):
+        """Forearm and wrist frames only. No finger matrices needed for arm IK."""
         Rf = _rot_pre(*self._k_ey, self.eye3, X[:, 3]) @ _rot_pre(*self._k_ex, self.eye3, X[:, 4]) @ _rot_pre(*self._k_ez, self.eye3, X[:, 5]) @ self.Rf0
         Rw = Rf @ self.Rw0 @ _rot_pre(*self._k_wf, self.eye3, X[:, 6]) @ _rot_pre(*self._k_wd, self.eye3, X[:, 7])
         pw = X[:, :3]
         pf = pw - (Rf @ self.tw[:, None])[..., 0]
+        return Rf, pf, Rw, pw
+
+    def fk(self, X):
+        N = X.shape[0]
+        Rf, pf, Rw, pw = self.arm_fk(X)
         flex = X[:, 13:28].reshape(N, 5, 3)
         pR, pP = Rw[:, None].expand(N, 5, 3, 3), pw[:, None].expand(N, 5, 3)
         Rs, Ps = [], []
@@ -2934,7 +2939,7 @@ def _refine_window(hss, Xs, sch, kb, times, quiet=False, iters=None, planned=Fal
         for s in sides:
             out[s] = _full_x_side(s, Z[s]).double().cpu().numpy()
     if not quiet:
-        print(f'  refine: {it + 1} iterations, {nf} frames x {len(sides)} hands on {dev}, {time.perf_counter() - c0:.1f} s', flush=True)
+        print(f'  refine: {it + 1} iterations, {nf} frames x {len(sides)} hands on {dev}, {time.perf_counter() - c0:.1f} s (graph={graph_captures}cap/{graph_replays}rep/{graph_fallbacks}fb)', flush=True)
     hist.append(('wallS', round(time.perf_counter() - c0, 1), str(dev)))
     return out, hist
 

@@ -40,12 +40,16 @@ H = 1e-3                     # finite-difference step (rad)
 def _rot_err_deg(R, R0):
     """Small rotation between R and R0 as a vector (deg); exact enough near zero, which is where it is driven."""
     E = R @ R0.transpose(-1, -2)
-    v = 0.5 * torch.stack([E[:, 2, 1] - E[:, 1, 2], E[:, 0, 2] - E[:, 2, 0], E[:, 1, 0] - E[:, 0, 1]], 1)
+    v = 0.5 * torch.stack([E[..., 2, 1] - E[..., 1, 2], E[..., 0, 2] - E[..., 2, 0], E[..., 1, 0] - E[..., 0, 1]], -1)
     return torch.rad2deg(v)
 
 
 def _tilt_deg(th, X):
-    _, pf, _, pw, _, _ = th.fk(X)
+    _, pf, _, pw = th.arm_fk(X)
+    return _direction(pw, pf)
+
+
+def _direction(pw, pf):
     fa = pw - pf
     return torch.rad2deg(torch.atan2(fa[:, 0], (-fa[:, 2]).clamp_min(1e-4)))
 
@@ -53,19 +57,24 @@ def _tilt_deg(th, X):
 def _solve(th, X, Rw0, free, tgt, lo, hi, iters=10, w_rot=100.0):
     """Gauss-Newton per frame on the dofs in `free`: hand frame equal to Rw0, forearm tilt toward tgt (if given)."""
     def residual(Y):
-        r = w_rot * _rot_err_deg(th.fk(Y)[2], Rw0)
-        return r if tgt is None else torch.cat([r, (_tilt_deg(th, Y) - tgt)[:, None]], 1)
+        _, pf, rw, pw = th.arm_fk(Y.reshape(-1, 8))
+        rw = rw.view(len(free)+1, len(X), 3, 3)
+        r = w_rot * _rot_err_deg(rw, Rw0)
+        if tgt is None:
+            return r
+        tilt = _direction(pw, pf).view(len(free)+1, len(X))
+        return torch.cat([r, (tilt - tgt)[..., None]], -1)
     eye = torch.eye(len(free), dtype=X.dtype, device=X.device)
+    offsets = X.new_zeros((len(free)+1, 1, 8))
+    offsets[1:, 0, free] = H * eye
     for _ in range(iters):
-        r = residual(X)
-        cols = []
-        for j in free:
-            Y = X.clone()
-            Y[:, j] += H
-            cols.append((residual(Y) - r) / H)
-        J = torch.stack(cols, -1)                                       # (n, residuals, free)
+        values = residual(X[None, :, :8] + offsets)
+        r = values[0]
+        J = ((values[1:] - r) / H).permute(1, 2, 0)
         A = J.transpose(1, 2) @ J + 1e-6 * eye
-        dz = torch.linalg.solve(A, -(J.transpose(1, 2) @ r[..., None]))[..., 0]
+        sol, info = torch.linalg.solve_ex(A, -(J.transpose(1, 2) @ r[..., None]))
+        dz = sol[..., 0]
+        dz = torch.where((info[:, None] == 0) & torch.isfinite(dz).all(dim=1, keepdim=True), dz, 0.)
         X[:, free] = torch.maximum(torch.minimum(X[:, free] + dz, hi[free]), lo[free])
     return X
 
@@ -85,6 +94,21 @@ def smooth_within(turn, sigma):
     pos = win(np.maximum(turn, 0)).min(1)
     neg = win(np.minimum(turn, 0)).max(1)
     return _gauss(pos, sigma) + _gauss(neg, sigma)
+
+
+def _arm_flow(start, target, step):
+    """Damp fast yaw reversals while respecting the feasible turn range."""
+    baseline = start + smooth_within(target-start, SMOOTH_S/step)
+    # Stay close to the seated elbow turn. Project onto the interval after
+    # every step, so adjacent frames can anticipate a constrained frame.
+    lower, upper = np.minimum(start, target), np.maximum(start, target)
+    yaw = baseline.copy()
+    strength = (.060 / step)**2
+    for _ in range(80):
+        pad = np.pad(yaw, 1, mode='edge')
+        proposal = (baseline + strength*(pad[:-2]+pad[2:]))/(1+2*strength)
+        yaw = np.clip(.25*yaw+.75*proposal, lower, upper)
+    return yaw
 
 
 def _torso_shift(poses, step):
@@ -130,6 +154,13 @@ def apply_forearm(motion, poses, solvers):
     from gpu_refine import TorchHand
     dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     torso = _torso_shift(poses, motion['step'])
+    use_arm_plan = os.environ.get('KEYTYR_ARM_PLAN', '0') == '1'
+    arm_plan_mod = None
+    if use_arm_plan:
+        import arm_planner as arm_plan_mod
+        ts_p, _ = arm_plan_mod.unpack_elbow(motion, 'L', len(next(iter(poses.values()))))
+        if ts_p is not None:
+            torso = ts_p
     report = {}
     if torso is not None:
         report['_torsoSwayMaxCm'] = round(float(np.abs(torso[:, 0]).max()) * 100, 1)
@@ -140,13 +171,20 @@ def apply_forearm(motion, poses, solvers):
         hi = torch.as_tensor(hs.hi, dtype=torch.float32, device=dev)
         lo_d, hi_d = ulnar_dev_bounds(float(lo[DEV]), float(hi[DEV]), side)
         lo[DEV], hi[DEV] = lo_d, hi_d
-        tgt_all = np.clip(arm_model.forearm_tilt_deg(x[:, :3], side, torso_shift=torso), -MAX_TILT_DEG, MAX_TILT_DEG)
+        elbow_p = None
+        if arm_plan_mod is not None:
+            _, elbow_p = arm_plan_mod.unpack_elbow(motion, side, len(x))
+        if elbow_p is not None:
+            fa_p = x[:, :3] - elbow_p
+            tgt_all = np.clip(np.degrees(np.arctan2(fa_p[:, 0], -fa_p[:, 2])), -MAX_TILT_DEG, MAX_TILT_DEG)
+        else:
+            tgt_all = np.clip(arm_model.forearm_tilt_deg(x[:, :3], side, torso_shift=torso), -MAX_TILT_DEG, MAX_TILT_DEG)
         out = x.copy()
         yaw = np.empty(len(x))
         before_tilt = np.empty(len(x))
         for a in range(0, len(x), CHUNK):                            # pass 1: where can the forearm turn to
             X0 = torch.as_tensor(x[a:a + CHUNK], dtype=torch.float32, device=dev)
-            Rw0 = th.fk(X0)[2]
+            Rw0 = th.arm_fk(X0)[2]
             before_tilt[a:a + CHUNK] = _tilt_deg(th, X0).cpu().numpy()
             tgt = torch.as_tensor(tgt_all[a:a + CHUNK], dtype=torch.float32, device=dev)
             X = _solve(th, X0.clone(), Rw0, [YAW, ROLL, FLEX, DEV], tgt, lo, hi, w_rot=1000.0)
@@ -159,7 +197,7 @@ def apply_forearm(motion, poses, solvers):
                 Y1 = X0.clone()
                 Y1[:, YAW] = X0[:, YAW] + turn
                 Y1 = _solve(th, Y1, Rw0, [ROLL, FLEX, DEV], None, lo, hi, iters=12)
-                good1 = _rot_err_deg(th.fk(Y1)[2], Rw0).norm(dim=1) <= 0.015
+                good1 = _rot_err_deg(th.arm_fk(Y1)[2], Rw0).norm(dim=1) <= 0.015
                 lo_a[good1] = 1.0
                 need = ~good1 & (turn.abs() > 1e-6)
                 if need.any():
@@ -170,7 +208,7 @@ def apply_forearm(motion, poses, solvers):
                         Ym = X_n.clone()
                         Ym[:, YAW] = X_n[:, YAW] + mid * t_n
                         Ym = _solve(th, Ym, Rw_n, [ROLL, FLEX, DEV], None, lo, hi, iters=12)
-                        gm = _rot_err_deg(th.fk(Ym)[2], Rw_n).norm(dim=1) <= 0.015
+                        gm = _rot_err_deg(th.arm_fk(Ym)[2], Rw_n).norm(dim=1) <= 0.015
                         la = torch.where(gm, mid, la)
                         ha = torch.where(gm, ha, mid)
                     lo_a[need] = la
@@ -182,12 +220,17 @@ def apply_forearm(motion, poses, solvers):
                     Y = X0.clone()
                     Y[:, YAW] = X0[:, YAW] + alpha * turn
                     Y = _solve(th, Y, Rw0, [ROLL, FLEX, DEV], None, lo, hi, iters=12)
-                    good = (_rot_err_deg(th.fk(Y)[2], Rw0).norm(dim=1) <= 0.015) & ~ok
+                    good = (_rot_err_deg(th.arm_fk(Y)[2], Rw0).norm(dim=1) <= 0.015) & ~ok
                     best[good] = alpha * turn[good]
                     ok |= good
             yaw[a:a + CHUNK] = (X0[:, YAW] + best).cpu().numpy()
-        yaw = np.clip(x[:, YAW] + smooth_within(yaw - x[:, YAW], SMOOTH_S / motion['step']), hs.lo[YAW], hs.hi[YAW])
-        rot_max, move_max, tilt_after = 0.0, 0.0, np.empty(len(x))
+        # Only V2 has been validated with projected yaw smoothing so far.
+        if os.environ.get('KEYTYR_ARM_FLOW', '1' if motion_profile.ENGINE == 'v2' else '0') == '1':
+            yaw = _arm_flow(x[:, YAW], yaw, motion['step'])
+        else:
+            yaw = x[:, YAW] + smooth_within(yaw - x[:, YAW], SMOOTH_S / motion['step'])
+        yaw = np.clip(yaw, hs.lo[YAW], hs.hi[YAW])
+        rot_max, move_max, pad_max, tilt_after = 0.0, 0.0, 0.0, np.empty(len(x))
         for a in range(0, len(x), CHUNK):                            # pass 2: smooth turn, wrist solved exactly
             X0 = torch.as_tensor(x[a:a + CHUNK], dtype=torch.float32, device=dev)
             k0 = th.fk(X0)
@@ -197,7 +240,11 @@ def apply_forearm(motion, poses, solvers):
             k1 = th.fk(X)
             err = _rot_err_deg(k1[2], k0[2]).norm(dim=1)
             # a frame whose wrist cannot hold the hand exactly keeps its old forearm (rare: the turn was eroded to fit)
-            bad = err > 0.02
+            def pads(k):
+                return k[5][:, :, 2] + torch.einsum('fb,nfab->nfa', th.tip_mean, k[4][:, :, 2])
+            drift = (pads(k1) - pads(k0)).norm(dim=-1).amax(dim=1) * 1000
+            bad = ~((err <= 0.02) & (drift < 0.05))
+            pad_max = max(pad_max, float(drift.masked_fill(bad, 0).max()))
             X[bad] = X0[bad]
             bad_frames = int(bad.sum())
             report.setdefault('_bad', {}).setdefault(side, 0)
@@ -212,5 +259,6 @@ def apply_forearm(motion, poses, solvers):
         report[side] = dict(tiltBeforeDeg=[round(float(np.percentile(before_tilt, q)), 1) for q in (5, 50, 95)],
                             tiltAfterDeg=[round(float(np.percentile(tilt_after, q)), 1) for q in (5, 50, 95)],
                             targetDeg=[round(float(np.percentile(tgt_all, q)), 1) for q in (5, 50, 95)],
-                            handRotMaxDeg=round(rot_max, 4), fingerMoveMaxMm=round(move_max, 4))
+                            handRotMaxDeg=round(rot_max, 4), fingerMoveMaxMm=round(move_max, 4),
+                            padMoveMaxMm=round(pad_max, 5))
     return report
